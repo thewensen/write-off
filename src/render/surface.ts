@@ -65,7 +65,7 @@ export function surface({ color = 0xffffff, skin = 'paint', size = 2, grain = 0.
       vec3 axis = axes(vN), at = vP * uSize;
       vec4 rel = relief(at, axis); float lump = rel.x, coarse = gloss; vec3 rise = rel.yzw * uBump;
       #ifdef GROUND
-        float close = 1.0 - smoothstep(12.0, 70.0, length(vViewPosition) * uSize); lump = mix(0.5, lump, close); rise *= close; // from far away it would only show its repeats
+        float close = 1.0 - smoothstep(6.0, 28.0, length(vViewPosition) * uSize); lump = mix(0.5, lump, close); rise *= close; // from far away it would only show its repeats
         vec4 dune = relief(vP / 47.0, axis); float patchy = dune.x; rise += dune.yzw * uBump * 0.9; float wide = lumps(vP / 210.0 + 0.3, axis);
         diffuseColor.rgb *= 1.0 + uNoise * ((lump - 0.5) * uGrain + (patchy - 0.5) * 0.75);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.66, 0.6), uNoise * smoothstep(0.5, 0.72, wide));

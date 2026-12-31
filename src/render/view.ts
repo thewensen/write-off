@@ -7,6 +7,7 @@ import type { Grunt } from '../sim/grunt'
 import { GRID, type Planet, type Prop } from '../world/planet'
 import { PRESETS, type Fx } from './fx'
 import { Post } from './post'
+import { Sky } from './sky'
 import { surf, surface, type Look } from './surface'
 
 /** The only file that draws the 3D world. Swap this module to change renderer. */
@@ -162,8 +163,8 @@ export class View {
   private planets: PlanetView[]
   private grunts = new Map<Grunt, GruntView>()
   private ship = buildShip()
-  private hemi = new THREE.HemisphereLight(0xffffff, 0x8a7d72, 1.7)
-  private sun = new THREE.DirectionalLight(0xfff1d6, 2.2)
+  private hemi = new THREE.HemisphereLight(0xffffff, 0x8a7d72, 0.25)
+  private sun = new THREE.DirectionalLight(0xffe2b8, 3.4)
   private stars: THREE.Points
   private gun = new THREE.Group()
   private slide: THREE.Mesh
@@ -174,11 +175,11 @@ export class View {
   private shake = 0; private kick = 0; private flash = 0; private dip = 0; private bob = 0; private blend = 1
   private from = { pos: v3(), quat: new THREE.Quaternion() }
   private scale = 1; private slow = 0; private quick = 0
-  private space = new THREE.Color(0x0b0d1e); private sky = new THREE.Color()
+  private sky: Sky; private time = 0
   private fog = new THREE.Fog(0, 100, 900)
   private post: Post
   readonly fx: Fx = { ...PRESETS.high }
-  readonly sunDir = v3(0.55, 0.65, 0.5).normalize()
+  readonly sunDir = v3(0.62, 0.5, 0.72).normalize()
 
   constructor(private game: Game, canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
@@ -191,7 +192,8 @@ export class View {
     this.sun.shadow.mapSize.setScalar(phone ? 1024 : 1536)
     Object.assign(this.sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 400 })
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.06
-    this.scene.add(...this.planets.map((p) => p.root), this.hemi, this.sun, this.sun.target, this.ship.g, this.camera)
+    this.sky = new Sky(this.renderer, game.bodies.map((b) => b.planet), this.sunDir)
+    this.scene.add(this.sky.mesh, ...this.planets.map((p) => p.root), this.hemi, this.sun, this.sun.target, this.ship.g, this.camera)
 
     const rng = makeRng('stars'), pts: number[] = []
     for (let i = 0; i < 1800; i++) { const d = v3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize().multiplyScalar(9000); pts.push(d.x, d.y, d.z) }
@@ -216,6 +218,7 @@ export class View {
   setFx(change: Partial<Fx>) {
     const fx = Object.assign(this.fx, change)
     surf.uNoise.value = fx.noise; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough
+    this.sky.clouds = fx.sky
     this.post.set(fx)
   }
 
@@ -280,15 +283,15 @@ export class View {
 
     // Sky, fog and light follow where you are.
     const local = v3().subVectors(cam.position, g.center), alt = local.length() - g.phys.planet.def.radius, up = local.normalize()
-    const out = smooth(60, 620, alt)
-    this.sky.set(g.phys.planet.def.colors.sky).lerp(this.space, out)
-    this.scene.background = this.sky; this.fog.color.copy(this.sky)
+    // On foot the sun never sinks below about 20 degrees for whoever is looking, so there is no dark half to stumble round.
+    const sd = v3().copy(this.sunDir), low = smooth(620, 60, alt)
+    if (sd.dot(up) < 0.35 && low > 0) sd.addScaledVector(up, (0.35 - sd.dot(up)) * low).normalize()
+    this.time += dt
+    const out = this.sky.update(this.scene, g.phys.planet, v3().subVectors(cam.position, g.center), up, sd, alt, this.time)
+    this.fog.color.copy(this.sky.haze)
     this.fog.near = lerp(110, 4000, out); this.fog.far = lerp(620, 14000, out)
-    this.stars.position.copy(cam.position); (this.stars.material as THREE.PointsMaterial).opacity = 0.08 + out * 0.9
+    this.stars.position.copy(cam.position); (this.stars.material as THREE.PointsMaterial).opacity = out * 0.95
     this.hemi.position.copy(up); this.hemi.color.set(g.phys.planet.def.colors.sky).lerp(WHITE, 0.55)
-    // On foot the sun stays high for whoever is looking, so there is never a dark half to stumble round.
-    const sd = v3().copy(this.sunDir).addScaledVector(up, 1.1 * (1 - out)).normalize()
-    if (sd.dot(up) < 0.35 && out < 1) sd.addScaledVector(up, (0.35 - sd.dot(up)) * (1 - out)).normalize()
     const mid = g.aboard ? at.ship : cam.position
     this.sun.target.position.copy(mid); this.sun.position.copy(mid).addScaledVector(sd, 200)
     this.sun.castShadow = alt < 220
