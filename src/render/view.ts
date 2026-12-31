@@ -7,6 +7,7 @@ import type { Grunt } from '../sim/grunt'
 import { GRID, type Planet, type Prop } from '../world/planet'
 import { PRESETS, type Fx } from './fx'
 import { Mirror } from './mirror'
+import { Particles } from './particles'
 import { Post } from './post'
 import { Sky } from './sky'
 import { surf, surface, type Look } from './surface'
@@ -177,12 +178,15 @@ export class View {
   private bits: Bit[] = []
   private bulletPool: THREE.Mesh[] = []
   private bulletMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a })
+  private up = v3(0, 1, 0)
   private shake = 0; private kick = 0; private flash = 0; private dip = 0; private bob = 0; private blend = 1
   private from = { pos: v3(), quat: new THREE.Quaternion() }
   private scale = 1; private slow = 0; private quick = 0
   private sky: Sky; private time = 0
   private fog = new THREE.Fog(0, 100, 900)
   private post: Post
+  private dust = new Particles()
+  private smoke = 0; private trail = 0
   private mirror: Mirror
   private frustum = new THREE.Frustum()
   readonly fx: Fx = { ...PRESETS.high }
@@ -217,8 +221,9 @@ export class View {
     this.gun.traverse((o) => { o.castShadow = false })
     this.gun.scale.setScalar(0.8)
     this.camera.add(this.gun)
+    this.scene.add(this.dust.points, this.dust.motes)
     // Your own gun is not in reflections.
-    this.gun.traverse((o) => o.layers.set(1)); this.camera.layers.enable(1)
+    this.gun.traverse((o) => o.layers.set(1)); this.dust.motes.layers.set(1); this.camera.layers.enable(1)
     this.mirror = new Mirror(this.renderer, this.scene)
     this.post = new Post(this.renderer, this.scene, this.camera)
     this.setFx(phone ? PRESETS.medium : PRESETS.high)
@@ -232,6 +237,7 @@ export class View {
     const map = [1024, 1536, 2560][fx.shadows], shadow = this.sun.shadow
     shadow.radius = [1, 2, 3.6][fx.shadows]
     if (shadow.mapSize.x !== map) { shadow.mapSize.setScalar(map); shadow.map?.dispose(); shadow.map = null }
+    this.dust.density = fx.particles / 2
     this.mirror.part = [0, 0.3, 0.5][fx.mirror]; this.mirror.resize()
     this.post.set(fx)
   }
@@ -244,9 +250,18 @@ export class View {
     this.bits.push(b)
     return b
   }
-  private burst(at: V3, color: number, n: number, speed: number, size: number) {
-    for (let i = 0; i < n; i++) this.bit(at, color, size * (0.5 + Math.random()), v3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(speed * (0.4 + Math.random())), 0.25 + Math.random() * 0.3)
+  private any = (speed: number) => v3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(speed * (0.4 + Math.random()))
+  /** Glowing sparks, with solid scraps among them when `scraps` is set. */
+  private burst(at: V3, color: number, n: number, speed: number, size: number, scraps = 0) {
+    for (let i = 0; i < n; i++) this.dust.add(at, this.any(speed * 1.4), { color, size: size * (1.2 + Math.random() * 1.6), life: 0.3 + Math.random() * 0.4, glow: 1, power: 3, fall: 12 }, this.up)
+    for (let i = 0; i < scraps; i++) this.bit(at, color, size * (0.5 + Math.random()), this.any(speed), 0.3 + Math.random() * 0.35)
   }
+  /** Soft clouds of whatever the ground is made of. */
+  private cloud(at: V3, n: number, speed: number, size: number, color: number = this.game.phys.planet.def.colors.low, life = 0.9, alpha = 0.5) {
+    for (let i = 0; i < n; i++) { const d = this.any(speed); this.dust.add(at, d.addScaledVector(this.up, Math.max(0, -d.dot(this.up)) + speed * 0.25), { color, size: size * (0.5 + Math.random() * 0.5), to: size * (2 + Math.random() * 1.5), life: life * (0.6 + Math.random() * 0.7), alpha }) }
+  }
+
+  private feet = () => this.game.player.pos.clone().add(this.game.center).addScaledVector(this.up, 0.15)
 
   react(e: GameEvent) {
     switch (e.type) {
@@ -255,22 +270,45 @@ export class View {
         const from = this.muzzle.getWorldPosition(v3()), d = v3().subVectors(e.to, from), len = d.length()
         const t = this.bit(from.clone().addScaledVector(d, 0.5), 0xfff0b8, 1, v3(), 0.06)
         if (t) { t.mesh.scale.set(0.025, 0.025, len); t.mesh.lookAt(e.to) }
-        if (e.solid) this.burst(e.to, 0xe8d6b0, 5, 5, 0.07)
+        if (e.solid) { this.burst(e.to, 0xffc070, 5, 5, 0.05, 3); this.cloud(e.to, 4, 2, 0.3, 0xcdb89a, 0.7) }
+        this.dust.add(from, d.multiplyScalar(2 / len), { color: 0xffb040, size: 0.5, to: 0.15, life: 0.07, glow: 1, power: 2.5 })
+        this.cloud(from, 1, 0.5, 0.1, 0xd8d4cc, 0.5, 0.18)
         break
       }
-      case 'hit': this.shake += e.kill ? 0.5 : e.crit ? 0.32 : 0.14; this.burst(e.at, e.crit ? 0xffe14a : 0xff5a3c, e.kill ? 22 : e.crit ? 11 : 6, e.kill ? 9 : 6, e.kill ? 0.13 : 0.08); break
-      case 'enemyShot': this.bit(e.at, 0xffc04a, 0.35, v3(), 0.06); break
-      case 'spark': this.burst(e.at, 0xff9a3a, 4, 4, 0.06); break
+      case 'hit': this.shake += e.kill ? 0.5 : e.crit ? 0.32 : 0.14; this.burst(e.at, e.crit ? 0xffe14a : 0xff5a3c, e.kill ? 22 : e.crit ? 11 : 6, e.kill ? 9 : 6, e.kill ? 0.13 : 0.08, e.kill ? 9 : 2); if (e.kill) this.cloud(e.at, 8, 3, 0.7, 0x8a3b30, 0.8, 0.45); break
+      case 'enemyShot': this.dust.add(e.at, v3(), { color: 0xffa030, size: 1.3, to: 0.4, life: 0.12, glow: 1, power: 3 }); break
+      case 'spark': this.burst(e.at, 0xff9a3a, 6, 5, 0.06); this.cloud(e.at, 2, 1.5, 0.25, 0xcdb89a, 0.6); break
       case 'hurt': this.shake += e.shield ? 0.35 : 0.65; break
-      case 'land': this.dip = Math.min(1, e.speed / 14); break
+      case 'land': this.dip = Math.min(1, e.speed / 14); this.cloud(this.feet(), Math.min(10, 2 + e.speed * 0.6), 2.2, 0.35); break
+      case 'step': if (this.game.player.vel.length() > 7) this.cloud(this.feet(), 2, 0.8, 0.22, undefined, 0.8, 0.35); break
       case 'bump': this.shake += 1; break
       case 'touchdown': case 'takeoff': {
         this.shake += 0.35
-        const up = v3().subVectors(this.game.ship.pos, this.game.center).normalize()
-        for (let i = 0; i < 18; i++) { const o = v3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).cross(up).normalize(); this.bit(this.game.ship.pos.clone().addScaledVector(up, -1.2).addScaledVector(o, 2), 0xe8dcc0, 0.5, o.multiplyScalar(5 + Math.random() * 5), 0.8, 1.5) }
+        const low = this.game.ship.pos.clone().addScaledVector(this.up, -1.2)
+        for (let i = 0; i < 34; i++) { const o = this.any(1).cross(this.up).normalize(); this.dust.add(low.clone().addScaledVector(o, 1.5), o.multiplyScalar(7 + Math.random() * 9), { color: this.game.phys.planet.def.colors.low, size: 1, to: 4 + Math.random() * 3, life: 1.2 + Math.random(), alpha: 0.55, fall: -0.6 }, this.up) }
         break
       }
       case 'board': case 'exit': case 'respawn': this.from.pos.copy(this.camera.position); this.from.quat.copy(this.camera.quaternion); this.blend = e.type === 'respawn' ? 1 : 0; break
+    }
+  }
+
+  private mote = new THREE.Color()
+  /** Smoke from the huts and light from the engines. */
+  private scenery(burn: number, dt: number, alt: number) {
+    const g = this.game, { planet } = g.phys
+    this.smoke += dt * this.fx.particles
+    if (this.smoke > 0.32) {
+      this.smoke = 0
+      if (alt < 300) for (const p of planet.props) if (p.kind === 'hut' && p.pos.distanceToSquared(v3().subVectors(this.camera.position, g.center)) < 250 ** 2) {
+        const up = p.pos.clone().normalize(), top = v3(p.half.x * 0.5, p.half.y + 0.4, 0).applyQuaternion(p.quat).add(p.pos).add(g.center)
+        this.dust.add(top, up.clone().multiplyScalar(2.6).add(this.any(0.4)), { color: 0x9a938c, size: 0.6, to: 4.5, life: 5 + Math.random() * 2, alpha: 0.42, fall: -0.5 }, up)
+      }
+    }
+    this.trail += dt
+    if (burn > 0 && this.trail > 1 / 60) {
+      this.trail = 0
+      for (const f of this.ship.flames) this.dust.add(f.getWorldPosition(v3()), v3().copy(g.ship.vel).multiplyScalar(0.55).add(this.any(1.2)), { color: 0x59c8ff, size: 1.3, to: 0.2, life: 0.35, glow: 1, power: 1.2, alpha: 0.6 })
+      if (alt < 14) this.cloud(this.ship.g.position.clone().addScaledVector(this.up, -Math.max(0.5, alt - 1)), 1, 7, 1.2, undefined, 1.2, 0.4)
     }
   }
 
@@ -297,6 +335,7 @@ export class View {
 
     // Sky, fog and light follow where you are.
     const local = v3().subVectors(cam.position, g.center), alt = local.length() - g.phys.planet.def.radius, up = local.normalize()
+    this.up.copy(up)
     // On foot the sun never sinks below about 20 degrees for whoever is looking, so there is no dark half to stumble round.
     const sd = v3().copy(this.sunDir), low = smooth(620, 60, alt)
     if (sd.dot(up) < 0.35 && low > 0) sd.addScaledVector(up, (0.35 - sd.dot(up)) * low).normalize()
@@ -320,6 +359,7 @@ export class View {
     const burn = g.ship.state === 'parked' ? 0 : 0.6 + g.ship.speed / 70
     for (const f of this.ship.flames) { f.visible = burn > 0; f.scale.set(1, Math.min(6, burn) * (0.85 + Math.random() * 0.3), 1); f.position.z = 3.9 + f.scale.y / 2 }
 
+    this.scenery(burn, dt, alt)
     const live = new Set(g.grunts[g.body])
     for (const [k, v] of this.grunts) if (!live.has(k)) { this.scene.remove(v.root); this.grunts.delete(k) }
     for (const e of live) {
@@ -330,6 +370,7 @@ export class View {
     g.bullets.forEach((b, i) => {
       const m = (this.bulletPool[i] ??= (() => { const m = new THREE.Mesh(BIT, this.bulletMat); this.scene.add(m); return m })())
       m.visible = true; m.position.copy(at.bullet(i)).add(g.center); m.scale.set(0.13, 0.13, 0.75); m.lookAt(v3().copy(m.position).add(b.vel))
+      if (dt > 0) this.dust.add(m.position, v3(), { color: 0xff7a1a, size: 0.5, to: 0.1, life: 0.13, glow: 1, power: 1.6 })
     })
     for (let i = g.bullets.length; i < this.bulletPool.length; i++) this.bulletPool[i].visible = false
 
@@ -351,6 +392,7 @@ export class View {
     this.slide.position.z = -0.1 + this.kick * 0.09
     this.flash -= dt; this.muzzle.visible = this.flash > 0; this.muzzle.rotation.z = Math.random() * 3; this.muzzle.scale.setScalar(0.8 + Math.random() * 0.8)
     surf.uTime.value = this.time
+    this.dust.update(this.time, cam, surf.uScreen.value.y, v3().crossVectors(up, this.sunDir).multiplyScalar(0.5).addScaledVector(up, 0.08), this.mote.set(g.phys.planet.def.colors.high).multiplyScalar(1.1), 1 - out)
     cam.updateMatrixWorld()
     const here = this.planets.find((p) => p.planet === g.phys.planet)!, level = g.phys.planet.def.radius + g.phys.planet.def.sea
     this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))

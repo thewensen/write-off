@@ -73,7 +73,7 @@ try {
       const t = performance.now(); draw(5, 1 / 60); done(); return Math.round((performance.now() - t) / 5)
     }, n)
     // Draw and grab in the same task, or the canvas is already empty again.
-    const png = await page.evaluate((n) => { shoot(n).draw(1); return document.getElementById('view').toDataURL('image/jpeg', 0.9) }, n)
+    const png = await page.evaluate((n) => { const { s, q, draw } = shoot(n); draw(n === 'second' ? 22 : 4, n === 'second' ? 0.25 : 0.1); if (n === 'camp') { const e = writeOff.game.grunts[0].find((e) => e.pos.distanceTo(s.pos) < 8), v = writeOff.v3; if (e) { writeOff.view.react({ type: 'hit', at: e.chest().add(writeOff.game.center), damage: 9, crit: false, kill: true, id: 0 }) } writeOff.view.react({ type: 'shot', from: s.pos, to: v(0, 0, -9).applyQuaternion(q).add(s.pos), solid: true }) } draw(4); return document.getElementById('view').toDataURL('image/jpeg', 0.9) }, n)
     ;(await import('node:fs')).writeFileSync(`shots/visuals/${label}-${n}.jpg`, Buffer.from(png.split(',')[1], 'base64'))
   }
   console.log(label, 'ms per frame', JSON.stringify(cost), errors.length ? errors.slice(0, 4) : 'no errors')
