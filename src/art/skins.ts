@@ -1,0 +1,144 @@
+import * as THREE from 'three'
+import { makeRng, type Rng } from '../core/rng'
+import { smooth } from '../core/math'
+import { fbm } from '../render/noise'
+
+/**
+ * Hand-inked surfaces, drawn stroke by stroke when the game starts. Every sheet repeats without a seam.
+ * Red is paint (light and dark), green and blue are slope, alpha is black ink.
+ */
+const N = 512
+/** Sheet number and how many metres it covers. */
+export const SKIN = { paint: 0, rock: 1, wood: 2, cloth: 3, sand: 4, leaf: 5, flesh: 6, bark: 7 } as const
+export type Skin = keyof typeof SKIN
+export const METRES: Record<Skin, number> = { paint: 3.2, rock: 4, wood: 1.8, cloth: 1.1, sand: 5, leaf: 2.2, flesh: 0.7, bark: 1.6 }
+
+class Sheet {
+  tone = new Float32Array(N * N).fill(0.55); high = new Float32Array(N * N); ink = new Float32Array(N * N)
+  constructor(readonly r: Rng) {}
+  each(f: (x: number, y: number, i: number) => void) { for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) f(x / N, y / N, y * N + x) }
+  /** A round dab of the pen, in pixels. */
+  dab(cx: number, cy: number, rad: number, f: (i: number, a: number, dx: number, dy: number) => void) {
+    const R = Math.ceil(rad + 1)
+    for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) {
+      const px = Math.floor(cx) + x, py = Math.floor(cy) + y, dx = px + 0.5 - cx, dy = py + 0.5 - cy, a = Math.min(1, Math.max(0, rad + 0.5 - Math.hypot(dx, dy)))
+      if (a > 0) f(((py % N + N) % N) * N + ((px % N + N) % N), a, dx, dy)
+    }
+  }
+  /** A pen stroke that starts thin, swells and tapers off, and never runs quite straight. */
+  stroke(x: number, y: number, angle: number, len: number, wide: number, curl = 0.05, dark = 1, raise = 0) {
+    const turn = (this.r() - 0.5) * curl
+    for (let s = 0; s < len; s++) {
+      const k = s / len, w = wide * Math.sin(Math.PI * Math.min(1, k * 0.85 + 0.12)) * (0.85 + this.r() * 0.3)
+      this.dab(x, y, w, (i, a) => { this.ink[i] = Math.max(this.ink[i], a * dark); this.high[i] = Math.min(this.high[i], this.high[i] - raise * a) })
+      angle += turn + (this.r() - 0.5) * curl; x += Math.cos(angle); y += Math.sin(angle)
+    }
+  }
+  /** A patch of parallel hatching. */
+  hatch(x: number, y: number, angle: number, count: number, len: number, wide = 0.9, gap = 7) {
+    for (let i = 0; i < count; i++) this.stroke(x - Math.sin(angle) * i * gap + (this.r() - 0.5) * 6, y + Math.cos(angle) * i * gap + (this.r() - 0.5) * 6, angle + (this.r() - 0.5) * 0.12, len * (0.6 + this.r() * 0.5) * (1 - Math.abs(i / count - 0.45)), wide, 0.015, 0.85)
+  }
+  pack(out: Uint8Array, layer: number, bump: number) {
+    const h = this.high, byte = (v: number) => Math.min(255, Math.max(0, v * 255))
+    let o = layer * N * N * 4
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const i = y * N + x, l = y * N + ((x + N - 1) & (N - 1)), r = y * N + ((x + 1) & (N - 1)), d = ((y + N - 1) & (N - 1)) * N + x, u = ((y + 1) & (N - 1)) * N + x
+      out[o++] = byte(this.tone[i]); out[o++] = byte(0.5 + (h[r] - h[l]) * bump); out[o++] = byte(0.5 + (h[u] - h[d]) * bump); out[o++] = byte(this.ink[i])
+    }
+  }
+}
+
+/** Three flat shades instead of a smooth blend. */
+const steps = (v: number, n = 3) => { const s = v * n, f = Math.floor(s); return (f + smooth(0.42, 0.58, s - f)) / n }
+
+function paint(s: Sheet) {
+  const fade = fbm('p-fade', 3, 3), chip = fbm('p-chip', 6, 5), { r } = s
+  s.each((x, y, i) => {
+    const c = chip(x, y), bare = smooth(0.695, 0.702, c)
+    s.tone[i] = 0.42 + steps(fade(x, y)) * 0.3 - bare * 0.26 + smooth(0.685, 0.69, c) * (1 - bare) * 0.35
+    s.ink[i] = smooth(0.012, 0.004, Math.abs(c - 0.702)) * (0.5 + fade(y, x) * 0.7); s.high[i] = -bare * 0.5
+  })
+  for (let i = 0; i < 26; i++) s.stroke(r() * N, r() * N, 0.7 + r() * 0.5, 10 + r() * 60, 0.7 + r() * 0.5, 0.03, 0.7, 0.1)
+  for (let i = 0; i < 9; i++) s.hatch(r() * N, r() * N, 0.85, 4 + r() * 6, 20 + r() * 35)
+  for (let i = 0; i < 12; i++) s.stroke(r() * N, r() * N, 1.57, 30 + r() * 70, 1, 0.01, 0.5) // drips
+}
+function rock(s: Sheet) {
+  const warp = fbm('r-warp', 4, 4), gate = fbm('r-gate', 7, 3), { r } = s, G = 5
+  const pts = Array.from({ length: G * G }, () => [r(), r(), r()])
+  s.each((x, y, i) => {
+    const wx = x * G + (warp(x, y) - 0.5) * 1.6, wy = y * G * 1 + (warp(y, x) - 0.5) * 1.6
+    let a = 9, b = 9, id = 0
+    for (let gy = Math.floor(wy) - 1; gy <= Math.floor(wy) + 1; gy++) for (let gx = Math.floor(wx) - 1; gx <= Math.floor(wx) + 1; gx++) {
+      const k = ((gy % G + G) % G) * G + ((gx % G + G) % G), p = pts[k], d = Math.hypot(gx + p[0] - wx, (gy + p[1] - wy))
+      if (d < a) { b = a; a = d; id = p[2] } else if (d < b) b = d
+    }
+    const e = b - a, g = gate(x, y)
+    s.tone[i] = 0.34 + steps(id, 4) * 0.34 + smooth(0.05, 0.1, e) * 0.02 + (e < 0.13 && e > 0.05 ? 0.16 : 0) + (g - 0.5) * 0.12
+    s.ink[i] = smooth(0.055, 0.02, e) * smooth(0.36, 0.46, g); s.high[i] = Math.min(0.3, e) * 1.6 + id * 0.7
+  })
+  for (let i = 0; i < 22; i++) s.hatch(r() * N, r() * N, 0.9 + (r() - 0.5) * 0.5, 4 + r() * 7, 18 + r() * 34, 1)
+  for (let i = 0; i < 30; i++) s.stroke(r() * N, r() * N, r() * 6.3, 10 + r() * 40, 1.1, 0.18)
+}
+function wood(s: Sheet) {
+  const { r } = s, B = 4, w = N / B, tones = Array.from({ length: B }, () => r()), grain = fbm('w', 5, 3)
+  s.each((x, y, i) => { const b = Math.floor(x * B), e = Math.min(x * B - b, 1 - (x * B - b)); s.tone[i] = 0.4 + tones[b] * 0.22 + steps(grain(x, (y * 0.25) % 1)) * 0.2 + (e > 0.035 && e < 0.075 ? 0.15 : 0); s.ink[i] = smooth(0.034, 0.016, e); s.high[i] = Math.min(e, 0.08) * 6 + tones[b] * 0.3 })
+  for (let b = 0; b < B; b++) {
+    for (let i = 0; i < 9; i++) s.stroke((b + 0.15 + r() * 0.7) * w, r() * N, 1.57, 50 + r() * 150, 0.9, 0.012, 0.75, 0.1)
+    const ky = r() * N, kx = (b + 0.5) * w
+    for (let k = 0; k < 3; k++) for (let a = 0; a < 6.3; a += 0.05) s.dab(kx + Math.cos(a) * (5 + k * 8), ky + Math.sin(a) * (9 + k * 13), 0.8, (i, v) => { s.ink[i] = Math.max(s.ink[i], v * 0.8) })
+    for (const y of [22, N - 22]) for (const dx of [0.25, 0.75]) s.dab((b + dx) * w, y, 4, (i, v) => { s.ink[i] = Math.max(s.ink[i], v) })
+    s.stroke(b * w, 256 + (r() - 0.5) * 300, 0, w, 1.8, 0.02)
+  }
+}
+function cloth(s: Sheet) {
+  const { r } = s, f = fbm('c', 4, 4)
+  s.each((x, y, i) => { s.tone[i] = 0.42 + steps(f(x, y)) * 0.32; s.high[i] = f(x, y) * 1.4 + ((Math.floor(x * 128) + Math.floor(y * 128)) & 1) * 0.02 })
+  for (let i = 0; i < 16; i++) s.stroke(r() * N, r() * N, 1.1 + r() * 0.9, 40 + r() * 90, 1.6, 0.035, 1, 0.2)
+  for (let i = 0; i < 14; i++) s.hatch(r() * N, r() * N, 0.8 + r() * 0.3, 5 + r() * 6, 22 + r() * 30, 1)
+  for (const y of [120, 390]) for (let x = 0; x < N; x += 22) s.stroke(x, y, 0.1, 11, 1.4, 0.01)
+}
+function sand(s: Sheet) {
+  const { r } = s, big = fbm('s-big', 3, 4), fine = fbm('s-fine', 9, 4)
+  s.each((x, y, i) => { const b = big(x, y), w = Math.sin((b * 9 + fine(x, y) * 0.8) * 6.283); s.tone[i] = 0.4 + steps(b) * 0.2 + smooth(0.55, 0.75, w) * 0.1; s.high[i] = w * 0.12 + fine(x, y) * 0.7; const line = Math.abs(((b * 9 + fine(x, y) * 0.35) % 1) - 0.5); s.ink[i] = smooth(0.05, 0.02, line) * smooth(0.55, 0.66, fine((x + 0.3) % 1, y)) * 0.8 })
+  for (let i = 0; i < 60; i++) { // pebbles, lit from above and drawn from below
+    const x = r() * N, y = r() * N, z = 2.5 + r() ** 3 * 11
+    s.dab(x + z * 0.35, y + z * 0.4, z * 1.12, (k, a) => { s.ink[k] = Math.max(s.ink[k], a) })
+    s.dab(x, y, z, (k, a, dx, dy) => { s.ink[k] *= 1 - a; s.tone[k] += (0.6 - (dx + dy) / z * 0.28 - s.tone[k]) * a; s.high[k] = Math.max(s.high[k], a * 0.9) })
+  }
+  for (let i = 0; i < 12; i++) s.hatch(r() * N, r() * N, 0.6 + r() * 0.3, 3 + r() * 5, 16 + r() * 26, 1, 8)
+  for (let i = 0; i < 40; i++) s.stroke(r() * N, r() * N, 0.1 + r() * 0.5, 8 + r() * 26, 1.1, 0.1)
+}
+function leaf(s: Sheet) {
+  const { r } = s
+  s.tone.fill(0.3)
+  for (let n = 0; n < 420; n++) { // overlapping leaves, each new one inked over the last
+    const cx = r() * N, cy = r() * N, a = 1.57 + (r() - 0.5) * 1.6, L = 20 + r() * 14, W = L * 0.42, t = 0.36 + Math.floor(r() * 3) * 0.14, ca = Math.cos(a), sa = Math.sin(a)
+    for (let y = -L - 2; y <= L + 2; y++) for (let x = -L - 2; x <= L + 2; x++) {
+      const u = (x * ca + y * sa) / L, v = (-x * sa + y * ca) / W, d = Math.abs(v) / Math.max(0.001, 1 - u * u)
+      if (Math.abs(u) > 1 || d > 1) continue
+      const i = (((Math.floor(cy) + Math.floor(y)) % N + N) % N) * N + (((Math.floor(cx) + Math.floor(x)) % N + N) % N)
+      s.ink[i] = d > 0.8 || Math.abs(u) > 0.93 ? 0.95 : Math.abs(v) < 0.07 ? 0.45 : 0; s.tone[i] = t + (v < 0 ? 0.12 : 0); s.high[i] = n / 420 * 0.3 + (1 - d) * 0.5
+    }
+  }
+}
+function flesh(s: Sheet) {
+  const { r } = s, f = fbm('f', 3, 3)
+  s.each((x, y, i) => { s.tone[i] = 0.5 + steps(f(x, y), 2) * 0.18; s.high[i] = f(x, y) * 0.5 })
+  for (let i = 0; i < 8; i++) s.hatch(r() * N, r() * N, 0.8, 3 + r() * 4, 16 + r() * 24, 1.2, 9)
+  for (let i = 0; i < 40; i++) s.dab(r() * N, r() * N, 1.3, (k, a) => { s.ink[k] = Math.max(s.ink[k], a * 0.7) })
+}
+function bark(s: Sheet) {
+  const { r } = s, f = fbm('b', 5, 4)
+  s.each((x, y, i) => { const v = f(x, (y * 0.3) % 1); s.tone[i] = 0.36 + steps(v, 4) * 0.36; s.high[i] = v * 1.6; s.ink[i] = smooth(0.012, 0.004, Math.abs(v - 0.44)) * 0.9 })
+  for (let i = 0; i < 46; i++) s.stroke(r() * N, r() * N, 1.57 + (r() - 0.5) * 0.3, 40 + r() * 130, 1.7, 0.05, 1, 0.3)
+  for (let i = 0; i < 26; i++) s.hatch(r() * N, r() * N, 0.1, 4 + r() * 6, 12 + r() * 16, 1)
+}
+
+export const skins = (() => {
+  const all = [paint, rock, wood, cloth, sand, leaf, flesh, bark], data = new Uint8Array(N * N * 4 * all.length), bump = [2, 1.6, 2, 1.6, 1.8, 2, 1.4, 1.6]
+  all.forEach((draw, i) => { const s = new Sheet(makeRng('skin' + i)); draw(s); s.pack(data, i, bump[i]) })
+  const t = new THREE.DataArrayTexture(data, N, N, all.length)
+  t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter
+  t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true
+  return t
+})()

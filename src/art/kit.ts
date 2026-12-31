@@ -1,0 +1,144 @@
+import * as THREE from 'three'
+import { v3, type V3 } from '../core/math'
+import { makeRng, type Rng } from '../core/rng'
+import { METRES, SKIN, type Skin } from './skins'
+
+/** How a part is finished. `glow` over 0 lights up by itself; under 0 lets sunlight through, like a leaf. */
+export interface Finish { skin?: Skin; metal?: number; rough?: number; glow?: number }
+export interface Place { at?: [number, number, number]; rot?: [number, number, number]; scale?: [number, number, number]; bend?: (p: V3) => void }
+type P2 = [number, number]
+
+/**
+ * A little modelling workshop. Parts are added one after another, and `done` welds them into a single mesh with
+ * colour, texture position and everything the ink shader needs. Edges are cut at a slant and painted lighter, the way a comic artist would.
+ */
+export class Kit {
+  private pos: number[] = []; private nor: number[] = []; private col: number[] = []; private uv: number[] = []; private fin: number[] = []
+  private c = new THREE.Color(); private f: Required<Finish> = { skin: 'paint', metal: 0, rough: 0.7, glow: 0 }
+  private stack = [new THREE.Matrix4()]
+  readonly r: Rng
+  constructor(seed = 'kit') { this.r = makeRng(seed) }
+
+  paint(color: number, f: Finish = {}) { this.c.set(color); this.f = { skin: 'paint', metal: 0, rough: 0.7, glow: 0, ...f }; return this }
+  /** Everything inside `make` is moved together. */
+  group(p: Place, make: () => void) { this.stack.push(this.top.clone().multiply(matrix(p))); make(); this.stack.pop(); return this }
+  private get top() { return this.stack[this.stack.length - 1] }
+
+  /** Faces in the part's own space. `mid` is a point inside, so each face can be turned to look outwards. */
+  private put(faces: V3[][], p: Place, mid: V3 | ((face: V3[]) => V3) | null, smoothN?: (v: V3) => V3, light?: (i: number) => number) {
+    const m = this.top.clone().multiply(matrix(p)), nm = new THREE.Matrix3().getNormalMatrix(m), turned = m.determinant() < 0
+    const ou = this.r() * 5, ov = this.r() * 5, size = METRES[this.f.skin], tint = 0.93 + this.r() * 0.14
+    const s = v3(p.scale?.[0] ?? 1, p.scale?.[1] ?? 1, p.scale?.[2] ?? 1)
+    faces.forEach((face, fi) => {
+      const e = v3().subVectors(face[1], face[0]), g = v3().subVectors(face[2], face[0]), n = e.cross(g)
+      if (n.lengthSq() < 1e-14 && face[3]) n.subVectors(face[2], face[0]).cross(v3().subVectors(face[3], face[0]))
+      if (n.lengthSq() < 1e-14) return
+      n.normalize()
+      const c = v3(); for (const q of face) c.add(q); c.divideScalar(face.length)
+      const inside = typeof mid === 'function' ? mid(face) : mid
+      if (inside && n.dot(c.sub(inside)) < 0) { face = [...face].reverse(); n.negate() }
+      const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z), l = (light?.(fi) ?? 1) * tint
+      const order = face.length === 4 ? [0, 1, 2, 0, 2, 3] : [0, 1, 2]
+      if (turned) order.reverse()
+      for (const i of order) {
+        const q = v3().copy(face[i]), N = smoothN ? smoothN(face[i]) : v3().copy(n)
+        const t = v3().copy(q).multiply(s)
+        const [u, v] = ax >= ay && ax >= az ? [t.z, t.y] : ay >= az ? [t.x, t.z] : [t.x, t.y]
+        this.uv.push(u / size + ou, v / size + ov)
+        q.applyMatrix4(m); N.applyMatrix3(nm).normalize()
+        this.pos.push(q.x, q.y, q.z); this.nor.push(N.x, N.y, N.z)
+        this.col.push(Math.min(1, this.c.r * l), Math.min(1, this.c.g * l), Math.min(1, this.c.b * l)); this.fin.push(SKIN[this.f.skin], this.f.metal, this.f.rough, this.f.glow)
+      }
+    })
+    return this
+  }
+
+  /** A box with slanted edges. `top` narrows the upper end (x, z), `slip` pushes it sideways (x, z). */
+  box(w: number, h: number, d: number, p: Place & { cut?: number; top?: P2; slip?: P2 } = {}) {
+    const cut = Math.min(p.cut ?? Math.min(w, h, d) * 0.12, Math.min(w, h, d) * 0.45), H = [w / 2, h / 2, d / 2], faces: V3[][] = [], lights: number[] = []
+    const shape = (q: V3) => { const k = q.y / h + 0.5; q.x = q.x * (1 + ((p.top?.[0] ?? 1) - 1) * k) + (p.slip?.[0] ?? 0) * k; q.z = q.z * (1 + ((p.top?.[1] ?? 1) - 1) * k) + (p.slip?.[1] ?? 0) * k; p.bend?.(q); return q }
+    // Corner (sx, sy, sz) as it appears on the face along axis a.
+    const at = (s: number[], a: number) => shape(v3().fromArray(H.map((e, i) => s[i] * (i === a ? e : e - cut))))
+    for (let a = 0; a < 3; a++) for (const k of [-1, 1]) {
+      const b = (a + 1) % 3, c = (a + 2) % 3, q = ([x, y]: number[]) => { const s = [0, 0, 0]; s[a] = k; s[b] = x; s[c] = y; return at(s, a) }
+      faces.push([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(q)); lights.push(1)
+    }
+    for (let a = 0; a < 3; a++) { const b = (a + 1) % 3, c = (a + 2) % 3; for (const y of [-1, 1]) for (const z of [-1, 1]) { const s = (x: number) => { const o = [0, 0, 0]; o[a] = x; o[b] = y; o[c] = z; return o }; faces.push([at(s(-1), b), at(s(1), b), at(s(1), c), at(s(-1), c)]); lights.push(1.45) } }
+    for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) { const s = [x, y, z]; faces.push([at(s, 0), at(s, 1), at(s, 2)]); lights.push(1.45) }
+    return this.put(faces, p, shape(v3()), undefined, (i) => lights[i])
+  }
+
+  /** A shape turned on a lathe round y: pairs of radius and height, from the bottom up the outside, and back down the inside if it is hollow. */
+  lathe(rings: P2[], seg = 10, p: Place & { arc?: number } = {}) {
+    const pt = (r: number, y: number, i: number) => { const a = (i / seg) * (p.arc ?? 1) * Math.PI * 2, q = v3(Math.cos(a) * r, y, Math.sin(a) * r); p.bend?.(q); return q }
+    const faces: V3[][] = []
+    for (let k = 0; k < rings.length - 1; k++) for (let i = 0; i < seg; i++) {
+      const [r0, y0] = rings[k], [r1, y1] = rings[k + 1]
+      faces.push([pt(r1, y1, i), pt(r1, y1, i + 1), pt(r0, y0, i + 1), pt(r0, y0, i)].filter((q, j, all) => j === 0 || q.distanceToSquared(all[j - 1]) > 1e-10))
+    }
+    const end = (r: number, y: number, up: boolean) => { if (r > 0.001) for (let i = 1; i < seg - 1; i++) faces.push(up ? [pt(r, y, 0), pt(r, y, i + 1), pt(r, y, i)] : [pt(r, y, 0), pt(r, y, i), pt(r, y, i + 1)]) }
+    end(...rings[0], false); end(...rings[rings.length - 1], true)
+    return this.put(faces.filter((f) => f.length > 2), p, null)
+  }
+  cyl(r0: number, r1: number, h: number, seg = 10, p: Place & { cut?: number } = {}) {
+    const c = Math.min(p.cut ?? Math.min(r0, r1, h) * 0.14, h * 0.4)
+    return this.lathe([[r0 - c, -h / 2], [r0, -h / 2 + c], [r1, h / 2 - c], [r1 - c, h / 2]], seg, p)
+  }
+  /** A lumpy ball. `rough` moves each corner in and out. */
+  ball(x: number, y: number, z: number, p: Place & { detail?: number; rough?: number; soft?: boolean } = {}) {
+    const geo = new THREE.IcosahedronGeometry(1, p.detail ?? 1), a = geo.getAttribute('position'), faces: V3[][] = [], push = new Map<string, number>()
+    const move = (q: V3) => { const k = `${q.x.toFixed(2)},${q.y.toFixed(2)},${q.z.toFixed(2)}`; if (!push.has(k)) push.set(k, 1 + (this.r() - 0.5) * 2 * (p.rough ?? 0)); q.multiplyScalar(push.get(k)!); q.set(q.x * x, q.y * y, q.z * z); p.bend?.(q); return q }
+    for (let i = 0; i < a.count; i += 3) faces.push([0, 1, 2].map((j) => move(v3().fromBufferAttribute(a, i + j))))
+    geo.dispose()
+    return this.put(faces, p, v3(), p.soft === false || p.bend ? undefined : (q) => v3(q.x / (x * x), q.y / (y * y), q.z / (z * z)).normalize())
+  }
+  /** A pipe, cable or limb along points, with a radius at each. */
+  tube(pts: [number, number, number][], rad: number | number[], seg = 7, p: Place = {}) {
+    const c = pts.map((q) => v3(...q)), faces: V3[][] = [], rings: V3[][] = []
+    let side = v3()
+    c.forEach((q, i) => {
+      const d = v3().subVectors(c[Math.min(i + 1, c.length - 1)], c[Math.max(i - 1, 0)]).normalize()
+      if (i === 0) side = Math.abs(d.y) < 0.9 ? v3(0, 1, 0).cross(d) : v3(1, 0, 0).cross(d)
+      side.addScaledVector(d, -side.dot(d)).normalize()
+      const up = v3().crossVectors(d, side), r = typeof rad === 'number' ? rad : rad[i]
+      rings.push(Array.from({ length: seg }, (_, k) => { const a = (k / seg) * Math.PI * 2; return v3().copy(q).addScaledVector(side, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r) }))
+    })
+    const mids: V3[] = []
+    for (let i = 0; i < rings.length - 1; i++) for (let k = 0; k < seg; k++) { faces.push([rings[i][k], rings[i][(k + 1) % seg], rings[i + 1][(k + 1) % seg], rings[i + 1][k]]); mids.push(c[i].clone().lerp(c[i + 1], 0.5)) }
+    for (const e of [0, rings.length - 1]) for (let k = 1; k < seg - 1; k++) { faces.push([rings[e][0], rings[e][k], rings[e][k + 1]]); mids.push(c[e ? e - 1 : 1]) }
+    const inside = new Map(faces.map((f, i) => [f, mids[i]]))
+    return this.put(faces, p, (f) => inside.get(f)!)
+  }
+  /** A flat shape cut out of a sheet: outline in x and y (convex), thickness in z. `bend` may curve it, but must not mirror it. */
+  plate(outline: P2[], thick: number, p: Place & { cut?: number } = {}) {
+    const c = p.cut ?? Math.min(thick * 0.25, 0.03), n = outline.length, mx = outline.reduce((s, q) => s + q[0], 0) / n, my = outline.reduce((s, q) => s + q[1], 0) / n
+    const ring = (z: number, k: number) => outline.map(([x, y]) => { const l = Math.hypot(x - mx, y - my) || 1; return v3(x - ((x - mx) / l) * k, y - ((y - my) / l) * k, z) })
+    const R = [ring(-thick / 2, c), ring(-thick / 2 + c, 0), ring(thick / 2 - c, 0), ring(thick / 2, c)], faces: V3[][] = [], lights: number[] = []
+    for (const e of [R[0], R[3]]) for (let i = 1; i < n - 1; i++) { faces.push([e[0], e[i], e[i + 1]]); lights.push(1) }
+    for (let k = 0; k < 3; k++) for (let i = 0; i < n; i++) { faces.push([R[k][i], R[k][(i + 1) % n], R[k + 1][(i + 1) % n], R[k + 1][i]]); lights.push(k === 1 ? 1 : 1.45) }
+    // Turn every face outwards while the shape is still flat; once bent, its middle is no longer inside it.
+    const mid = v3(mx, my, 0)
+    for (const f of faces) { const nn = v3().subVectors(f[1], f[0]).cross(v3().subVectors(f[2], f[0])), to = f.reduce((s, q) => s.add(q), v3()).divideScalar(f.length).sub(mid); if (nn.dot(to) < 0) f.reverse() }
+    if (p.bend) for (const r of R) r.forEach(p.bend)
+    return this.put(faces, p, null, undefined, (i) => lights[i])
+  }
+  /** A row of the same thing. */
+  repeat(n: number, make: (i: number) => void) { for (let i = 0; i < n; i++) make(i); return this }
+
+  get size() { return this.pos.length / 9 }
+  done(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry(), set = (n: string, a: number[], k: number) => g.setAttribute(n, new THREE.Float32BufferAttribute(a, k))
+    set('position', this.pos, 3); set('normal', this.nor, 3); set('color', this.col, 3); set('uv', this.uv, 2); set('aFin', this.fin, 4)
+    // One shared outward direction per corner, so the ink outline does not tear open at sharp edges.
+    const sum = new Map<string, V3>(), key = (i: number) => `${this.pos[i].toFixed(3)},${this.pos[i + 1].toFixed(3)},${this.pos[i + 2].toFixed(3)}`
+    for (let i = 0; i < this.pos.length; i += 3) { const k = key(i), s = sum.get(k) ?? v3(); s.add(v3(this.nor[i], this.nor[i + 1], this.nor[i + 2])); sum.set(k, s) }
+    const out: number[] = []
+    for (let i = 0; i < this.pos.length; i += 3) { const s = v3().copy(sum.get(key(i))!).normalize(); out.push(s.x, s.y, s.z) }
+    set('aOut', out, 3)
+    g.computeBoundingSphere()
+    return g
+  }
+}
+function matrix(p: Place) {
+  return new THREE.Matrix4().compose(v3(...(p.at ?? [0, 0, 0])), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(p.rot ?? [0, 0, 0]))), v3(...(p.scale ?? [1, 1, 1])))
+}

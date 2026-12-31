@@ -19,7 +19,7 @@ function tile(seed: string) {
     return a + (b - a) * u + (c - a + (a - b - c + d) * u) * v
   }
 }
-function fbm(seed: string, cells: number, octaves: number): Field {
+export function fbm(seed: string, cells: number, octaves: number): Field {
   const n = tile(seed)
   return (x, y) => { let h = 0, amp = 0.75; for (let o = 0; o < octaves; o++) { h += amp * n(x, y, cells << o); amp *= 0.52 } return h * 0.6 + 0.5 }
 }
