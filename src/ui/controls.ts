@@ -1,8 +1,11 @@
 import { noInput, type Input } from '../sim/input'
+import { Touch } from './touch'
 
 /** Keyboard and mouse. If the page is not allowed to capture the mouse, looking still works: move it, and hold it near an edge to keep turning. */
 export class Controls {
   playing = false
+  touching = false
+  readonly touch: Touch
   locked = false
   /** 'yes' captured, 'no' refused and using the fallback, '' not tried yet. */
   capture: '' | 'yes' | 'no' = ''
@@ -14,7 +17,9 @@ export class Controls {
   private fire = false
   private at = { x: 0.5, y: 0.5 }
 
-  constructor(private el: HTMLElement) {
+  constructor(private el: HTMLElement, layer: HTMLElement) {
+    this.touch = new Touch(layer, () => this.pause())
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this.playing) this.pause() })
     addEventListener('keydown', (e) => {
       if (!this.playing || e.metaKey || (e.target as HTMLElement).tagName === 'INPUT') return
       if (e.code === 'Escape') { if (!this.locked) this.pause(); return }
@@ -25,14 +30,14 @@ export class Controls {
     addEventListener('keyup', (e) => this.keys.delete(e.code))
     addEventListener('blur', () => this.clear())
     addEventListener('mousemove', (e) => {
-      if (!this.playing) return
+      if (!this.playing || this.touching) return
       this.at = { x: e.clientX / innerWidth, y: e.clientY / innerHeight }
       // Some browsers report one absurd jump just after capture.
       if (Math.abs(e.movementX) > 500 || Math.abs(e.movementY) > 500) return
       const k = 0.0021 * this.sensitivity
       this.yaw -= e.movementX * k; this.pitch -= e.movementY * k
     })
-    addEventListener('mousedown', (e) => { if (this.playing && e.button === 0) { this.fire = true; if (!this.locked && this.capture !== 'no') this.lock() } })
+    addEventListener('mousedown', (e) => { if (this.playing && !this.touching && e.button === 0) { this.fire = true; if (!this.locked && this.capture !== 'no') this.lock() } })
     addEventListener('mouseup', (e) => { if (e.button === 0) this.fire = false })
     addEventListener('contextmenu', (e) => { if (this.playing) e.preventDefault() })
     document.addEventListener('pointerlockchange', () => {
@@ -53,9 +58,9 @@ export class Controls {
     } catch { this.refused() }
   }
   /** Call from a click. */
-  play() { this.clear(); this.playing = true; this.lock() }
+  play() { this.clear(); this.playing = true; if (!this.touching) this.lock() }
   pause() { this.playing = false; this.clear(); if (document.pointerLockElement) document.exitPointerLock(); this.onPause() }
-  private clear() { this.keys.clear(); this.pressed.clear(); this.fire = false; this.yaw = this.pitch = 0 }
+  private clear() { this.keys.clear(); this.pressed.clear(); this.fire = false; this.yaw = this.pitch = 0; this.touch.clear() }
 
   /** Mouse travel since the last call, in radians. */
   takeLook(dt: number) {
@@ -66,6 +71,7 @@ export class Controls {
     const k = this.keys, t = 2 * dt
     if (k.has('ArrowLeft')) this.yaw += t; if (k.has('ArrowRight')) this.yaw -= t
     if (k.has('ArrowUp')) this.pitch += t * 0.7; if (k.has('ArrowDown')) this.pitch -= t * 0.7
+    if (this.touching) { const s = this.sensitivity, h = this.touch; this.yaw += h.yaw * s; this.pitch += h.pitch * s; h.yaw = h.pitch = 0 }
     const out = { yaw: this.yaw, pitch: this.pitch }
     this.yaw = this.pitch = 0
     return out
@@ -80,6 +86,7 @@ export class Controls {
       jump: p.has('Space'), reload: p.has('KeyR'), interact: p.has('KeyE'),
     }
     p.clear()
+    if (this.touching) this.touch.fill(i)
     return i
   }
 }

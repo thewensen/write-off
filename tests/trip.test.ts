@@ -2,6 +2,7 @@ import { Quaternion } from 'three'
 import { beforeAll, expect, test } from 'vitest'
 import { v3 } from '../src/core/math'
 import { GUIDE } from '../src/data/guide'
+import { GRUNT } from '../src/data/tuning'
 import { Bot } from '../src/sim/bot'
 import { Game } from '../src/sim/game'
 import { noInput, type Input } from '../src/sim/input'
@@ -117,6 +118,27 @@ test('a key pressed during a hit pause is not lost', () => {
   g.tick({ ...noInput(), jump: true })
   for (let i = 0; i < 10; i++) g.tick(noInput())
   expect(g.events.some((e) => e.type === 'jump')).toBe(true)
+})
+
+test('aim help bends a near miss onto an enemy, and only when it is on', () => {
+  const damage = (assist: boolean, off: number) => {
+    const g = new Game(), e = g.grunts[0][0], p = g.player
+    g.grunts[0] = [e]; g.assist = assist
+    const up = e.up, out = v3().crossVectors(up, v3(1, 0, 0)).normalize()
+    for (let a = 0; a < 6.3; a += 0.3) {
+      const d = e.pos.clone().addScaledVector(out.clone().applyAxisAngle(up, a), 16).normalize()
+      p.place(d.multiplyScalar(g.phys.planet.ground(d)))
+      if (g.phys.sees(p.eye(), e.chest())) break
+    }
+    const to = e.chest().sub(p.eye()).normalize()
+    p.place(p.pos.clone(), to); p.pitch = Math.asin(to.dot(p.up)); p.look(off, 0)
+    for (let i = 0; i < 2; i++) g.tick({ ...noInput(), fire: true })
+    return GRUNT.health - e.health
+  }
+  expect(damage(false, 0)).toBeGreaterThan(0)
+  expect(damage(false, 0.05)).toBe(0)
+  expect(damage(true, 0.05)).toBeGreaterThan(0)
+  expect(damage(true, 0.15)).toBe(0)
 })
 
 test('the ship can always find somewhere to land', () => {

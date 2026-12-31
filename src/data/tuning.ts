@@ -18,5 +18,7 @@ export const SHIP = {
   radius: 3.2, board: 7.5, cruiseLow: 62, cruiseHigh: 330, boost: 1.7, accel: 1.5, strafe: 26,
   turn: 1.9, landFrom: 140, hover: 14,
 }
+/** Help for thumbs only: shots within `cone` radians of an enemy bend to it, and looking slows down there. */
+export const ASSIST = { cone: 0.06, bend: 0.85, slow: 0.5, range: 60 }
 /** Hit pause in seconds. */
 export const PAUSE = { hit: 0.028, crit: 0.055, kill: 0.085 }

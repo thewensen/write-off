@@ -1,6 +1,6 @@
 # Write-Off
 
-A first-person looter-shooter on small, printed planets. Browser, single player, keyboard and mouse.
+A first-person looter-shooter on small, printed planets. Browser, single player. Keyboard and mouse, or touch controls on a phone.
 
 Milestone 1 of 6: two round planets, one gun, one enemy and a ship, with no loading screens.
 
@@ -9,6 +9,8 @@ Milestone 1 of 6: two round planets, one gun, one enemy and a ship, with no load
     npm test         # simulation tests, no browser
     npm run build    # one self-contained file: dist/index.html
     npm run trip     # plays the built page in a real browser, saves pictures to shots/
+
+    npm run touch    # plays it with simulated thumbs at iPhone size
 
 - `src/data` numbers and content. Tune and add things here.
 - `src/world` planets, ground and collision. `src/sim` the game itself, with no drawing or browser code.

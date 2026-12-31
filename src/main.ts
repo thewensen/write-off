@@ -1,5 +1,7 @@
 import { Quaternion } from 'three'
 import { flatten, v3 } from './core/math'
+import { ASSIST } from './data/tuning'
+import { TOUCH_WORDS, WORDS } from './data/words'
 import { GUIDE } from './data/guide'
 import { View } from './render/view'
 import { Bot } from './sim/bot'
@@ -15,7 +17,7 @@ async function boot() {
   await new Promise((r) => setTimeout(r, 30)) // let the menu paint first
   await initPhysics()
   const game = new Game(), canvas = $<HTMLCanvasElement>('view')
-  const view = new View(game, canvas), hud = new Hud(game, view), sound = new Sound(), controls = new Controls(canvas)
+  const view = new View(game, canvas), hud = new Hud(game, view), sound = new Sound(), controls = new Controls(canvas, $('touch'))
   view.resize(); addEventListener('resize', () => view.resize())
 
   // Settings, remembered in this browser.
@@ -29,10 +31,25 @@ async function boot() {
   setting('sens', (v) => (controls.sensitivity = v)); setting('fov', (v) => (view.baseFov = v)); setting('shake', (v) => (view.shakeScale = v)); setting('vol', (v) => sound.setVolume(v))
 
   play.disabled = false; play.textContent = 'Play'
-  play.onclick = () => { sound.start(); $('menu').hidden = true; $('hud').hidden = false; controls.play() }
+  const keyWords = { ...WORDS }
+  const useTouch = (on: boolean) => {
+    controls.touching = game.assist = on
+    document.body.classList.toggle('touch', on)
+    Object.assign(WORDS, on ? TOUCH_WORDS : keyWords)
+  }
+  useTouch(matchMedia('(pointer: coarse)').matches)
+  if (!document.documentElement.requestFullscreen) $('full').hidden = true
+  play.onclick = (e) => {
+    // Whatever pressed Play is what you are playing with.
+    const kind = (e as PointerEvent).pointerType
+    if (kind === 'touch' || kind === 'mouse') useTouch(kind === 'touch')
+    sound.start(); $('menu').hidden = true; $('hud').hidden = false; controls.play()
+  }
   $('full').onclick = () => { document.documentElement.requestFullscreen?.().catch(() => { $('note').hidden = false; $('note').textContent = 'This page is not allowed to go full screen here.' }) }
   controls.onPause = () => { $('menu').hidden = false; play.textContent = 'Carry on'; $('blurb').textContent = 'Paused. The paperwork can wait.' }
-  addEventListener('keydown', (e) => { if (e.code === 'KeyP') $('stats').hidden = !$('stats').hidden })
+  const toggleStats = () => { $('stats').hidden = !$('stats').hidden }
+  addEventListener('keydown', (e) => { if (e.code === 'KeyP') toggleStats() })
+  $('perf').onclick = toggleStats
 
   // Remember where things were last tick, so frames between ticks are smooth.
   const cur = { pos: v3(), quat: new Quaternion(), ship: v3(), shipQ: new Quaternion() }, old = { pos: v3(), quat: new Quaternion(), ship: v3(), shipQ: new Quaternion() }
@@ -50,7 +67,8 @@ async function boot() {
   const frame = (dt: number, bot?: () => Input) => {
     const look = controls.takeLook(dt)
     if (controls.playing || bot) {
-      if (!bot) game.look(look.yaw, look.pitch)
+      const slow = controls.touching && game.assistTarget() ? ASSIST.slow : 1
+      if (!bot) game.look(look.yaw * slow, look.pitch * slow)
       left = Math.min(left + dt, 0.1)
       while (left >= TICK) {
         const aboard = game.aboard
@@ -74,6 +92,7 @@ async function boot() {
       grunt: (g) => v3().lerpVectors(was.get(g) ?? g.pos, g.pos, a), bullet: (i) => { const b = game.bullets[i]; return v3().lerpVectors(was.get(b) ?? b.pos, b.pos, a) },
     }, dt, flatten(game.player.vel.clone(), game.player.up).length())
     hud.draw(dt)
+    if (controls.touching) controls.touch.show({ aboard: game.aboard, use: game.aboard ? (game.ship.state === 'parked' ? 'Get out' : game.ship.canLand(game.phys) ? 'Land' : '') : game.nearShip() && !game.player.dead ? 'Board' : '' })
     sound.hum(controls.playing && game.aboard && game.ship.state !== 'parked' ? 0.15 + Math.min(0.85, game.ship.vel.length() / 420) : 0)
     if (controls.playing && controls.capture === 'no' && !stats.warned) { stats.warned = true; hud.say('Mouse capture is blocked here. Hold the mouse near an edge to keep turning.', 7) }
     return pos
@@ -87,7 +106,7 @@ async function boot() {
     last = now
     frame(dt)
     if (controls.playing) { stats.frames++; stats.time += dt; if (dt > 0.034) stats.slow++; stats.fps += (1 / Math.max(dt, 0.001) - stats.fps) * 0.05 }
-    if (!$('stats').hidden) $('stats').textContent = `${stats.fps.toFixed(0)} fps now\n${(stats.frames / Math.max(stats.time, 0.01)).toFixed(0)} fps average\n${stats.slow} slow frames\nmouse captured: ${controls.locked ? 'yes' : 'no'}`
+    if (!$('stats').hidden) $('stats').textContent = `${stats.fps.toFixed(0)} fps now\n${(stats.frames / Math.max(stats.time, 0.01)).toFixed(0)} fps average\n${stats.slow} slow frames${controls.touching ? '' : `\nmouse captured: ${controls.locked ? 'yes' : 'no'}`}`
   }
   requestAnimationFrame(loop)
 

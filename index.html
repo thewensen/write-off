@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Write-Off</title>
-<meta name="claude:search" content="Write-Off, a first-person looter-shooter prototype on small round planets. Milestone 1 test build: walk around a tiny world, clear a camp with one pistol, board a ship, fly to a second planet and land with no loading screen. Desktop, keyboard and mouse, simple flat-coloured shapes.">
+<meta name="claude:search" content="Write-Off, a first-person looter-shooter prototype on small round planets. Milestone 1 test build: walk around a tiny world, clear a camp with one pistol, board a ship, fly to a second planet and land with no loading screen. Plays on desktop with keyboard and mouse, or on a phone with touch controls, simple flat-coloured shapes.">
 <style>
 :root{color-scheme:dark;--ink:#fff8e7;--gold:#f7b92b;--red:#e2452f;--dark:#1d2430}
 *{box-sizing:border-box;margin:0}
-html,body{height:100%;overflow:hidden;background:#9fd0d8;color:var(--ink);font:600 16px/1.45 "Trebuchet MS","Segoe UI",system-ui,sans-serif;user-select:none}
+html,body{height:100%;overflow:hidden;background:#9fd0d8;color:var(--ink);font:600 16px/1.45 "Trebuchet MS","Segoe UI",system-ui,sans-serif;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 #hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 1px 3px #000a}
 #hud>*{position:absolute}
@@ -33,7 +33,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 #dead{inset:0;display:grid;place-items:center;background:#1d2430cc;font-size:30px;text-align:center}
 .num{font-size:20px;font-weight:800;transform:translate(-50%,-50%)}.num.crit{font-size:29px;color:#ffe14a}
 #stats{right:16px;top:14px;font:13px/1.5 ui-monospace,monospace;text-align:right;white-space:pre}
-#menu{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(180deg,#1d2430f2,#1d2430b0);overflow:auto;padding:24px}
+#menu{position:fixed;inset:0;display:grid;place-items:safe center;background:linear-gradient(180deg,#1d2430f2,#1d2430b0);overflow:auto;padding:24px}
 #menu>div{width:min(680px,100%)}
 h1{font-size:clamp(44px,9vw,84px);line-height:1;letter-spacing:-.02em;transform:rotate(-2deg);color:var(--gold);text-shadow:4px 4px 0 var(--red)}
 #menu p{margin:14px 0;font-weight:500}
@@ -43,6 +43,25 @@ button{font-family:inherit;font-weight:800;font-size:20px;line-height:1;color:#1
 button:hover{background:#ffd05e}button:disabled{opacity:.6;cursor:wait}button.plain{background:#ffffff22;color:var(--ink);font-size:16px}
 button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .set{display:flex;flex-wrap:wrap;gap:10px 26px;margin-top:20px;font-size:14px;font-weight:500}.set label{display:flex;align-items:center;gap:9px;min-height:32px}.set input{accent-color:var(--gold);width:120px}
+#touch{position:fixed;inset:0;touch-action:none;display:none}
+.touch #hud:not([hidden])~#touch{display:block}
+#touch button{position:absolute;padding:0;border-radius:50%;background:#1d243088;color:#fff;border:2px solid #ffffffaa;font-size:14px;width:64px;height:64px;touch-action:none}
+#touch button.on{background:var(--gold);color:#1d2430}
+#touch [data-b=fire]{width:88px;height:88px;right:16px;bottom:44px;font-size:18px;background:#e2452faa}
+#touch [data-b=jump]{right:116px;bottom:22px}#touch [data-b=reload]{right:112px;bottom:98px;width:58px;height:58px}
+#touch [data-b=use]{right:20px;bottom:146px;width:80px;height:56px;border-radius:28px;background:var(--gold);color:#1d2430;font-size:16px}
+#touch [data-b=pause]{right:12px;top:12px;width:44px;height:44px;font-size:15px;letter-spacing:2px}
+#stick{position:absolute;left:84px;bottom:-24px;width:0;height:0;pointer-events:none}
+#stick::before{content:"";position:absolute;width:112px;height:112px;left:-56px;top:-56px;border-radius:50%;background:#1d243055;border:2px solid #ffffff77}
+#stick:not([style])::before,#stick:not([style]) i{margin-top:-108px}
+#stick i{position:absolute;width:50px;height:50px;left:-25px;top:-25px;border-radius:50%;background:#ffffffaa}
+.touch #goal{font-size:16px;top:12px;left:14px;max-width:calc(100vw - 150px)}
+.touch #life{top:66px;bottom:auto;left:14px;width:130px;font-size:13px}.touch #life .bar{height:9px;margin:2px 0 4px}
+.touch #ammo{right:66px;top:12px;bottom:auto;font-size:32px}.touch #ammo small{display:none}
+.touch #fly{bottom:auto;top:92px;left:14px;transform:none;text-align:left;font-size:17px}
+.touch #stats{top:66px}.touch #tip{top:30%;width:max-content;max-width:86vw}
+.touch .keys,body:not(.touch) .thumbs{display:none!important}
+@media(orientation:landscape) and (max-height:460px){h1{font-size:40px}#menu{padding:12px 20px}#menu dl,#menu p{margin:8px 0}.set{margin-top:10px}}
 [hidden]{display:none!important}
 @media(max-width:600px){#menu dl{grid-template-columns:auto 1fr}}
 </style>
@@ -58,19 +77,27 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
   <div id="ammo"></div><div id="fly"></div><div id="tip"></div><div id="stats" hidden></div>
   <div id="dead" hidden><div>Claim denied.<br>Returning you to your ship.</div></div>
 </div>
+<div id="touch">
+  <div id="stick"><i></i></div>
+  <button data-b="fire">Fire</button><button data-b="jump">Jump</button><button data-b="reload">Reload</button><button data-b="use" hidden></button><button data-b="pause" aria-label="Pause">II</button>
+</div>
 <div id="menu"><div>
   <h1>Write-Off</h1>
   <p id="blurb">You have been declared a total loss. So has the planet. Clear the camp, take the ship, and see if the next one is any better.</p>
-  <dl>
+  <dl class="keys">
     <dt>W A S D</dt><dd>Move</dd><dt>Mouse</dt><dd>Look, steer the ship</dd>
     <dt>Shift</dt><dd>Sprint, boost</dd><dt>Click</dt><dd>Shoot</dd>
     <dt>Space</dt><dd>Jump, fly up</dd><dt>R</dt><dd>Reload</dd>
     <dt>E</dt><dd>Board, land, get out</dd><dt>S, C</dt><dd>Brake, fly down</dd>
     <dt>Esc</dt><dd>Pause</dd><dt>P</dt><dd>Show performance</dd>
   </dl>
-  <button id="play" disabled>Printing planets…</button> <button id="full" class="plain">Full screen</button>
+  <dl class="thumbs">
+    <dt>Left thumb</dt><dd>Move. Push all the way up to sprint</dd><dt>Right thumb</dt><dd>Drag to look and steer the ship</dd>
+    <dt>Fire</dt><dd>Hold it, and drag to aim while shooting</dd><dt>In the ship</dt><dd>Stick up for speed, down to brake</dd>
+  </dl>
+  <button id="play" disabled>Printing planets…</button> <button id="full" class="plain">Full screen</button> <button id="perf" class="plain">Show fps</button>
   <div class="set">
-    <label for="sens">Mouse speed <input id="sens" type="range" min="0.2" max="3" step="0.05" value="1"></label>
+    <label for="sens">Look speed <input id="sens" type="range" min="0.2" max="3" step="0.05" value="1"></label>
     <label for="fov">Field of view <input id="fov" type="range" min="65" max="105" step="1" value="80"></label>
     <label for="shake">Screen shake <input id="shake" type="range" min="0" max="1.5" step="0.05" value="1"></label>
     <label for="vol">Volume <input id="vol" type="range" min="0" max="1" step="0.05" value="0.7"></label>

@@ -2,7 +2,7 @@ import { Quaternion } from 'three'
 import { flatten, v3, type V3 } from '../core/math'
 import { makeRng, range } from '../core/rng'
 import { PLANETS } from '../data/planets'
-import { GRUNT, PAUSE, PISTOL, PLAYER, SHIP } from '../data/tuning'
+import { ASSIST, GRUNT, PAUSE, PISTOL, PLAYER, SHIP } from '../data/tuning'
 import { GUIDE } from '../data/guide'
 import { PlanetPhysics } from '../world/physics'
 import { Planet } from '../world/planet'
@@ -38,6 +38,8 @@ export class Game {
   pause = 0
   goal = 0
   kills = 0
+  /** Aim help, on for touch screens only. */
+  assist = false
   private rng = makeRng('combat')
   private stride = 0
   private late = { jump: false, reload: false, interact: false }
@@ -115,6 +117,21 @@ export class Game {
     this.gun(inp, dt)
   }
 
+  /** The enemy nearest the crosshair, if it is close to it and in view. */
+  assistTarget(): V3 | null {
+    if (!this.assist || this.aboard || this.player.dead > 0) return null
+    const eye = this.player.eye(), aim = this.player.aim()
+    let best: V3 | null = null, off = ASSIST.cone
+    for (const g of this.grunts[this.body]) {
+      if (!g.alive) continue
+      const to = g.chest().sub(eye), d = to.length()
+      if (d > ASSIST.range) continue
+      const a = aim.angleTo(to)
+      if (a < off && this.phys.sees(eye, g.chest())) { off = a; best = to.divideScalar(d) }
+    }
+    return best
+  }
+
   private gun(inp: Input, dt: number) {
     const p = this.player
     if (p.reloading > 0) {
@@ -125,6 +142,9 @@ export class Game {
     if (!inp.fire || p.cooldown > 0) return
     p.cooldown = 1 / PISTOL.rate; p.ammo--
     const dir = p.aim(), eye = p.eye(), s = PISTOL.spread + p.bloom
+    const help = this.assistTarget()
+    // A shot already on target is left alone, so heads can still be aimed for.
+    if (help && !this.onFoe(eye, dir)) dir.lerp(help, ASSIST.bend).normalize()
     const right = v3().crossVectors(p.facing, p.up), a = this.rng() * 6.28, r = Math.sqrt(this.rng()) * s
     dir.addScaledVector(right, Math.cos(a) * r).addScaledVector(p.up, Math.sin(a) * r).normalize()
     p.bloom = Math.min(PISTOL.bloomMax, p.bloom + PISTOL.bloom)
@@ -152,6 +172,10 @@ export class Game {
     this.pause = kill ? PAUSE.kill : crit ? PAUSE.crit : PAUSE.hit
     this.events.push({ type: 'hit', at: end.clone(), damage, crit, kill, id: foe.id })
     if (kill) this.grunts[this.body].forEach((g) => (g.awake = true))
+  }
+
+  private onFoe(eye: V3, dir: V3) {
+    return this.grunts[this.body].some((g) => g.alive && Math.min(raySphere(eye, dir, g.head(), 0.27), raySphere(eye, dir, g.chest(), 0.46)) < Infinity)
   }
 
   private enemies(dt: number) {

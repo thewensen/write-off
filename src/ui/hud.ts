@@ -1,5 +1,6 @@
 import { PISTOL, PLAYER } from '../data/tuning'
 import { GUIDE } from '../data/guide'
+import { WORDS } from '../data/words'
 import { v3, type V3 } from '../core/math'
 import type { Game, GameEvent } from '../sim/game'
 import type { View } from '../render/view'
@@ -53,7 +54,7 @@ export class Hud {
       const s = view.toScreen(w.at)
       let x = s.x - 0.5, y = s.y - 0.5
       if (s.behind) { x = -x; y = Math.abs(y) + 0.5 }
-      const k = Math.max(Math.abs(x) / 0.42, Math.abs(y) / (y > 0 ? 0.26 : 0.38), 1)
+      const k = Math.max(Math.abs(x) / Math.max(0.2, 0.5 - 95 / innerWidth), Math.abs(y) / (y > 0 ? 0.26 : 0.38), 1)
       way.style.left = `${(x / k + 0.5) * 100}%`; way.style.top = `${(y / k + 0.5) * 100}%`
       const d = w.at.distanceTo(view.camera.position)
       this.text('way', `${w.name}  ${d > 1500 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m'}`)
@@ -82,10 +83,10 @@ export class Hud {
     fly.hidden = !g.aboard
     if (g.aboard) {
       const alt = g.phys.planet.altitude(v3().subVectors(s.pos, g.center))
-      this.two('fly', `${Math.round(s.vel.length())} m/s   ${Math.round(Math.max(0, alt - 1.5))} m up`, s.state === 'parked' ? 'W or Space to take off, E to get out' : s.state === 'landing' ? 'Landing' : s.canLand(g.phys) ? 'E to land' : 'W faster, S brake, Shift boost')
+      this.two('fly', `${Math.round(s.vel.length())} m/s   ${Math.round(Math.max(0, alt - 1.5))} m up`, s.state === 'parked' ? WORDS.parked : s.state === 'landing' ? 'Landing' : s.canLand(g.phys) ? WORDS.canLand : WORDS.flying)
     }
     this.flashT -= dt
-    const tip = this.flashT > 0 ? this.flash : g.nearShip() && !p.dead ? 'E to board' : ''
+    const tip = this.flashT > 0 ? this.flash : g.nearShip() && !p.dead ? WORDS.near : ''
     $('tip').hidden = !tip; this.text('tip', tip)
 
     this.nums = this.nums.filter((n) => {

@@ -179,7 +179,8 @@ export class View {
     this.planets = game.bodies.map((b) => new PlanetView(b.planet))
     this.scene.fog = this.fog
     this.sun.castShadow = true
-    this.sun.shadow.mapSize.set(1536, 1536)
+    const phone = matchMedia('(pointer: coarse)').matches
+    this.sun.shadow.mapSize.setScalar(phone ? 1024 : 1536)
     Object.assign(this.sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 400 })
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.06
     this.scene.add(...this.planets.map((p) => p.root), this.hemi, this.sun, this.sun.target, this.ship.g, this.camera)
@@ -254,7 +255,9 @@ export class View {
     const s = this.shake * this.shakeScale * 0.022
     cam.rotateX((Math.random() - 0.5) * s); cam.rotateY((Math.random() - 0.5) * s); cam.rotateZ((Math.random() - 0.5) * s * 1.6)
     const boost = g.aboard ? smooth(80, SHIP.cruiseHigh * SHIP.boost, g.ship.vel.length()) * 22 : 0
-    const fov = this.baseFov + boost
+    // Tall screens need a taller view, or you would be looking through a slot.
+    const tall = (2 * Math.atan(Math.tan(0.5) / cam.aspect) * 180) / Math.PI
+    const fov = Math.min(112, Math.max(this.baseFov, Math.min(98, tall)) + boost * (cam.aspect < 1 ? 0.6 : 1))
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = lerp(cam.fov, fov, damp(6, dt)); cam.updateProjectionMatrix() }
     const near = g.aboard && this.blend >= 1 ? 0.8 : 0.08
     if (cam.near !== near) { cam.near = near; cam.updateProjectionMatrix() }
@@ -305,7 +308,7 @@ export class View {
     this.gun.visible = !g.aboard && !p.dead && this.blend > 0.6
     this.bob += moving * dt * 1.05
     const r = p.reloading > 0 ? Math.sin((1 - p.reloading / PISTOL.reload) * Math.PI) : 0, sway = p.grounded ? clamp(moving / 10, 0, 1) : 0.1
-    this.gun.position.set(0.27 + Math.sin(this.bob) * 0.014 * sway, -0.25 + Math.abs(Math.cos(this.bob)) * 0.016 * sway - r * 0.22 - this.dip * 0.07, -0.62 + this.kick * 0.11)
+    this.gun.position.set(0.27 * clamp(cam.aspect, 0.55, 1) + Math.sin(this.bob) * 0.014 * sway, -0.25 + Math.abs(Math.cos(this.bob)) * 0.016 * sway - r * 0.22 - this.dip * 0.07, -0.62 + this.kick * 0.11)
     this.gun.rotation.set(this.kick * 0.34 - r * 0.9, 0.03, r * 0.5)
     this.slide.position.z = -0.1 + this.kick * 0.09
     this.flash -= dt; this.muzzle.visible = this.flash > 0; this.muzzle.rotation.z = Math.random() * 3; this.muzzle.scale.setScalar(0.8 + Math.random() * 0.8)
