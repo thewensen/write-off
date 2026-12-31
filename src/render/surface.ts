@@ -101,6 +101,9 @@ export const outline = (() => {
       vEye = mvPosition.xyz;
       {
         vec3 o = aOut;
+        #ifdef USE_SKINNING
+          o = mat3(boneMatX) * o;
+        #endif
         #ifdef USE_INSTANCING
           o = mat3(instanceMatrix) * o;
         #endif
@@ -116,7 +119,7 @@ export const outline = (() => {
 /** Adds the outline to a mesh. It stays out of reflections and shadows. */
 export function ink<T extends THREE.Mesh>(mesh: T, shadow = true): T {
   mesh.castShadow = mesh.receiveShadow = shadow
-  const l = mesh instanceof THREE.InstancedMesh ? new THREE.InstancedMesh(mesh.geometry, outline, 0) : new THREE.Mesh(mesh.geometry, outline)
+  const l = mesh instanceof THREE.InstancedMesh ? new THREE.InstancedMesh(mesh.geometry, outline, 0) : mesh instanceof THREE.SkinnedMesh ? new THREE.SkinnedMesh(mesh.geometry, outline) : new THREE.Mesh(mesh.geometry, outline)
   if (l instanceof THREE.InstancedMesh && mesh instanceof THREE.InstancedMesh) { l.instanceMatrix = mesh.instanceMatrix; l.frustumCulled = false }
   l.name = 'line'; l.layers.set(1); mesh.add(l)
   return mesh

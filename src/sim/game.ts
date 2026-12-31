@@ -37,7 +37,7 @@ export type GameEvent =
   | { type: 'shot'; from: V3; to: V3; solid: boolean; first: boolean; bounced?: boolean; element?: Element }
   | { type: 'boom'; at: V3; size: number; element?: Element } | { type: 'meteor'; at: V3 } | { type: 'charged' } | { type: 'marked'; at: V3 } | { type: 'returned'; at: V3 }
   | { type: 'cash'; at: V3; n: number } | { type: 'drop'; at: V3; rarity: number } | { type: 'took'; gun: Recipe } | { type: 'sold'; n: number } | { type: 'mended'; gun: Recipe } | { type: 'bench' }
-  | { type: 'hit'; at: V3; damage: number; crit: boolean; kill: boolean; id: number; weak: boolean; element?: Element }
+  | { type: 'hit'; at: V3; damage: number; crit: boolean; kill: boolean; id: number; weak: boolean; element?: Element; /** Which way it was going. */ dir: V3 }
   | { type: 'blocked'; at: V3 }
   | { type: 'enemyShot'; at: V3; kind: FoeId; armed: boolean; first: boolean } | { type: 'windup'; at: V3; kind: FoeId; armed: boolean }
   | { type: 'hurt'; from: V3; shield: boolean } | { type: 'died' } | { type: 'respawn' }
@@ -357,7 +357,7 @@ export class Game {
     g.vel.addScaledVector(dir, g.alive ? push : 7)
     const kill = !g.alive
     if (!quiet) this.pause = Math.max(this.pause, kill ? PAUSE.kill : how === 'thrown' ? PAUSE.slam : crit ? PAUSE.crit : PAUSE.hit)
-    this.events.push({ type: 'hit', at, damage: n, crit, kill, id: g.id, weak: plated, element: el })
+    this.events.push({ type: 'hit', at, damage: n, crit, kill, id: g.id, weak: plated, element: el, dir })
     if (!kill) return
     const p = this.player, styles: Style[] = how ? [how] : p.stolen ? ['stolen'] : []
     this.kills++; this.rules.died(g)

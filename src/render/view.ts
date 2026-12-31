@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { clamp, damp, frame, lerp, smooth, v3, Y, type V3 } from '../core/math'
 import { makeRng } from '../core/rng'
-import { SHIP, type FoeId, type GunId } from '../data/tuning'
+import { SHIP, type GunId } from '../data/tuning'
 import type { Game, GameEvent, Thrown } from '../sim/game'
 import { issue, type Held, type Loot } from '../sim/player'
 import { Bailiff, Burrower, Notary } from '../sim/foes'
@@ -15,11 +15,12 @@ import { Sky } from './sky'
 import { OtherView, type FoeView } from './foes'
 import { ground, ink, inked, outline, cutWorld, surf } from './surface'
 import { build, built } from '../art/camp'
-import { buildArm, buildDoor, buildGrunt, buildPlate, CREWS, HELD, JOINTS, type GruntParts } from '../art/grunt'
 import { buildGun, buildHands, type GunParts } from '../art/gun'
 import { Kit } from '../art/kit'
 import { buildLitter, buildRocks, buildStack, buildTrees } from '../art/nature'
-import { buildPerson, buildThing, NECK } from '../art/things'
+import { buildThing } from '../art/things'
+import { arm, bodyOf, door, GruntView, PersonView, plate, shape, SORT } from './people'
+import type { Ground } from './rig'
 import { BossView } from './boss'
 import { Assessor } from '../sim/boss'
 import { buildSpace } from '../art/space'
@@ -193,20 +194,15 @@ class PlanetView {
   }
 }
 
-/** Which body each kind of enemy has. The outline says what it does. */
-const SORT: Partial<Record<FoeId, number>> = { doorman: 0, rusher: 1, longshot: 2 }
-/** Shapes that are built the first time they are needed. */
-const shelf = new Map<string, THREE.BufferGeometry>()
-const shape = (k: string, make: () => THREE.BufferGeometry) => { if (!shelf.has(k)) shelf.set(k, make()); return shelf.get(k)! }
-const arm = (sort: number, crew: number) => shape(`arm-${sort}-${crew}`, () => buildArm(sort, CREWS[crew % CREWS.length]))
-const door = (crew: number) => shape(`door-${crew}`, () => buildDoor(CREWS[crew % CREWS.length])), plate = (crew: number) => shape(`plate-${crew}`, () => buildPlate(CREWS[crew % CREWS.length]))
 const STOLEN: Partial<Record<GunId, number>> = { carbine: 0, scatter: 1, rail: 2 }
+/** Where the ground is under a point, and which way it faces. */
+const landOn = (p: Planet): Ground => (at, n) => { at.normalize(); at.multiplyScalar(p.ground(at, n)) }
 /** One thing standing in the world. */
 class ThingView {
   readonly root = new THREE.Group()
-  private mesh: THREE.Object3D; private head: THREE.Mesh | null = null
+  private mesh: THREE.Object3D; private who: PersonView | null = null
   private state: string
-  constructor(readonly t: Thing, private center: V3) {
+  constructor(readonly t: Thing, private center: V3, private land: Ground) {
     this.state = this.key; this.mesh = this.make(); this.root.add(this.mesh)
     this.root.position.copy(t.pos).add(center); this.root.quaternion.copy(frame(t.up, t.facing))
   }
@@ -222,13 +218,11 @@ class ThingView {
       g.add(tilt, beam); return g
     }
     if (t.look.startsWith('person:')) {
-      const who = t.look.slice(7), p = PEOPLE.get(who) ?? buildPerson(who); PEOPLE.set(who, p)
-      const g = new THREE.Group(); this.head = ink(new THREE.Mesh(p.head, stuff)); this.head.position.y = NECK[who]; g.add(ink(new THREE.Mesh(p.body, stuff)), this.head)
-      return g
+      this.who = new PersonView(t.look.slice(7), this.land); return this.who.mesh
     }
     return ink(new THREE.Mesh(shape('thing-' + this.key, () => buildThing(t.look, !t.spent)), stuff))
   }
-  update(eye: V3, time: number, dust: (at: V3, up: V3) => void, fire: (at: V3) => void) {
+  update(eye: V3, time: number, dt: number, saying: string, dust: (at: V3, up: V3) => void, fire: (at: V3) => void) {
     const { t } = this
     this.root.visible = !t.gone && t.look !== 'nothing'
     if (this.state !== this.key) { this.state = this.key; this.root.remove(this.mesh); this.mesh = this.make(); this.root.add(this.mesh) }
@@ -238,85 +232,14 @@ class ThingView {
     if (t.look === 'drill') { this.mesh.position.set(0, 0, 0); if (!t.verb) this.mesh.position.x = Math.sin(time * 60) * 0.02 }
     if (t.look === 'panel' && !t.spent) fire(this.root.position.clone().addScaledVector(t.up, 1.35))
     if (t.look === 'memory') { this.mesh.position.y = 1.3 + Math.sin(time * 1.6) * 0.12; this.mesh.rotation.y = time; if (Math.random() < 0.4) dust(this.root.position.clone().addScaledVector(t.up, 0.6 + Math.random() * 1.4), t.up) }
-    if (t.look.startsWith('person:') && !t.id.startsWith('crew-')) { this.root.position.lerp(t.pos.clone().add(this.center), 0.35); this.root.quaternion.slerp(frame(t.up, t.facing), 0.15); const v = typeof t.data === 'number' ? t.data : 0; this.mesh.position.y = v ? Math.abs(Math.sin(time * (v > 6 ? 11 : 6.5))) * (v > 6 ? 0.16 : 0.07) : 0; this.mesh.rotation.x = v > 6 ? -0.22 : 0 }
-    if (this.head) { // people look at you, and shift their weight
-      const to = this.root.worldToLocal(eye.clone()), d = Math.hypot(to.x, to.z), yaw = d < 14 ? clamp(Math.atan2(-to.x, -to.z), -1.15, 1.15) : Math.sin(time * 0.4) * 0.5
-      this.head.rotation.y += (yaw - this.head.rotation.y) * 0.08; this.head.rotation.x = clamp((to.y - 1.6) / Math.max(1, d), -0.3, 0.4) * 0.6 + Math.sin(time * 1.1) * 0.02
-      this.mesh.rotation.z = Math.sin(time * 0.8) * 0.012; this.mesh.scale.y = 1 + Math.sin(time * 2) * 0.003
+    if (this.who) {
+      if (!t.id.startsWith('crew-')) { this.root.position.lerp(t.pos.clone().add(this.center), 0.35); this.root.quaternion.slerp(frame(t.up, t.facing), 0.15) }
+      if (this.root.visible) this.who.update(this.root, v3().subVectors(this.root.position, this.center), t.up, eye, time, dt, saying === t.look.slice(7))
     }
   }
 }
 const POOL = (() => { const s = new THREE.Shape(); for (let i = 0; i <= 28; i++) { const a = (i / 28) * Math.PI * 2, r = 1 + Math.sin(a * 3 + 1) * 0.09 + Math.sin(a * 5) * 0.06; if (i) s.lineTo(Math.cos(a) * r, Math.sin(a) * r); else s.moveTo(Math.cos(a) * r, Math.sin(a) * r) } return new THREE.ShapeGeometry(s, 1).rotateX(-Math.PI / 2) })()
 const BEAM = new THREE.CylinderGeometry(1, 1.5, 1, 10, 1, true)
-const PEOPLE = new Map<string, ReturnType<typeof buildPerson>>()
-
-const crowd = new Map<string, GruntParts>()
-const partsOf = (sort: number, crew: number) => { const k = `${sort}-${crew}`; if (!crowd.has(k)) crowd.set(k, buildGrunt(sort, CREWS[crew % CREWS.length])); return crowd.get(k)! }
-const THIGH = JOINTS.knee, SHIN = JOINTS.hip - JOINTS.knee
-
-class GruntView implements FoeView {
-  readonly root = new THREE.Group()
-  private torso: THREE.Mesh; private head: THREE.Mesh
-  private legs: { thigh: THREE.Mesh; shin: THREE.Mesh }[]
-  private skin = inked({ uFill: { value: 1.8 } })
-  private walk = Math.random() * 6
-  private glow: THREE.Mesh
-  private age = Math.random() * 9
-  /** Set to 1 when it fires. */
-  kick = 0
-  private gun: THREE.Mesh; private door: THREE.Mesh | null = null; private plate: THREE.Mesh | null = null
-  private swing = 0; private pop = 0
-  constructor(kind: FoeId, crew: number) {
-    const sort = SORT[kind]!
-    const p = partsOf(sort, crew), part = (g: THREE.BufferGeometry) => ink(new THREE.Mesh(g, this.skin))
-    this.torso = part(p.torso); this.head = part(p.head); this.head.position.y = JOINTS.neck; this.torso.add(this.head)
-    this.glow = new THREE.Mesh(new THREE.OctahedronGeometry(0.15), new THREE.MeshBasicMaterial({ color: 0xffa21f })); this.glow.position.set(0.076, 0.28, -0.78); this.torso.add(this.glow)
-    this.legs = [-1, 1].map((x) => { const thigh = part(p.thigh), shin = part(p.shin); thigh.position.x = x * JOINTS.side; thigh.rotation.set(0, x * -0.3, x * 0.11, 'YXZ'); shin.position.y = -THIGH; thigh.add(shin); this.root.add(thigh); return { thigh, shin } })
-    this.gun = part(arm(sort, crew)); this.gun.position.set(...HELD); this.gun.rotation.x = -0.03; this.torso.add(this.gun)
-    if (kind === 'doorman') { this.door = part(door(crew)); this.root.add(this.door) }
-    this.plate = part(plate(crew)); this.plate.position.set(0, 0.26, -0.165); this.torso.add(this.plate)
-    this.root.add(this.torso)
-  }
-  update(g: Grunt, center: V3, pos: V3, dt: number) {
-    this.root.visible = g.gone < 1.4 && g.arrive <= 0
-    if (!this.root.visible) return
-    this.root.position.copy(pos).add(center)
-    const back = v3().copy(g.facing).negate(), x = v3().crossVectors(g.up, back)
-    this.root.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, g.up, back))
-    // Legs follow the way it really moves, also backwards and sideways.
-    const speed = g.vel.length(), ahead = g.vel.dot(g.facing) < -0.3 ? -1 : 1, go = clamp(speed / 4.5, 0, 1), c = g.crouch
-    this.walk += speed * dt * 1.75 * ahead; this.age += dt; this.kick *= Math.exp(-11 * dt)
-    let hip = 0
-    this.legs.forEach(({ thigh, shin }, i) => {
-      const a = this.walk + i * Math.PI, up = Math.sin(a) * 0.62 * go + c * (i ? 0.95 : 1.5) + (i ? -0.1 : 0.3) * (1 - go) * (1 - c) + 0.05, bend = (Math.max(0, Math.cos(a)) * 1.15 + 0.12) * go + c * (i ? 2.35 : 1.9) + 0.14
-      thigh.rotation.x = up; shin.rotation.x = -bend
-      hip = Math.max(hip, THIGH * Math.cos(up) + SHIN * Math.cos(up - bend))
-    })
-    const breath = Math.sin(this.age * 2.2) * 0.012
-    for (const l of this.legs) l.thigh.position.y = hip
-    this.torso.position.y = hip + 0.02 + breath
-    this.torso.rotation.set(-0.06 - go * 0.17 - c * 0.3 + g.flinch * 0.4 + this.kick * 0.13, -0.32 + Math.sin(this.walk) * 0.1 * go, Math.cos(this.walk) * 0.04 * go)
-    this.head.rotation.set(0.04 + go * 0.13 + c * 0.25 - g.flinch * 0.3, 0.32 + Math.sin(this.age * 0.7) * 0.22 * (g.awake ? 0.25 : 1.6), Math.sin(this.age * 1.3) * 0.05)
-    this.gun.visible = g.armed; this.plate!.visible = g.plate
-    this.pop = Math.min(1, this.pop + dt * 4)
-    if (this.door) {
-      this.swing += ((g.open || !g.alive ? 1 : 0) - this.swing) * damp(16, dt); this.door.visible = g.door
-      this.door.position.set(-0.12 - this.swing * 0.5, 0.94 - c * 0.12 + Math.sin(this.walk * 2) * 0.02 * go, -0.7 + this.swing * 0.35); this.door.rotation.set(g.flinch * 0.12, this.swing * 1.25, -0.03)
-    }
-    if (g.mood === 'scramble') { this.torso.rotation.z += Math.sin(this.age * 17) * 0.16; this.torso.rotation.x -= 0.22; this.head.rotation.y += Math.sin(this.age * 13) * 0.5 }
-    this.glow.visible = g.alive && g.windup > 0
-    this.glow.scale.setScalar(1.8 - g.windup * 2); this.glow.rotation.z = this.age * 9
-    this.skin.userData.own.uFlash.value = g.flinch > 0.55 ? 0.9 : 0
-    if (!g.alive) { // over backwards, limbs everywhere
-      if (g.waits > 0 && g.waits < 1.3) this.torso.rotation.x += Math.sin(this.age * 40) * 0.12 // it is remembering itself
-      const k = Math.min(1, g.gone * 3.2), fall = k * k
-      this.root.rotateX(fall * 1.5); this.root.translateY(Math.sin(k * 3.1) * 0.35)
-      this.torso.rotation.z = fall * 0.5; this.head.rotation.x = 0.7 * fall
-      this.legs.forEach((l, i) => { l.thigh.rotation.x = fall * (i ? 1.1 : 0.4); l.shin.rotation.x = -fall * (i ? 1.4 : 0.5) })
-      this.root.scale.setScalar(g.gone > 1 ? Math.max(0.01, 1 - (g.gone - 1) * 2.5) : 1)
-    } else this.root.scale.setScalar(0.4 + 0.6 * smooth(0, 1, this.pop))
-  }
-}
 
 function shipModel() {
   const g = new THREE.Group(), body = ink(new THREE.Mesh(buildShip(), stuff)), signs = new Signs()
@@ -374,7 +297,7 @@ export class View {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
-    this.planets = game.bodies.map((b) => new PlanetView(b.planet)); this.planets.forEach((p) => [0, 1, 2].forEach((k) => partsOf(k, p.planet.def.biome)))
+    this.planets = game.bodies.map((b) => new PlanetView(b.planet)); this.planets.forEach((p) => [0, 1, 2].forEach((k) => bodyOf(k, p.planet.def.biome)))
     this.scene.fog = this.fog
     this.sun.castShadow = true
     const phone = matchMedia('(pointer: coarse)').matches
@@ -498,7 +421,7 @@ export class View {
         this.cloud(from, 1, 0.5, 0.1, 0xd8d4cc, 0.5, 0.18)
         break
       }
-      case 'hit': this.shake += e.kill ? 0.5 : e.crit ? 0.32 : 0.14; this.burst(e.at, e.crit ? 0xffe14a : 0xff5a3c, e.kill ? 22 : e.crit ? 11 : 6, e.kill ? 9 : 6, e.kill ? 0.13 : 0.08, e.kill ? 9 : 2); if (e.weak) this.burst(e.at, 0xcfd8dc, 5, 6, 0.06, 2); if (e.kill) this.cloud(e.at, 8, 3, 0.7, 0x8a3b30, 0.8, 0.45); break
+      case 'hit': { const g = this.game.grunts[this.game.body].find((x) => x.id === e.id), v = g && this.grunts.get(g); if (v instanceof GruntView) v.struck(e.at, e.dir, e.kill ? 1.4 : e.damage / 40) } this.shake += e.kill ? 0.5 : e.crit ? 0.32 : 0.14; this.burst(e.at, e.crit ? 0xffe14a : 0xff5a3c, e.kill ? 22 : e.crit ? 11 : 6, e.kill ? 9 : 6, e.kill ? 0.13 : 0.08, e.kill ? 9 : 2); if (e.weak) this.burst(e.at, 0xcfd8dc, 5, 6, 0.06, 2); if (e.kill) this.cloud(e.at, 8, 3, 0.7, 0x8a3b30, 0.8, 0.45); break
       case 'blocked': this.burst(e.at, 0xfff0b0, 7, 8, 0.05); this.shake += 0.08; break
       case 'moved': {
         const p = this.game.player, at = this.feet(), back = p.vel.clone().normalize().negate()
@@ -632,14 +555,14 @@ export class View {
     for (const [t, v] of this.stand) if (!g.things.includes(t)) { this.scene.remove(v.root); this.stand.delete(t) }
     for (const t of g.things) {
       let v = this.stand.get(t)
-      if (!v) { v = new ThingView(t, g.bodies[t.body].planet.center); this.stand.set(t, v); this.scene.add(v.root) }
-      if (t.body === g.body) v.update(cam.position, this.time, (at, u) => this.dust.add(at, this.any(0.2), { color: 0x9fd8ff, size: 0.12, to: 0.02, life: 1.4, glow: 1, power: 1.4, fall: -0.4 }, u), (at) => this.flame(at, t.up))
+      if (!v) { v = new ThingView(t, g.bodies[t.body].planet.center, landOn(g.bodies[t.body].planet)); this.stand.set(t, v); this.scene.add(v.root) }
+      if (t.body === g.body) v.update(cam.position, this.time, dt, g.talk.now?.who ?? '', (at, u) => this.dust.add(at, this.any(0.2), { color: 0x9fd8ff, size: 0.12, to: 0.02, life: 1.4, glow: 1, power: 1.4, fall: -0.4 }, u), (at) => this.flame(at, t.up))
     }
     const crew = g.phys.planet.def.biome, live = new Set(g.grunts[g.body])
-    for (const [k, v] of this.grunts) if (!live.has(k)) { this.scene.remove(v.root); this.grunts.delete(k) }
+    for (const [k, v] of this.grunts) if (!live.has(k)) { this.scene.remove(v.root); v.dispose?.(); this.grunts.delete(k) }
     for (const e of live) {
       let v = this.grunts.get(e)
-      if (!v) { v = e instanceof Assessor ? new BossView() : SORT[e.kind] === undefined ? new OtherView(e.kind, crew) : new GruntView(e.kind, crew); this.grunts.set(e, v); this.scene.add(v.root) }
+      if (!v) { v = e instanceof Assessor ? new BossView() : SORT[e.kind] === undefined ? new OtherView(e.kind, crew) : new GruntView(e.kind, crew, landOn(g.phys.planet)); this.grunts.set(e, v); this.scene.add(v.root) }
       v.update(e, g.center, at.grunt(e), dt)
     }
     g.bullets.forEach((b, i) => {

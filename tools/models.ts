@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { buildArm, buildDoor, buildGrunt, buildPlate, CREWS, HELD, JOINTS } from '../src/art/grunt'
+import { buildArm, buildDoor, buildGrunt, buildPlate, CREWS, FACE, HELD, JOINTS, type FaceParts } from '../src/art/grunt'
 
 import { buildGun, buildHands } from '../src/art/gun'
 import { buildShip } from '../src/art/ship'
@@ -12,6 +12,8 @@ import { Signs } from '../src/art/signs'
 import { PLANETS } from '../src/data/planets'
 import type { Prop } from '../src/world/planet'
 
+/** A face at rest: eyes open, mouth closed. */
+const face = (add: (g: THREE.BufferGeometry, x: number, y: number, z: number) => void, f: FaceParts, y: number) => { if (f.jaw) add(f.jaw, FACE.jaw[0], y + FACE.jaw[1], FACE.jaw[2]); if (f.lids) add(f.lids, 0, y + FACE.eye[1] + FACE.lift, FACE.eye[2]); if (f.left) add(f.left, -FACE.brow[0], y + FACE.brow[1], FACE.brow[2]); if (f.right) add(f.right, FACE.brow[0], y + FACE.brow[1], FACE.brow[2]) }
 type Ink = <T extends THREE.Mesh>(m: T) => T
 export const MODELS: Record<string, (m: THREE.Material, ink: Ink) => THREE.Object3D> = {
   grunts: (m, ink) => {
@@ -20,12 +22,13 @@ export const MODELS: Record<string, (m: THREE.Material, ink: Ink) => THREE.Objec
       const p = buildGrunt(i, CREWS[0]), g = new THREE.Group(), add = (geo: THREE.BufferGeometry, x: number, y: number, z = 0, rx = 0) => { const o = ink(new THREE.Mesh(geo, m)); o.position.set(x, y, z); o.rotation.x = rx; g.add(o) }
       add(p.head, 0, JOINTS.waist + JOINTS.neck); add(p.torso, 0, JOINTS.waist)
       add(buildArm(i, CREWS[0]), HELD[0], JOINTS.waist + HELD[1], HELD[2]); if (i === 0) add(buildDoor(CREWS[0]), -0.1, 0.95, -0.95); if (i === 1) add(buildPlate(CREWS[0]), 0, JOINTS.waist + 0.26, -0.17)
-      for (const s of [-1, 1]) { add(p.thigh, s * JOINTS.side, JOINTS.hip); add(p.shin, s * JOINTS.side, JOINTS.hip - JOINTS.knee) }
+      for (const s of [-1, 1]) { add(p.thigh, s * JOINTS.side, JOINTS.hip); add(p.shin, s * JOINTS.side, JOINTS.hip - JOINTS.knee); add(p.foot, s * JOINTS.side, JOINTS.hip - JOINTS.knee - JOINTS.ankle) }
+      face(add, p.face, JOINTS.waist + JOINTS.neck)
       g.position.x = (i - 1) * 1.05; all.add(g)
     }
     return all
   },
-  people: (m, ink) => { const all = new THREE.Group(); ['od', 'dez'].forEach((w, i) => { const p = buildPerson(w), g = new THREE.Group(), h = ink(new THREE.Mesh(p.head, m)); h.position.y = NECK[w]; g.add(ink(new THREE.Mesh(p.body, m)), h); g.position.x = i - 0.5; all.add(g) }); return all },
+  people: (m, ink) => { const all = new THREE.Group(); ['od', 'dez'].forEach((w, i) => { const p = buildPerson(w), g = new THREE.Group(), h = ink(new THREE.Mesh(p.head, m)); h.position.y = NECK[w]; g.add(ink(new THREE.Mesh(p.body, m)), h); face((geo, x, y, z) => { const o = ink(new THREE.Mesh(geo, m)); o.position.set(x, y, z); g.add(o) }, p.face, NECK[w]); for (const s of [-1, 1]) for (const [q, y] of [[p.thigh, 0.93], [p.shin, 0.49], [p.foot, 0.08]] as const) { const o = ink(new THREE.Mesh(q, m)); o.position.set(s * 0.095, y, 0); g.add(o) } g.position.x = i - 0.5; all.add(g) }); return all },
   foes: (m, ink) => { const all = new THREE.Group(), add = (x: number, ...gs: [THREE.BufferGeometry, number, number, number][]) => { const g = new THREE.Group(); for (const [geo, a, b, c] of gs) { const o = ink(new THREE.Mesh(geo, m)); o.position.set(a, b, c); g.add(o) } g.position.x = x; all.add(g) }
     const c = buildClerk(), n = buildNotary(), b = buildBailiff(), s = buildSkitter(0x8a5a3a), w = buildBurrower(0x8a5a3a)
     add(3.6, [c.body, 0, 1.6, 0], [c.rotor, -0.52, 1.75, 0], [c.rotor, 0.52, 1.75, 0]); add(2.2, [n.body, 0, 0, 0], [n.seal, 0.34, 1.75, -0.16]); add(0, [b.torso, 0, 1.1, 0], [b.leg, -0.32, 1, 0], [b.leg, 0.32, 1, 0], [b.chest, 0, 1.1, -0.36], [b.shoulder, -0.68, 2.2, 0], [b.shoulder, 0.68, 2.2, 0])
