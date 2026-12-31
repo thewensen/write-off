@@ -24,9 +24,9 @@ const FRAG = /* glsl */ `
     if (q > 0.0 && high > -0.05 && air > 0.02 && uClouds > 0.5) {
       vec3 p = uEye + d * (sqrt(q) - b), w = pow(abs(normalize(p)), vec3(6.0)); w /= w.x + w.y + w.z;
       float n = puff(p / 900.0 + uTime * 0.0006, w) * 0.66 + puff(p / 290.0 - uTime * 0.0009, w) * 0.34;
-      float cover = smoothstep(0.5, 0.64, n) * smoothstep(-0.02, 0.16, high) * air;
+      float cover = smoothstep(0.56, 0.585, n) * smoothstep(-0.02, 0.16, high) * air;
       float lit = puff((p + uSun * 26.0) / 290.0 - uTime * 0.0009, w) * 0.34 + puff((p + uSun * 26.0) / 900.0 + uTime * 0.0006, w) * 0.66;
-      vec3 cloud = mix(uHaze * 0.72, vec3(1.25, 1.18, 1.05), clamp(0.62 + (n - lit) * 7.0, 0.0, 1.0)) + vec3(1.0, 0.8, 0.5) * pow(near, 12.0) * 0.8;
+      vec3 cloud = mix(uHaze * 0.72, vec3(1.25, 1.18, 1.05), 0.25 + 0.4 * smoothstep(-0.012, -0.004, n - lit) + 0.35 * smoothstep(0.02, 0.028, n - lit)) + vec3(1.0, 0.8, 0.5) * pow(near, 12.0) * 0.8;
       c = mix(c, cloud, cover * 0.88);
     }
     if (uBake > 0.5) c = mix(c, uGround, (1.0 - smoothstep(-0.12, 0.02, high))); // light bounced up off the land

@@ -2,10 +2,10 @@ import type * as THREE from 'three'
 import { Kit } from './kit'
 
 /** Colours a crew wears. Every planet has its own. */
-export interface Crew { coat: number; trim: number; dark: number; cloth: number }
+export interface Crew { coats: number[]; trim: number; dark: number; cloth: number }
 export const CREWS: Crew[] = [
-  { coat: 0xb8402a, trim: 0xf0b030, dark: 0x3d3532, cloth: 0x7a6a4c },
-  { coat: 0xe0a32c, trim: 0x2fa39a, dark: 0x352c40, cloth: 0x6b5a78 },
+  { coats: [0xb8402a, 0x2f7f86, 0xc9822a], trim: 0xf0b030, dark: 0x3d3532, cloth: 0x7a6a4c },
+  { coats: [0xe0a32c, 0x3f9c8a, 0xc8466a], trim: 0xf0d060, dark: 0x352c40, cloth: 0x6b5a78 },
 ]
 const SKINTONES = [0xd99a6c, 0x9c6240, 0xe8b48c], STEEL = 0x8b949a, PAPER = 0xf5ecd2
 
@@ -14,7 +14,8 @@ export interface GruntParts { head: THREE.BufferGeometry; torso: THREE.BufferGeo
 export const JOINTS = { hip: 0.9, knee: 0.42, waist: 0.92, neck: 0.56, side: 0.17 }
 
 /** Three sorts, told apart by their heads and shoulders alone: a welder under a bucket, a tyre-shouldered breather, and a clerk who never took the visor off. */
-export function buildGrunt(sort: number, crew: Crew): GruntParts {
+export function buildGrunt(sort: number, look: Crew): GruntParts {
+  const crew = { ...look, coat: look.coats[sort % 3] }
   const skin = SKINTONES[sort % 3], k = (n: string) => new Kit(`grunt-${sort}-${n}`)
   const leather = { skin: 'cloth', rough: 0.75 } as const, metal = { metal: 0.25, rough: 0.45 } as const
 
@@ -41,7 +42,7 @@ export function buildGrunt(sort: number, crew: Crew): GruntParts {
       h.paint(0x7ff0d8, { glow: 0.9, rough: 0.2 }); for (const s of [-1, 1]) h.cyl(0.056, 0.056, 0.02, 9, { at: [s * 0.092, 0.28, -0.208], rot: [-1.45, 0, s * 0.18] })
       h.paint(crew.trim); for (const s of [-1, 1]) h.cyl(0.038, 0.038, 0.02, 8, { at: [s * 0.137, 0.086, -0.258], rot: [1.57, 0, s * 0.5] })
       h.paint(crew.dark, leather).lathe([[0.186, -0.03], [0.198, -0.02], [0.198, 0.03], [0.186, 0.04]], 12, { at: [0, 0.285, 0.0], scale: [0.97, 1, 1.03] })
-      h.paint(crew.coat, { rough: 0.8 }).repeat(7, (i) => { const a = -0.55 + i * 0.37, l = 0.17 + Math.sin(i * 0.7 + 0.4) * 0.09; h.plate([[-0.045, 0], [0.045, 0], [0.03 + (i % 2) * 0.02, l], [-0.02, l * 0.86]], 0.035, { at: [0, 0.25 + Math.cos(a) * 0.2, 0.0 + Math.sin(a) * 0.185], rot: [a, 1.57, 0, ] }) })
+      h.paint(look.coats[0], { rough: 0.8 }).repeat(7, (i) => { const a = -0.55 + i * 0.37, l = 0.17 + Math.sin(i * 0.7 + 0.4) * 0.09; h.plate([[-0.045, 0], [0.045, 0], [0.03 + (i % 2) * 0.02, l], [-0.02, l * 0.86]], 0.035, { at: [0, 0.25 + Math.cos(a) * 0.2, 0.0 + Math.sin(a) * 0.185], rot: [a, 1.57, 0, ] }) })
     } else { // eyeshade, broken nose, and a beard with a pencil in it
       h.paint(skin, { skin: 'flesh', rough: 0.6, glow: -0.35 }).box(0.055, 0.1, 0.09, { at: [0, 0.225, -0.2], cut: 0.018, top: [0.6, 0.5], rot: [-0.25, 0, 0.12] })
       h.paint(0xfff6e0); for (const s of [-1, 1]) h.ball(0.034, 0.026, 0.02, { at: [s * 0.072, 0.262, -0.176], detail: 1 })

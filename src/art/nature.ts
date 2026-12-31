@@ -1,6 +1,5 @@
 import type * as THREE from 'three'
 import type { PlanetDef } from '../data/planets'
-import { smooth } from '../core/math'
 import { Kit } from './kit'
 
 type Colors = PlanetDef['colors']
@@ -20,8 +19,12 @@ export function buildRocks(c: Colors, planet: number): THREE.BufferGeometry[] {
 }
 /** Tall stacks far from anywhere. One metre wide and high, stretched to fit. */
 export function buildStack(c: Colors, planet: number) {
-  const k = new Kit(`stack-${planet}`), light = mixHex(c.rock, c.high, 0.4); let y = -1
-  for (let i = 0; y < 1; i++) { const h = 0.14 + k.r() * 0.2, r = 0.98 - smooth(-1, 0.2, y) * 0.3 + (i % 2) * 0.14 + (y > 0.55 ? 0.2 : 0); k.paint(i % 2 ? light : c.rock, rock).lathe([[r * 0.92, 0], [r, h * 0.2], [r * 0.98, h * 0.75], [r * 0.88, h]], 8, { at: [(k.r() - 0.5) * 0.1, y, (k.r() - 0.5) * 0.1], rot: [0, k.r() * 6, 0], bend: (q) => { const w = 0.93 + 0.09 * Math.sin(Math.atan2(q.z, q.x) * 3 + i * 2); q.x *= w; q.z *= w } }); y += h * 0.96 }
+  const k = new Kit(`stack-${planet}`), light = mixHex(c.rock, c.high, 0.4), dark = mixHex(c.rock, 0x201018, 0.22); let y = -1, x = 0, z = 0
+  for (let i = 0; y < 1; i++) { // thick slabs and thin ones, each slid a little off the one below, with a heavy head
+    const thin = i % 2 === 1, h = thin ? 0.07 + k.r() * 0.06 : 0.26 + k.r() * 0.3, r = (y < -0.6 ? 1.08 : y > 0.35 ? 0.86 : 0.7 + k.r() * 0.12) + (thin ? 0.08 : 0), turn = k.r() * 6, wob = Array.from({ length: 9 }, () => 0.84 + k.r() * 0.28)
+    k.paint(thin ? light : k.r() < 0.4 ? dark : c.rock, rock).lathe([[r * 0.88, 0], [r, h * 0.22], [r * (0.9 + k.r() * 0.12), h * 0.7], [r * 0.82, h]], 9, { at: [x, y, z], rot: [(k.r() - 0.5) * 0.1, turn, (k.r() - 0.5) * 0.1], bend: (q) => { const w = wob[Math.round((Math.atan2(q.z, q.x) / 6.2832 + 1) * 9) % 9]; q.x *= w; q.z *= w } })
+    y += h * 0.95; x += (k.r() - 0.5) * 0.16; z += (k.r() - 0.5) * 0.16
+  }
   return k.done()
 }
 

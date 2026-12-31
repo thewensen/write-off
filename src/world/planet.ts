@@ -14,11 +14,11 @@ const FACES = [
 const TAN = Float64Array.from({ length: GRID + 1 }, (_, i) => Math.tan((i / GRID - 0.5) * Q))
 
 export interface Prop {
-  kind: 'crate' | 'wall' | 'hut' | 'tower' | 'rock' | 'tree' | 'pad' | 'plinth'
+  kind: 'crate' | 'wall' | 'hut' | 'tower' | 'rock' | 'stack' | 'tree' | 'pad' | 'plinth'
   /** Centre, relative to the planet's centre. */
   pos: V3
   quat: Quaternion
-  /** Half sizes. Rocks use x as their radius; trees use x as trunk radius and y as half height. */
+  /** Half sizes. Rocks and stacks use x as their radius; trees use x as trunk radius and y as half height. */
   half: V3
   tint: number
 }
@@ -62,6 +62,12 @@ export class Planet {
   }
   vertex(f: number, i: number, j: number, out: V3): V3 {
     return this.gridDir(f, i, j, out).multiplyScalar(this.def.radius + this.heights[f][j * (GRID + 1) + i])
+  }
+
+  /** Grid square of face f under direction d, or null when that face is far away. It can lie outside the face. */
+  cell(f: number, d: V3): [number, number] | null {
+    const [n, a, b] = FACES[f], w = d.dot(n)
+    return w < 0.45 ? null : [Math.floor((Math.atan(d.dot(a) / w) / Q + 0.5) * GRID), Math.floor((Math.atan(d.dot(b) / w) / Q + 0.5) * GRID)]
   }
 
   private rawHeight(d: V3): number {
@@ -165,6 +171,16 @@ export class Planet {
       if (this.ground(d) < this.def.radius + this.def.sea + 0.6) continue
       if (roll < 0.45) { const r = 0.8 + size ** 3 * 4.5; this.put('rock', d, v3(r, r, r), yaw, tint, r * 0.45) }
       else this.put('tree', d, v3(0.28, 1.8 + size * 1.8, 0.28), yaw, tint)
+    }
+    // Tall stacks of stone to steer by. They have their own dice, so nothing else moves.
+    const dice = makeRng(this.def.seed + '-stacks')
+    for (let n = 0; n < 90; n++) {
+      const d = v3(dice() * 2 - 1, dice() * 2 - 1, dice() * 2 - 1).normalize(), r = 2.6 + dice() ** 2 * 4.5, h = r * (1.5 + dice() * 1.4), yaw = dice() * 6.28, tint = dice()
+      if (this.sites.some((s) => Math.acos(Math.min(1, d.dot(s.dir))) * this.def.radius < s.radius + 26)) continue
+      if (this.ground(d) < this.def.radius + this.def.sea + 0.3) continue
+      const at = d.clone().multiplyScalar(this.ground(d))
+      if (this.props.some((p) => p.pos.distanceTo(at) < r + p.half.x + 4)) continue
+      this.put('stack', d, v3(r, h, r), yaw, tint, r * 0.5)
     }
   }
 }

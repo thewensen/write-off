@@ -18,7 +18,7 @@ export class PlanetPhysics {
   constructor(readonly planet: Planet) {
     this.world = new RAPIER.World({ x: 0, y: 0, z: 0 })
     for (const p of planet.props) {
-      const shape = p.kind === 'rock' ? RAPIER.ColliderDesc.ball(p.half.x * 0.92) : RAPIER.ColliderDesc.cuboid(p.half.x, p.half.y, p.half.z)
+      const shape = p.kind === 'rock' ? RAPIER.ColliderDesc.ball(p.half.x * 0.92) : p.kind === 'stack' ? RAPIER.ColliderDesc.cylinder(p.half.y, p.half.x * 0.95) : RAPIER.ColliderDesc.cuboid(p.half.x, p.half.y, p.half.z)
       this.world.createCollider(shape.setTranslation(p.pos.x, p.pos.y, p.pos.z).setRotation(p.quat))
     }
     // A capsule every walker borrows for its move. It is filtered out of all other queries.

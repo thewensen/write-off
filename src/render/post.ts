@@ -126,6 +126,15 @@ export class Post {
           float s = texture2D(uShade, vUv).r;
           c *= mix(vec3(0.13, 0.1, 0.16), vec3(1.0), s); // corners go dark and slightly warm, never black
         #endif
+        #ifdef INK
+        { // A pen line wherever something stands in front of something else. Raw depth is flat across any flat surface, so only real edges show.
+          vec2 hop = max(1.0, uSize.y / 1080.0 * (1.4 + 0.5 * sin(vUv.x * 61.0) * sin(vUv.y * 47.0))) / uSize;
+          float d0 = texture2D(uDepth, vUv).r, dl = texture2D(uDepth, vUv - vec2(hop.x, 0.0)).r, dr = texture2D(uDepth, vUv + vec2(hop.x, 0.0)).r, dd = texture2D(uDepth, vUv - vec2(0.0, hop.y)).r, du = texture2D(uDepth, vUv + vec2(0.0, hop.y)).r;
+          float close = min(d0, min(min(dl, dr), min(dd, du))), far = uLens.z * uLens.w / (uLens.w - (uLens.w - uLens.z) * close);
+          float edge = max(abs(dl + dr - 2.0 * d0), abs(dd + du - 2.0 * d0)) / max(1.0 - close, 1e-7);
+          c = mix(c, vec3(0.006, 0.004, 0.008), smoothstep(0.05, 0.14, edge) * 0.9 * step(uNear, far) * (1.0 - smoothstep(60.0, 420.0, far)));
+        }
+        #endif
         #ifdef SHAFTS
           if (uSunAt.z > 0.01) { vec2 q = 1.0 / vec2(textureSize(uShafts, 0)); // four taps hide the grain
           c += 0.25 * SHAFTS * vec3(1.0, 0.84, 0.6) * (texture2D(uShafts, vUv + q * vec2(0.5, 1.0)).rgb + texture2D(uShafts, vUv + q * vec2(-1.0, 0.5)).rgb + texture2D(uShafts, vUv + q * vec2(1.0, -0.5)).rgb + texture2D(uShafts, vUv + q * vec2(-0.5, -1.0)).rgb); }
@@ -157,7 +166,8 @@ export class Post {
     m.needsUpdate = true
   }
 
-  set({ ao, rays, blur, grade }: Fx) {
+  set({ ink, ao, rays, blur, grade }: Fx) {
+    this.define(this.finish.material, 'INK', ink ? '' : null)
     this.shade.enabled = this.soften.enabled = ao > 0
     this.define(this.finish.material, 'SHADE', ao ? '' : null)
     this.define(this.shade.material, 'TAPS', ao > 1 ? 10 : 6)

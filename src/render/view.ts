@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { clamp, damp, lerp, smooth, v3, type V3 } from '../core/math'
+import { clamp, damp, lerp, smooth, v3, Y, type V3 } from '../core/math'
 import { makeRng } from '../core/rng'
 import { PISTOL, SHIP } from '../data/tuning'
 import type { Game, GameEvent } from '../sim/game'
@@ -10,12 +10,38 @@ import { Mirror } from './mirror'
 import { Particles } from './particles'
 import { Post } from './post'
 import { Sky } from './sky'
-import { surf, surface, type Look } from './surface'
+import { ground, ink, inked, outline, surf } from './surface'
+import { build, built } from '../art/camp'
+import { buildGrunt, CREWS, JOINTS, type GruntParts } from '../art/grunt'
+import { buildGun } from '../art/gun'
+import { Kit } from '../art/kit'
+import { buildLitter, buildRocks, buildStack, buildTrees } from '../art/nature'
+import { buildShip, ENGINES } from '../art/ship'
+import { Signs } from '../art/signs'
 
 /** The only file that draws the 3D world. Swap this module to change renderer. */
 const CHUNKS = 8
-const flat = (color: number, look: Look = {}) => surface({ color, ...look })
-const box = (w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; return o }
+/** What everything built or grown is made of. */
+const stuff = inked()
+
+/** Many copies of a few shapes. Only those near the eye are drawn, and only the nearest get an outline. */
+class Flock {
+  readonly mesh: THREE.InstancedMesh
+  private line: THREE.InstancedMesh
+  constructor(geo: THREE.BufferGeometry, private most: number, shadow = true) {
+    this.mesh = ink(new THREE.InstancedMesh(geo, stuff, most), shadow)
+    this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.count = 0
+    this.line = this.mesh.children[0] as THREE.InstancedMesh
+  }
+  /** `list` has the nearest first. */
+  show(list: { m: THREE.Matrix4; d: number }[], lined: number) {
+    const n = Math.min(this.most, list.length)
+    for (let i = 0; i < n; i++) this.mesh.setMatrixAt(i, list[i].m)
+    this.mesh.count = n; this.mesh.visible = n > 0; this.mesh.instanceMatrix.needsUpdate = true
+    let k = 0; while (k < n && list[k].d < lined) k++
+    this.line.count = k; this.line.visible = k > 0
+  }
+}
 
 class PlanetView {
   readonly root = new THREE.Group()
@@ -23,10 +49,9 @@ class PlanetView {
   private chunks: { mesh: THREE.Mesh; dir: V3; wet: boolean }[] = []
   private far: THREE.Mesh
   private halo: THREE.Mesh
-  constructor(readonly planet: Planet) {
+  constructor(readonly planet: Planet, private index: number) {
     this.root.position.copy(planet.center)
-    const ground = { sea: planet.def.radius + planet.def.sea, water: planet.def.colors.sea }
-    const land = surface({ skin: 'earth', size: 3.2, grain: 0.55, bump: 0.8, ground, rough: 0.9, extra: { vertexColors: true } })
+    const look = { sea: planet.def.radius + planet.def.sea, water: planet.def.colors.sea, rock: planet.def.colors.rock }, land = ground(look)
     const size = GRID / CHUNKS
     for (let f = 0; f < 6; f++) for (let cy = 0; cy < CHUNKS; cy++) for (let cx = 0; cx < CHUNKS; cx++) {
       const geo = this.patch([f], cx * size, cy * size, size, 1), dir = v3()
@@ -35,9 +60,9 @@ class PlanetView {
       mesh.receiveShadow = true
       this.near.add(mesh); this.chunks.push({ mesh, dir, wet: this.wet(geo) })
     }
-    this.far = new THREE.Mesh(this.patch([0, 1, 2, 3, 4, 5], 0, 0, GRID, 4), surface({ skin: 'earth', size: 90, grain: 0.7, bump: 0.8, ground, rough: 0.9, extra: { vertexColors: true, fog: false } }))
+    this.far = new THREE.Mesh(this.patch([0, 1, 2, 3, 4, 5], 0, 0, GRID, 4), ground({ ...look, far: true }))
     this.halo = new THREE.Mesh(new THREE.SphereGeometry(planet.def.radius * 1.09, 48, 32), new THREE.MeshBasicMaterial({ color: planet.def.colors.sky, transparent: true, opacity: 0.22, side: THREE.BackSide, depthWrite: false, fog: false }))
-    this.near.add(...this.props())
+    this.camps(); this.wilds()
     this.root.add(this.near, this.far, this.halo)
   }
 
@@ -73,25 +98,62 @@ class PlanetView {
     return geo
   }
 
-  private props(): THREE.Object3D[] {
-    const { planet } = this, c = planet.def.colors, out: THREE.Object3D[] = []
-    const make = (kinds: Prop['kind'][], geo: THREE.BufferGeometry, tint: (p: Prop) => number, place: (p: Prop, m: THREE.Matrix4) => void, look: Look = {}) => {
-      const list = planet.props.filter((p) => kinds.includes(p.kind))
-      if (!list.length) return
-      const mesh = new THREE.InstancedMesh(geo, flat(0xffffff, look), list.length), m = new THREE.Matrix4(), col = new THREE.Color()
-      list.forEach((p, i) => { place(p, m); mesh.setMatrixAt(i, m); mesh.setColorAt(i, col.set(tint(p)).multiplyScalar(0.85 + p.tint * 0.3)) })
-      mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false
-      out.push(mesh)
+  /** Every place people built is one mesh, plus one for its signs. */
+  private camps() {
+    const { planet } = this
+    for (const site of planet.sites) {
+      const mid = site.dir.clone().multiplyScalar(site.height + planet.def.radius), k = new Kit(planet.def.seed + site.id), signs = new Signs()
+      for (const p of planet.props) if (built(p.kind) && p.pos.distanceTo(mid) < site.radius + 12) {
+        const m = new THREE.Matrix4().compose(p.pos.clone().sub(mid), p.quat, v3(1, 1, 1))
+        k.frame(m, () => build(k, p, signs.frame(m)))
+      }
+      const mesh = ink(new THREE.Mesh(k.done(), stuff)); mesh.add(signs.done()); mesh.position.copy(mid)
+      this.near.add(mesh)
     }
-    const full = (p: Prop, m: THREE.Matrix4) => m.compose(p.pos, p.quat, v3(p.half.x * 2, p.half.y * 2, p.half.z * 2))
-    const cube = new THREE.BoxGeometry(1, 1, 1)
-    const paint: Record<string, number> = { crate: 0xd98032, wall: 0x8f9ba3, hut: 0xe4dcc8, tower: 0xc4473a, pad: 0x5d6970, plinth: 0xf3efe4 }
-    make(['crate', 'wall', 'hut', 'tower', 'pad', 'plinth'], cube, (p) => paint[p.kind], full, { rough: 0.6, metal: 0.02 })
-    make(['hut'], cube, () => 0x9c3f35, (p, m) => m.compose(p.pos.clone().add(v3(0, p.half.y + 0.12, 0).applyQuaternion(p.quat)), p.quat, v3(p.half.x * 2.25, 0.35, p.half.z * 2.25)))
-    make(['rock'], new THREE.DodecahedronGeometry(1), () => c.rock, (p, m) => m.compose(p.pos, p.quat, v3(p.half.x, p.half.x, p.half.x)), { skin: 'earth', size: 3, grain: 0.9, bump: 1.3, rough: 0.85 })
-    make(['tree'], cube, () => 0x6b4a35, full, { skin: 'earth', size: 0.9, grain: 1, bump: 1, rough: 0.9 })
-    make(['tree'], new THREE.ConeGeometry(1, 2, 6), () => c.leaf, (p, m) => m.compose(p.pos.clone().add(v3(0, p.half.y + 1.1, 0).applyQuaternion(p.quat)), p.quat, v3(1.5 + p.tint, 1.5 + p.half.y * 0.45, 1.5 + p.tint)), { skin: 'earth', size: 1.6, grain: 1, bump: 1.4, rough: 0.6, glow: new THREE.Color(c.leaf).lerp(new THREE.Color(0xc8e03a), 0.3).getHex() })
-    return out
+  }
+
+  private wild: { flock: Flock; all: { m: THREE.Matrix4; at: V3; d: number }[] }[] = []
+  private litter: Flock[] = []
+  private seen = v3(1e9, 0, 0); private trod = v3(1e9, 0, 0)
+  /** Rocks, trees and stacks where the planet put them. */
+  private wilds() {
+    const { planet, index } = this, c = planet.def.colors, rocks = buildRocks(c, index), trees = buildTrees(c, index), stack = buildStack(c, index)
+    const add = (geo: THREE.BufferGeometry, list: Prop[], place: (p: Prop) => [V3, V3]) => {
+      const all = list.map((p) => { const [at, size] = place(p); return { m: new THREE.Matrix4().compose(at, p.quat, size), at, d: 0 } }), flock = new Flock(geo, Math.max(1, all.length))
+      this.wild.push({ flock, all }); this.near.add(flock.mesh)
+    }
+    const some = (kind: Prop['kind'], n: number, i: number) => planet.props.filter((p) => p.kind === kind && Math.floor(p.tint * 997) % n === i)
+    rocks.forEach((g, i) => add(g, some('rock', rocks.length, i), (p) => [p.pos, v3(p.half.x, p.half.x, p.half.x)]))
+    trees.forEach((g, i) => add(g, some('tree', trees.length, i), (p) => { const h = p.half.y * 2; return [p.pos.clone().addScaledVector(v3(0, 1, 0).applyQuaternion(p.quat), -p.half.y + 0.2), v3(h * 1.05, h, h * 1.05)] }))
+    add(stack, some('stack', 1, 0), (p) => [p.pos, p.half])
+    this.litter = buildLitter(c, index).map((g) => new Flock(g, 260, false))
+    this.near.add(...this.litter.map((l) => l.mesh))
+  }
+
+  /** How thick the small plants grow, 0 to 1. */
+  lush = 1
+  private grow(l: V3) {
+    const { planet } = this, R = planet.def.radius, up = l.clone().normalize(), lists: { m: THREE.Matrix4; d: number }[][] = this.litter.map(() => []), dir = v3(), n = v3(), q = new THREE.Quaternion(), spin = new THREE.Quaternion()
+    for (let f = 0; f < 6; f++) {
+      const c = planet.cell(f, up); if (!c) continue
+      for (let j = Math.max(0, c[1] - 10); j < Math.min(GRID, c[1] + 11); j++) for (let i = Math.max(0, c[0] - 10); i < Math.min(GRID, c[0] + 11); i++) {
+        const r = makeRng(f * 1e6 + j * 1000 + i + this.index * 7e6), thick = 0.5 + 0.5 * Math.sin(i * 0.31 + f) * Math.cos(j * 0.27 - f) // clumps
+        for (let k = 0; k < 4; k++) {
+          const x = r(), y = r(), roll = r(), size = 0.5 + r() * 0.55, yaw = r() * 6.28
+          if (roll > (0.12 + thick * 0.5) * this.lush) continue
+          planet.gridDir(f, i, j, dir); planet.gridDir(f, i + 1, j, n); const a = v3().subVectors(n, dir); planet.gridDir(f, i, j + 1, n); const b = n.sub(dir)
+          dir.addScaledVector(a, x).addScaledVector(b, y).normalize()
+          const h = planet.ground(dir, n), at = dir.clone().multiplyScalar(h), d = at.distanceTo(l)
+          if (d > 44 || h < R + planet.def.sea + 0.4) continue
+          const site = planet.sites.find((s) => s.dir.distanceTo(dir) * R < s.radius * 0.9), pick = roll * 97 % 1
+          if (site && (site.kind !== 'camp' || pick > 0.75 || planet.props.some((p) => p.pos.distanceTo(at) < p.half.x + 1.6))) continue
+          q.setFromUnitVectors(Y, n).multiply(spin.setFromAxisAngle(Y, yaw))
+          const s = size * smooth(44, 32, d)
+          lists[pick < 0.62 ? 0 : pick < 0.86 ? 1 : 2].push({ m: new THREE.Matrix4().compose(at, q, v3(s, s, s)), d })
+        }
+      }
+    }
+    lists.forEach((list, i) => this.litter[i].show(list.sort((a, b) => a.d - b.d), 16))
   }
 
   update(cam: V3) {
@@ -104,55 +166,77 @@ class PlanetView {
     l.divideScalar(r)
     const cos = Math.cos(Math.min(Math.PI, edge))
     for (const c of this.chunks) c.mesh.visible = c.dir.dot(l) > cos
+    l.multiplyScalar(r)
+    if (l.distanceTo(this.seen) > 10) {
+      this.seen.copy(l)
+      const reach = 230 + Math.max(0, r - R) * 3
+      for (const { flock, all } of this.wild) { for (const o of all) o.d = o.at.distanceTo(l); flock.show(all.filter((o) => o.d < reach).sort((a, b) => a.d - b.d), 110) }
+    }
+    const low = r - R < 70 && this.lush > 0
+    for (const p of this.litter) p.mesh.visible = low && p.mesh.count > 0
+    if (low && l.distanceTo(this.trod) > 4) { this.trod.copy(l); this.grow(l) }
   }
 }
 
+const crowd = new Map<string, GruntParts>()
+const partsOf = (sort: number, crew: number) => { const k = `${sort}-${crew}`; if (!crowd.has(k)) crowd.set(k, buildGrunt(sort, CREWS[crew % CREWS.length])); return crowd.get(k)! }
+const THIGH = JOINTS.knee, SHIN = JOINTS.hip - JOINTS.knee
+
 class GruntView {
   readonly root = new THREE.Group()
-  private body = new THREE.Group()
-  private legs: THREE.Mesh[] = []
-  private mats: THREE.MeshStandardMaterial[]
-  private walk = 0
+  private torso: THREE.Mesh; private head: THREE.Mesh
+  private legs: { thigh: THREE.Mesh; shin: THREE.Mesh }[]
+  private skin = inked()
+  private walk = Math.random() * 6
   private glow: THREE.Mesh
-  constructor() {
-    const coat = flat(0xc93f2e, { size: 1.1, rough: 0.8 }), skin = flat(0xf0c08a, { skin: 'earth', size: 0.8, grain: 0.3, bump: 0.2, rough: 0.55, glow: 0xff5a30 }), dark = flat(0x35302f, { size: 1.1, rough: 0.5 })
-    this.mats = [coat, skin, dark]
-    const torso = box(0.72, 0.72, 0.42, coat, 0, 1.12, 0), head = box(0.4, 0.42, 0.4, skin, 0, 1.68, 0)
-    const visor = box(0.44, 0.13, 0.1, new THREE.MeshBasicMaterial({ color: 0xffe14a }), 0, 1.7, -0.19)
-    const hat = box(0.5, 0.12, 0.5, dark, 0, 1.92, 0)
-    const gun = box(0.12, 0.16, 0.85, dark, 0.3, 1.15, -0.45), arm = box(0.16, 0.16, 0.5, coat, 0.36, 1.18, -0.2)
-    this.glow = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffa21f }))
-    this.glow.position.set(0.3, 1.15, -0.95)
-    this.body.add(torso, head, visor, hat, gun, arm, this.glow)
-    for (const x of [-0.19, 0.19]) { const l = box(0.24, 0.8, 0.28, dark, x, 0.4, 0); this.legs.push(l); this.root.add(l) }
-    this.root.add(this.body)
+  private age = Math.random() * 9
+  /** Set to 1 when it fires. */
+  kick = 0
+  constructor(sort: number, crew: number) {
+    const p = partsOf(sort, crew), part = (g: THREE.BufferGeometry) => ink(new THREE.Mesh(g, this.skin))
+    this.torso = part(p.torso); this.head = part(p.head); this.head.position.y = JOINTS.neck; this.torso.add(this.head)
+    this.glow = new THREE.Mesh(new THREE.OctahedronGeometry(0.15), new THREE.MeshBasicMaterial({ color: 0xffa21f })); this.glow.position.set(0.11, 0.29, -1.12); this.torso.add(this.glow)
+    this.legs = [-1, 1].map((x) => { const thigh = part(p.thigh), shin = part(p.shin); thigh.position.x = x * JOINTS.side; thigh.rotation.z = x * 0.09; shin.position.y = -THIGH; thigh.add(shin); this.root.add(thigh); return { thigh, shin } })
+    this.root.add(this.torso)
   }
   update(g: Grunt, center: V3, pos: V3, dt: number) {
     this.root.visible = g.gone < 1.4
     if (!this.root.visible) return
     this.root.position.copy(pos).add(center)
-    const x = v3().crossVectors(g.up, v3().copy(g.facing).negate()), m = new THREE.Matrix4().makeBasis(x, g.up, v3().copy(g.facing).negate())
-    this.root.quaternion.setFromRotationMatrix(m)
-    const speed = g.vel.length()
-    this.walk += speed * dt * 1.9
-    const s = Math.sin(this.walk) * clamp(speed / 5, 0, 1) * 0.7
-    this.legs[0].rotation.x = s; this.legs[1].rotation.x = -s
-    this.body.position.y = -g.crouch * 0.62 + Math.abs(Math.cos(this.walk)) * 0.05 * clamp(speed / 5, 0, 1)
-    for (const l of this.legs) l.scale.y = 1 - g.crouch * 0.6
-    this.body.rotation.x = g.flinch * 0.3
+    const back = v3().copy(g.facing).negate(), x = v3().crossVectors(g.up, back)
+    this.root.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, g.up, back))
+    // Legs follow the way it really moves, also backwards and sideways.
+    const speed = g.vel.length(), ahead = g.vel.dot(g.facing) < -0.3 ? -1 : 1, go = clamp(speed / 4.5, 0, 1), c = g.crouch
+    this.walk += speed * dt * 1.75 * ahead; this.age += dt; this.kick *= Math.exp(-11 * dt)
+    let hip = 0
+    this.legs.forEach(({ thigh, shin }, i) => {
+      const a = this.walk + i * Math.PI, up = Math.sin(a) * 0.72 * go + c * 1.15 + 0.06, bend = (Math.max(0, Math.cos(a)) * 1.15 + 0.12) * go + c * 2.15 + 0.1
+      thigh.rotation.x = up; shin.rotation.x = -bend
+      hip = Math.max(hip, THIGH * Math.cos(up) + SHIN * Math.cos(up - bend))
+    })
+    const breath = Math.sin(this.age * 2.2) * 0.012
+    for (const l of this.legs) l.thigh.position.y = hip
+    this.torso.position.y = hip + 0.02 + breath
+    this.torso.rotation.set(-0.06 - go * 0.17 - c * 0.3 + g.flinch * 0.4 + this.kick * 0.13, Math.sin(this.walk) * 0.1 * go, Math.cos(this.walk) * 0.04 * go)
+    this.head.rotation.set(0.04 + go * 0.13 + c * 0.25 - g.flinch * 0.3, Math.sin(this.age * 0.7) * 0.22 * (g.awake ? 0.25 : 1.6), Math.sin(this.age * 1.3) * 0.05)
     this.glow.visible = g.alive && g.windup > 0
-    this.glow.scale.setScalar(1.8 - g.windup * 2)
-    for (const mat of this.mats) mat.emissive.setScalar(g.flinch > 0.55 ? 0.75 : 0)
-    if (!g.alive) { const k = Math.min(1, g.gone * 3.5); this.root.rotateX(k * 1.5); this.root.scale.setScalar(g.gone > 1 ? Math.max(0.01, 1 - (g.gone - 1) * 2.5) : 1) } else this.root.scale.setScalar(1)
+    this.glow.scale.setScalar(1.8 - g.windup * 2); this.glow.rotation.z = this.age * 9
+    this.skin.userData.own.uFlash.value = g.flinch > 0.55 ? 0.9 : 0
+    if (!g.alive) { // over backwards, limbs everywhere
+      const k = Math.min(1, g.gone * 3.2), fall = k * k
+      this.root.rotateX(fall * 1.5); this.root.translateY(Math.sin(k * 3.1) * 0.35)
+      this.torso.rotation.z = fall * 0.5; this.head.rotation.x = 0.7 * fall
+      this.legs.forEach((l, i) => { l.thigh.rotation.x = fall * (i ? 1.1 : 0.4); l.shin.rotation.x = -fall * (i ? 1.4 : 0.5) })
+      this.root.scale.setScalar(g.gone > 1 ? Math.max(0.01, 1 - (g.gone - 1) * 2.5) : 1)
+    } else this.root.scale.setScalar(1)
   }
 }
 
-function buildShip() {
-  const g = new THREE.Group(), hull = flat(0xf2b632, { rough: 0.38, metal: 0.05 }), dark = flat(0x3a4149, { rough: 0.45, metal: 0.4 }), pale = flat(0xe9e4d6, { rough: 0.4, metal: 0.05 })
-  g.add(box(2.6, 1.5, 6.2, hull), box(1.8, 0.9, 2.2, pale, 0, 0.35, -3.6), box(1.7, 0.75, 1.6, flat(0x5fc4d8, { rough: 0.12, grain: 0.1, bump: 0.05 }), 0, 1, -1.9))
-  g.add(box(7.6, 0.28, 2.2, hull, 0, 0.1, 1), box(0.3, 1.9, 1.5, dark, -3.6, 0.5, 1.4), box(0.3, 1.9, 1.5, dark, 3.6, 0.5, 1.4))
-  for (const x of [-1.5, 1.5]) g.add(box(0.95, 0.95, 2.4, dark, x, 0.2, 2.7), box(0.3, 1.1, 0.3, dark, x * 0.8, -1, -1.4), box(0.3, 1.1, 0.3, dark, x * 0.8, -1, 1.8))
-  const flames = [-1.5, 1.5].map((x) => { const f = new THREE.Mesh(new THREE.ConeGeometry(0.4, 1, 7), new THREE.MeshBasicMaterial({ color: 0x8fe9ff, fog: false })); f.rotation.x = Math.PI / 2; f.position.set(x, 0.2, 4); g.add(f); return f })
+function shipModel() {
+  const g = new THREE.Group(), body = ink(new THREE.Mesh(buildShip(), stuff)), signs = new Signs()
+  signs.put('ship', [0, 0.27, 3.075], 1.1).put('total', [0, -0.13, 3.15], 0.42)
+  body.add(signs.done()); g.add(body)
+  const flames = ENGINES.map(([x, y]) => { const f = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1, 8), new THREE.MeshBasicMaterial({ color: 0x8fe9ff, fog: false })); f.rotation.x = Math.PI / 2; f.position.set(x, y, 4); g.add(f); return f })
   return { g, flames }
 }
 
@@ -168,12 +252,12 @@ export class View {
   private scene = new THREE.Scene()
   private planets: PlanetView[]
   private grunts = new Map<Grunt, GruntView>()
-  private ship = buildShip()
+  private ship = shipModel()
   private hemi = new THREE.HemisphereLight(0xffffff, 0x8a7d72, 0.25)
   private sun = new THREE.DirectionalLight(0xffe2b8, 3.4)
   private stars: THREE.Points
   private gun = new THREE.Group()
-  private slide: THREE.Mesh
+  private slide: THREE.Mesh; private mag: THREE.Mesh; private left: THREE.Mesh
   private muzzle: THREE.Mesh
   private bits: Bit[] = []
   private bulletPool: THREE.Mesh[] = []
@@ -196,7 +280,7 @@ export class View {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
-    this.planets = game.bodies.map((b) => new PlanetView(b.planet))
+    this.planets = game.bodies.map((b, i) => new PlanetView(b.planet, i)); this.planets.forEach((_, i) => [0, 1, 2].forEach((k) => partsOf(k, i)))
     this.scene.fog = this.fog
     this.sun.castShadow = true
     const phone = matchMedia('(pointer: coarse)').matches
@@ -212,13 +296,11 @@ export class View {
     this.stars.frustumCulled = false
     this.scene.add(this.stars)
 
-    const steel = flat(0x4b5560, { size: 0.35, grain: 0.7, rough: 0.35, metal: 0.6 }), grip = flat(0x8d4f2d, { size: 0.3, rough: 0.7 }), trim = flat(0xf2b632, { size: 0.35, grain: 0.7, rough: 0.35, metal: 0.1 })
-    this.slide = box(0.09, 0.09, 0.42, steel, 0, 0.055, -0.1)
-    this.gun.add(this.slide, box(0.07, 0.06, 0.36, trim, 0, -0.015, -0.08), box(0.075, 0.2, 0.1, grip, 0, -0.12, 0.07), box(0.02, 0.03, 0.03, trim, 0, 0.115, -0.28))
+    const g = buildGun(), hold = (geo: THREE.BufferGeometry, x = 0, y = 0, z = 0) => { const o = ink(new THREE.Mesh(geo, stuff), false); o.receiveShadow = true; o.position.set(x, y, z); this.gun.add(o); return o }
+    hold(g.frame); hold(g.right); this.slide = hold(g.slide, 0, 0.07, SLIDE); this.mag = hold(g.mag); this.left = hold(g.left)
     this.muzzle = new THREE.Mesh(new THREE.OctahedronGeometry(0.11), new THREE.MeshBasicMaterial({ color: 0xffe9a0, fog: false }))
-    this.muzzle.position.set(0, 0.055, -0.42)
+    this.muzzle.position.set(0, 0.055, -0.56)
     this.gun.add(this.muzzle)
-    this.gun.traverse((o) => { o.castShadow = false })
     this.gun.scale.setScalar(0.8)
     this.camera.add(this.gun)
     this.scene.add(this.dust.points, this.dust.motes)
@@ -245,7 +327,8 @@ export class View {
 
   setFx(change: Partial<Fx>) {
     const fx = Object.assign(this.fx, change)
-    surf.uNoise.value = fx.noise; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough; surf.uThin.value = fx.sss
+    surf.uNoise.value = fx.noise; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough; surf.uThin.value = fx.sss; surf.uToon.value = fx.toon; outline.visible = fx.ink > 0
+    for (const p of this.planets) p.lush = [0.35, 0.7, 1][fx.particles]
     this.sky.clouds = fx.sky
     // Softness is measured in shadow pixels, so a finer map needs a wider blur for the same soft edge.
     const map = [1024, 1536, 2560][fx.shadows], shadow = this.sun.shadow
@@ -291,7 +374,7 @@ export class View {
         break
       }
       case 'hit': this.shake += e.kill ? 0.5 : e.crit ? 0.32 : 0.14; this.burst(e.at, e.crit ? 0xffe14a : 0xff5a3c, e.kill ? 22 : e.crit ? 11 : 6, e.kill ? 9 : 6, e.kill ? 0.13 : 0.08, e.kill ? 9 : 2); if (e.kill) this.cloud(e.at, 8, 3, 0.7, 0x8a3b30, 0.8, 0.45); break
-      case 'enemyShot': this.dust.add(e.at, v3(), { color: 0xffa030, size: 1.3, to: 0.4, life: 0.12, glow: 1, power: 3 }); break
+      case 'enemyShot': { let who: GruntView | null = null, near = 9; for (const v of this.grunts.values()) { const d = v.root.position.distanceTo(e.at); if (d < near) { near = d; who = v } } if (who) who.kick = 1 } this.dust.add(e.at, v3(), { color: 0xffa030, size: 1.3, to: 0.4, life: 0.12, glow: 1, power: 3 }); break
       case 'spark': this.burst(e.at, 0xff9a3a, 6, 5, 0.06); this.cloud(e.at, 2, 1.5, 0.25, 0xcdb89a, 0.6); break
       case 'hurt': this.shake += e.shield ? 0.35 : 0.65; break
       case 'land': this.dip = Math.min(1, e.speed / 14); this.cloud(this.feet(), Math.min(10, 2 + e.speed * 0.6), 2.2, 0.35); break
@@ -372,14 +455,14 @@ export class View {
 
     this.ship.g.position.copy(at.ship); this.ship.g.quaternion.copy(at.shipQ); this.ship.g.rotateZ(g.ship.bank)
     const burn = g.ship.state === 'parked' ? 0 : 0.6 + g.ship.speed / 70
-    for (const f of this.ship.flames) { f.visible = burn > 0; f.scale.set(1, Math.min(6, burn) * (0.85 + Math.random() * 0.3), 1); f.position.z = 3.9 + f.scale.y / 2 }
+    for (const f of this.ship.flames) { f.visible = burn > 0; f.scale.set(1, Math.min(6, burn) * (0.85 + Math.random() * 0.3), 1); f.position.z = 3.25 + f.scale.y / 2 }
 
     this.scenery(burn, dt, alt)
     const live = new Set(g.grunts[g.body])
     for (const [k, v] of this.grunts) if (!live.has(k)) { this.scene.remove(v.root); this.grunts.delete(k) }
     for (const e of live) {
       let v = this.grunts.get(e)
-      if (!v) { v = new GruntView(); this.grunts.set(e, v); this.scene.add(v.root) }
+      if (!v) { v = new GruntView(e.id % 3, g.body); this.grunts.set(e, v); this.scene.add(v.root) }
       v.update(e, g.center, at.grunt(e), dt)
     }
     g.bullets.forEach((b, i) => {
@@ -404,7 +487,11 @@ export class View {
     const r = p.reloading > 0 ? Math.sin((1 - p.reloading / PISTOL.reload) * Math.PI) : 0, sway = p.grounded ? clamp(moving / 10, 0, 1) : 0.1
     this.gun.position.set(0.27 * clamp(cam.aspect, 0.55, 1) + Math.sin(this.bob) * 0.014 * sway, -0.25 + Math.abs(Math.cos(this.bob)) * 0.016 * sway - r * 0.22 - this.dip * 0.07, -0.62 + this.kick * 0.11)
     this.gun.rotation.set(this.kick * 0.34 - r * 0.9, 0.03, r * 0.5)
-    this.slide.position.z = -0.1 + this.kick * 0.09
+    this.slide.position.z = SLIDE + this.kick * 0.09
+    // The other hand steadies the gun, and fetches the new magazine.
+    const swap = p.reloading > 0 ? smooth(0.1, 0.4, 1 - p.reloading / PISTOL.reload) * smooth(0.92, 0.62, 1 - p.reloading / PISTOL.reload) : 0
+    this.mag.position.set(-swap * 0.05, -0.13 - swap * 0.3, 0.02 + swap * 0.08)
+    this.left.position.set(-0.03 - swap * 0.06, -0.035 - swap * 0.36, -0.012 + swap * 0.08); this.left.rotation.set(0, -0.12, swap * 0.3)
     this.flash -= dt; this.muzzle.visible = this.flash > 0; this.muzzle.rotation.z = Math.random() * 3; this.muzzle.scale.setScalar(0.8 + Math.random() * 0.8)
     surf.uTime.value = this.time
     this.dust.update(this.time, cam, surf.uScreen.value.y, v3().crossVectors(up, this.sunDir).multiplyScalar(0.5).addScaledVector(up, 0.08), this.mote.set(g.phys.planet.def.colors.high).multiplyScalar(1.1), 1 - out)
@@ -441,4 +528,6 @@ export class View {
 }
 /** Half the width of the ground that gets shadows, metres. */
 const REACH = 46
+/** Where the slide rests on the gun. */
+const SLIDE = -0.12
 const BIT = new THREE.BoxGeometry(1, 1, 1), WHITE = new THREE.Color(0xffffff)

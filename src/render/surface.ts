@@ -26,15 +26,15 @@ const HEAD = /* glsl */ `
   float inkHere = 0.0, thin = 0.0;
   // Rows of slightly shaky pen lines. p in metres.
   float pen(vec2 p, float gap) { float d = length(fwidth(p)) / gap, w = (p.x + p.y * 0.8) / gap + sin(p.x * 1.7 - p.y * 2.3) * 0.22; return (1.0 - smoothstep(0.17, 0.17 + 0.1 + d, abs(fract(w) - 0.5))) * (1.0 - smoothstep(0.3, 0.8, d)); }`
-/** After the lights: turn smooth shading into a comic page. Needs `hatchAt`, a flat position in metres. */
-const TOON = /* glsl */ `#include <lights_fragment_end>
+/** After the lights: turn smooth shading into a comic page. Needs `hatchAt`, a flat position in metres. `dark` and `light` are where the bands change. */
+const toon = (dark: number, light: number, hatch: string) => /* glsl */ `#include <lights_fragment_end>
   #if NUM_DIR_LIGHTS > 0
     vec3 sunward = directionalLights[0].direction, sunlight = directionalLights[0].color * RECIPROCAL_PI;
     vec3 fullSun = material.diffuseColor * sunlight;
     vec3 most = material.diffuseContribution * sunlight; // metal keeps its paint in the bands, or it would go black
     float lit = clamp((reflectedLight.directDiffuse.r + reflectedLight.directDiffuse.g + reflectedLight.directDiffuse.b) / max(1e-4, most.r + most.g + most.b), 0.0, 1.0);
-    float half1 = smoothstep(0.05, 0.1, lit), half2 = smoothstep(0.36, 0.43, lit);
-    float lines = pen(hatchAt, 0.11) * (1.0 - half2) * (0.25 + 0.45 * half1) * (1.0 - smoothstep(9.0, 26.0, length(vViewPosition)));
+    float half1 = smoothstep(${dark}, ${dark + 0.05}, lit), half2 = smoothstep(${light}, ${light + 0.07}, lit);
+    float lines = ${hatch} * pen(hatchAt, 0.11) * (1.0 - half2) * (0.25 + 0.45 * half1) * (1.0 - smoothstep(9.0, 26.0, length(vViewPosition)));
     reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, fullSun * (half1 * 0.42 + half2 * 0.5) , uToon);
     reflectedLight.directSpecular = mix(reflectedLight.directSpecular, min(reflectedLight.directSpecular, vec3(2.5)) * 0.5 * smoothstep(0.03, 0.12, max(reflectedLight.directSpecular.r, reflectedLight.directSpecular.g)), uToon);
     reflectedLight.indirectSpecular *= 1.0 - 0.45 * uToon;
@@ -42,8 +42,8 @@ const TOON = /* glsl */ `#include <lights_fragment_end>
       float through = pow(max(0.0, dot(normalize(vViewPosition), -normalize(sunward + normal * 0.35))), 2.5);
       reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.25, 1.1, 0.5) * sunlight * thin * uThin * (through * 0.8 + max(0.0, (dot(normal, sunward) + 0.6) / 1.6) * 0.2);
     }
-    float shade = 1.0 - lines * uToon * 0.75;
-    reflectedLight.directDiffuse *= shade; reflectedLight.indirectDiffuse *= shade * mix(vec3(1.0), vec3(0.94, 0.9, 1.12), uToon * (1.0 - half2));
+    float shade = 1.0 - lines * uToon * 0.6;
+    reflectedLight.directDiffuse *= shade; reflectedLight.indirectDiffuse *= shade * (1.0 + uToon * 0.35) * mix(vec3(1.0), vec3(0.94, 0.9, 1.12), uToon * (1.0 - half2));
   #endif`
 
 type Values = Record<string, THREE.IUniform>
@@ -75,7 +75,7 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
         normal = normalize(normal - (T * rise.x + B * rise.y) * big);
       }`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * max(0.0, vFin.w) * 2.2 + vec3(1.0, 0.95, 0.85) * uFlash;')
-      .replace('#include <lights_fragment_end>', TOON)
+      .replace('#include <lights_fragment_end>', toon(0.05, 0.36, '1.0'))
   }
   m.customProgramCacheKey = () => 'inked'
   return m
@@ -160,7 +160,7 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec3 tilt = vTurn * rise * uNormal;
       normal = normalize(normal - (tilt - normal * dot(tilt, normal)));`)
-      .replace('#include <lights_fragment_end>', TOON)
+      .replace('#include <lights_fragment_end>', toon(0.05, 0.2, '(1.0 - wet)'))
       .replace('#include <opaque_fragment>', `
       if (wet * uMirror > 0.0) {
         vec2 uv = gl_FragCoord.xy / uScreen; uv.x = 1.0 - uv.x;

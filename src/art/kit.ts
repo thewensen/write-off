@@ -22,6 +22,8 @@ export class Kit {
   paint(color: number, f: Finish = {}) { this.c.set(color); this.f = { skin: 'paint', metal: 0, rough: 0.7, glow: 0, ...f }; return this }
   /** Everything inside `make` is moved together. */
   group(p: Place, make: () => void) { this.stack.push(this.top.clone().multiply(matrix(p))); make(); this.stack.pop(); return this }
+  /** The same, with a ready-made matrix. */
+  frame(m: THREE.Matrix4, make: () => void) { this.stack.push(this.top.clone().multiply(m)); make(); this.stack.pop(); return this }
   private get top() { return this.stack[this.stack.length - 1] }
 
   /** Faces in the part's own space. `mid` is a point inside, so each face can be turned to look outwards. */
