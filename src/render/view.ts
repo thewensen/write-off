@@ -89,7 +89,7 @@ class PlanetView {
     make(['hut'], cube, () => 0x9c3f35, (p, m) => m.compose(p.pos.clone().add(v3(0, p.half.y + 0.12, 0).applyQuaternion(p.quat)), p.quat, v3(p.half.x * 2.25, 0.35, p.half.z * 2.25)))
     make(['rock'], new THREE.DodecahedronGeometry(1), () => c.rock, (p, m) => m.compose(p.pos, p.quat, v3(p.half.x, p.half.x, p.half.x)), { skin: 'earth', size: 3, grain: 0.9, bump: 1.3, rough: 0.85 })
     make(['tree'], cube, () => 0x6b4a35, full, { skin: 'earth', size: 0.9, grain: 1, bump: 1, rough: 0.9 })
-    make(['tree'], new THREE.ConeGeometry(1, 2, 6), () => c.leaf, (p, m) => m.compose(p.pos.clone().add(v3(0, p.half.y + 1.1, 0).applyQuaternion(p.quat)), p.quat, v3(1.5 + p.tint, 1.5 + p.half.y * 0.45, 1.5 + p.tint)), { skin: 'earth', size: 1.6, grain: 1, bump: 1.4, rough: 0.6 })
+    make(['tree'], new THREE.ConeGeometry(1, 2, 6), () => c.leaf, (p, m) => m.compose(p.pos.clone().add(v3(0, p.half.y + 1.1, 0).applyQuaternion(p.quat)), p.quat, v3(1.5 + p.tint, 1.5 + p.half.y * 0.45, 1.5 + p.tint)), { skin: 'earth', size: 1.6, grain: 1, bump: 1.4, rough: 0.6, glow: new THREE.Color(c.leaf).lerp(new THREE.Color(0xc8e03a), 0.3).getHex() })
     return out
   }
 
@@ -114,7 +114,7 @@ class GruntView {
   private walk = 0
   private glow: THREE.Mesh
   constructor() {
-    const coat = flat(0xc93f2e, { size: 1.1, rough: 0.8 }), skin = flat(0xf0c08a, { skin: 'earth', size: 0.8, grain: 0.3, bump: 0.2, rough: 0.55 }), dark = flat(0x35302f, { size: 1.1, rough: 0.5 })
+    const coat = flat(0xc93f2e, { size: 1.1, rough: 0.8 }), skin = flat(0xf0c08a, { skin: 'earth', size: 0.8, grain: 0.3, bump: 0.2, rough: 0.55, glow: 0xff5a30 }), dark = flat(0x35302f, { size: 1.1, rough: 0.5 })
     this.mats = [coat, skin, dark]
     const torso = box(0.72, 0.72, 0.42, coat, 0, 1.12, 0), head = box(0.4, 0.42, 0.4, skin, 0, 1.68, 0)
     const visor = box(0.44, 0.13, 0.1, new THREE.MeshBasicMaterial({ color: 0xffe14a }), 0, 1.7, -0.19)
@@ -226,7 +226,7 @@ export class View {
 
   setFx(change: Partial<Fx>) {
     const fx = Object.assign(this.fx, change)
-    surf.uNoise.value = fx.noise; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough
+    surf.uNoise.value = fx.noise; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough; surf.uThin.value = fx.sss
     this.sky.clouds = fx.sky
     // Softness is measured in shadow pixels, so a finer map needs a wider blur for the same soft edge.
     const map = [1024, 1536, 2560][fx.shadows], shadow = this.sun.shadow

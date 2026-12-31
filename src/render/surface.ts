@@ -6,6 +6,7 @@ export const surf = {
   uNoise: { value: 1 },
   uNormal: { value: 1 },
   uRough: { value: 1 },
+  uThin: { value: 1 },
   uTime: { value: 0 },
   /** Lake reflections: how strong, the mirrored picture, and the size of the screen it is laid over. */
   uMirror: { value: 0 },
@@ -26,6 +27,8 @@ export interface Look {
   /** 0 is a mirror, 1 is chalk. The roughness map moves it up and down from here. */
   rough?: number
   metal?: number
+  /** Colour of light that soaks in and comes out the other side: leaves, skin. Black is solid. */
+  glow?: number
   /** The planet's ground: adds large patches, and water below sea level. */
   ground?: { sea: number; water: number }
   extra?: THREE.MeshStandardMaterialParameters
@@ -35,11 +38,11 @@ export interface Look {
  * One material for the whole world. It has no UVs to rely on, so textures are projected along the three axes
  * of the object itself. That works on round planets, stretched boxes and instances alike.
  */
-export function surface({ color = 0xffffff, skin = 'paint', size = 2, grain = 0.5, bump = 0.5, rough = 0.65, metal = 0, ground, extra = {} }: Look) {
+export function surface({ color = 0xffffff, skin = 'paint', size = 2, grain = 0.5, bump = 0.5, rough = 0.65, metal = 0, glow = 0, ground, extra = {} }: Look) {
   const m = new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: rough, metalness: metal, ...extra })
   m.defines = { ...m.defines, ...(ground ? { GROUND: '' } : {}), ...(skin === 'paint' ? { PAINT: '' } : {}) }
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, surf, { uSkin: { value: skin === 'paint' ? paint : earth }, uSize: { value: 1 / size }, uGrain: { value: grain }, uBump: { value: bump }, uSea: { value: ground?.sea ?? 0 }, uWater: { value: new THREE.Color(ground?.water ?? 0) } })
+    Object.assign(s.uniforms, surf, { uSkin: { value: skin === 'paint' ? paint : earth }, uSize: { value: 1 / size }, uGrain: { value: grain }, uBump: { value: bump }, uGlow: { value: new THREE.Color(glow) }, uSea: { value: ground?.sea ?? 0 }, uWater: { value: new THREE.Color(ground?.water ?? 0) } })
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       varying vec3 vP; varying vec3 vN; varying mat3 vTurn;`).replace('#include <begin_vertex>', `#include <begin_vertex>
       vP = position; vN = normal;
@@ -54,7 +57,7 @@ export function surface({ color = 0xffffff, skin = 'paint', size = 2, grain = 0.
       #endif`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vP; varying vec3 vN; varying mat3 vTurn;
-      uniform sampler2D uSkin; uniform float uSize, uGrain, uNoise, uBump, uNormal, uRough, uSea, uTime, uMirror; uniform vec3 uWater; uniform sampler2D uReflection; uniform vec2 uScreen;
+      uniform sampler2D uSkin; uniform float uSize, uGrain, uNoise, uBump, uNormal, uRough, uSea, uTime, uMirror; uniform vec3 uWater, uGlow; uniform float uThin; uniform sampler2D uReflection; uniform vec2 uScreen;
       vec3 axes(vec3 n) { n = pow(abs(n), vec3(6.0)); return n / (n.x + n.y + n.z); }
       float gloss, wet = 0.0; // roughness map value, and 1 where there is water
       vec2 slope(vec4 t) { return t.gb * 2.0 - 1.0; }
@@ -97,6 +100,17 @@ export function surface({ color = 0xffffff, skin = 'paint', size = 2, grain = 0.
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec3 tilt = vTurn * rise * uNormal;
       normal = normalize(normal - (tilt - normal * dot(tilt, normal)));`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      #if NUM_DIR_LIGHTS > 0
+        if (uGlow.r * uThin > 0.0) {
+          vec3 sunward = directionalLights[0].direction, sunlight = directionalLights[0].color * RECIPROCAL_PI;
+          float facing = dot(normal, sunward);
+          // Light bleeds round the edge of the lit side, and shines through when the sun is behind.
+          float wrap = max(0.0, (facing + 0.6) / 1.6) - max(0.0, facing);
+          float through = pow(max(0.0, dot(normalize(vViewPosition), -normalize(sunward + normal * 0.35))), 2.5) * (0.55 + lump * 0.9);
+          reflectedLight.directDiffuse += uGlow * sunlight * uThin * (wrap * 0.35 + through * 0.6 + 0.03);
+        }
+      #endif`)
       .replace('#include <opaque_fragment>', `
       #ifdef GROUND
         if (wet * uMirror > 0.0) {
