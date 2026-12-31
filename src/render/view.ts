@@ -189,9 +189,8 @@ export class View {
     this.scene.fog = this.fog
     this.sun.castShadow = true
     const phone = matchMedia('(pointer: coarse)').matches
-    this.sun.shadow.mapSize.setScalar(phone ? 1024 : 1536)
-    Object.assign(this.sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 400 })
-    this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.06
+    Object.assign(this.sun.shadow.camera, { left: -REACH, right: REACH, top: REACH, bottom: -REACH, near: 60, far: 340 })
+    this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.05
     this.sky = new Sky(this.renderer, game.bodies.map((b) => b.planet), this.sunDir)
     this.scene.add(this.sky.mesh, ...this.planets.map((p) => p.root), this.hemi, this.sun, this.sun.target, this.ship.g, this.camera)
 
@@ -219,6 +218,10 @@ export class View {
     const fx = Object.assign(this.fx, change)
     surf.uNoise.value = fx.noise; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough
     this.sky.clouds = fx.sky
+    // Softness is measured in shadow pixels, so a finer map needs a wider blur for the same soft edge.
+    const map = [1024, 1536, 2560][fx.shadows], shadow = this.sun.shadow
+    shadow.radius = [1, 2, 3.6][fx.shadows]
+    if (shadow.mapSize.x !== map) { shadow.mapSize.setScalar(map); shadow.map?.dispose(); shadow.map = null }
     this.post.set(fx)
   }
 
@@ -293,7 +296,12 @@ export class View {
     this.stars.position.copy(cam.position); (this.stars.material as THREE.PointsMaterial).opacity = out * 0.95
     this.hemi.position.copy(up); this.hemi.color.set(g.phys.planet.def.colors.sky).lerp(WHITE, 0.55)
     const mid = g.aboard ? at.ship : cam.position
-    this.sun.target.position.copy(mid); this.sun.position.copy(mid).addScaledVector(sd, 200)
+    // Look mostly ahead, and move the shadow picture in whole pixels, or its edges would crawl as you walk.
+    const ahead = v3(0, 0, -1).applyQuaternion(cam.quaternion), aim = v3().copy(mid).addScaledVector(ahead.addScaledVector(up, -ahead.dot(up)), REACH * 0.6)
+    const sx = v3().crossVectors(this.sun.up, sd).normalize(), sy = v3().crossVectors(sd, sx), px = (2 * REACH) / this.sun.shadow.mapSize.x
+    const u = aim.dot(sx), v = aim.dot(sy)
+    aim.addScaledVector(sx, Math.round(u / px) * px - u).addScaledVector(sy, Math.round(v / px) * px - v)
+    this.sun.target.position.copy(aim); this.sun.position.copy(aim).addScaledVector(sd, 200)
     this.sun.castShadow = alt < 220
     for (const p of this.planets) p.update(cam.position)
 
@@ -355,4 +363,6 @@ export class View {
     return { x: c.x / 2 + 0.5, y: 0.5 - c.y / 2, behind }
   }
 }
+/** Half the width of the ground that gets shadows, metres. */
+const REACH = 46
 const BIT = new THREE.BoxGeometry(1, 1, 1), WHITE = new THREE.Color(0xffffff)
