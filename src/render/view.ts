@@ -397,7 +397,7 @@ export class View {
     const here = this.planets.find((p) => p.planet === g.phys.planet)!, level = g.phys.planet.def.radius + g.phys.planet.def.sea
     this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
     this.mirror.draw(cam, v3().copy(g.center).addScaledVector(up, level), up, here.seesWater(this.frustum) ? smooth(260, 120, alt) : 0)
-    this.post.render(g.aboard ? 20 : 1.2)
+    this.post.render(g.aboard ? 20 : 1.2, sd, 1 - out)
     this.adapt(dt)
   }
 

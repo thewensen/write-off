@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
+import type { Fx } from './fx'
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js'
 
 /**
@@ -41,7 +42,11 @@ export class Post {
   private world: WorldPass
   private shade: QuadPass
   private soften: QuadPass
+  private shafts: QuadPass
   private finish: QuadPass
+  /** Where the sun is on the screen, and how strong its shafts are. */
+  private sunAt = { value: new THREE.Vector3() }
+  private rays = 0
   private lens = { value: new THREE.Vector4() }
   /** Anything nearer than this moves with you: the gun, or your own ship. */
   private near = { value: 1.2 }
@@ -63,7 +68,7 @@ export class Post {
           float k = (float(i) + fract(cell * 0.44) * 0.8 + 0.2) / float(TAPS), a = float(i) * 2.4 + spin;
           vec3 v = place(vUv + vec2(cos(a) * uSize.y / uSize.x, sin(a)) * reach * k) - p;
           float vv = dot(v, v);
-          sum += max(0.0, dot(v, n) - 0.012 * -p.z * 0.25 - 0.02) / (vv + 0.03) * smoothstep(2.6, 0.6, vv);
+          sum += max(0.0, dot(v, n) - 0.012 * -p.z * 0.25 - 0.02) / (vv + 0.03) * (1.0 - smoothstep(0.6, 2.6, vv));
         }
         gl_FragColor = vec4(mix(clamp(1.0 - 2.4 * sum / float(TAPS), 0.0, 1.0), 1.0, smoothstep(45.0, 90.0, -p.z)));
       }`, { ...share(), uReach: { value: 1 } }, { TAPS: 10 }), 0.5)
@@ -78,19 +83,37 @@ export class Post {
         }
         gl_FragColor = vec4(sum / all);
       }`, { ...share(), uShade: { value: this.shade.target!.texture } }), 0.5)
+    // Light shafts: from each point walk towards the sun, and add up how much bright sky is not blocked on the way.
+    this.shafts = new QuadPass(quad(/* glsl */ `
+      uniform sampler2D uWorld; uniform vec3 uSunAt;
+      void main() {
+        vec2 hop = (uSunAt.xy - vUv) / float(STEPS), at = vUv + hop * dither(gl_FragCoord.xy);
+        float left = 1.0; vec3 sum = vec3(0.0);
+        for (int i = 0; i < STEPS; i++) {
+          vec2 far = (at - uSunAt.xy) * vec2(uSize.x / uSize.y, 1.0);
+          float open = step(1.0, texture2D(uDepth, at).r) * (1.0 - smoothstep(0.0, 0.34, length(far)));
+          sum += clamp(texture2D(uWorld, at).rgb - 0.85, 0.0, 3.0) * open * left;
+          left *= FADE; at += hop;
+        }
+        gl_FragColor = vec4(sum / float(STEPS) * uSunAt.z, 1.0);
+      }`, { ...share(), uWorld: { value: this.world.target.texture }, uSunAt: this.sunAt }, { STEPS: 24, FADE: '0.965' }), 0.25, THREE.HalfFloatType)
     this.finish = new QuadPass(quad(/* glsl */ `
-      uniform sampler2D uWorld, uShade;
+      uniform sampler2D uWorld, uShade, uShafts;
       void main() {
         vec3 c = texture2D(uWorld, vUv).rgb;
         #ifdef SHADE
           float s = texture2D(uShade, vUv).r;
           c *= mix(vec3(0.13, 0.1, 0.16), vec3(1.0), s); // corners go dark and slightly warm, never black
         #endif
+        #ifdef SHAFTS
+          vec2 q = 1.0 / vec2(textureSize(uShafts, 0)); // four taps hide the grain
+          c += 0.25 * SHAFTS * vec3(1.0, 0.84, 0.6) * (texture2D(uShafts, vUv + q * vec2(0.5, 1.0)).rgb + texture2D(uShafts, vUv + q * vec2(-1.0, 0.5)).rgb + texture2D(uShafts, vUv + q * vec2(1.0, -0.5)).rgb + texture2D(uShafts, vUv + q * vec2(-0.5, -1.0)).rgb);
+        #endif
         gl_FragColor = vec4(c, 1.0);
         #include <colorspace_fragment>
-      }`, { ...share(), uWorld: { value: this.world.target.texture }, uShade: { value: this.soften.target!.texture } }, { SHADE: '' }))
+      }`, { ...share(), uWorld: { value: this.world.target.texture }, uShade: { value: this.soften.target!.texture }, uShafts: { value: this.shafts.target!.texture } }, { SHADE: '' }))
     this.composer = new EffectComposer(renderer)
-    for (const p of [this.world, this.shade, this.soften, this.finish]) this.composer.addPass(p)
+    for (const p of [this.world, this.shade, this.soften, this.shafts, this.finish]) this.composer.addPass(p)
   }
 
   private define(m: THREE.ShaderMaterial, name: string, value: string | number | null) {
@@ -99,16 +122,29 @@ export class Post {
     m.needsUpdate = true
   }
 
-  set({ ao }: { ao: number }) {
+  set({ ao, rays }: Fx) {
     this.shade.enabled = this.soften.enabled = ao > 0
     this.define(this.finish.material, 'SHADE', ao ? '' : null)
     this.define(this.shade.material, 'TAPS', ao > 1 ? 10 : 6)
+    this.rays = rays
+    this.define(this.shafts.material, 'STEPS', rays > 1 ? 24 : 14); this.define(this.shafts.material, 'FADE', rays > 1 ? '0.965' : '0.94')
   }
 
-  render(near: number) {
+  render(near: number, sun: THREE.Vector3, air: number) {
     this.near.value = near
     const c = this.camera, y = Math.tan((c.fov * Math.PI) / 360)
     this.lens.value.set(y * c.aspect, y, c.near, c.far)
+    // Shafts fade out as the sun leaves the picture, and are skipped when it is gone.
+    const s = sun.clone().transformDirection(c.matrixWorldInverse), facing = -s.z
+    let power = 0
+    if (facing > 0.05) {
+      s.applyMatrix4(c.projectionMatrix)
+      this.sunAt.value.set(s.x / 2 + 0.5, s.y / 2 + 0.5, 0)
+      power = (1 - THREE.MathUtils.smoothstep(Math.max(Math.abs(s.x), Math.abs(s.y)), 1, 1.9)) * air
+    }
+    this.sunAt.value.z = power
+    this.shafts.enabled = this.rays > 0 && power > 0.01
+    this.define(this.finish.material, 'SHAFTS', this.shafts.enabled ? '0.6' : null)
     this.composer.render(0)
   }
   resize() {

@@ -44,6 +44,9 @@ try {
       camp: () => { // A grunt a few steps away with nothing in between, and the huts behind.
         for (const e of g.grunts[0]) for (let a = 0; a < 6.3; a += 0.4) { const d = e.pos.clone().normalize(), t = v3().subVectors(camp.dir, d).normalize().applyAxisAngle(d, a), s = stand(0, d.clone().addScaledVector(t, -4.5 / 600), 1.7, t); if (g.bodies[0].sees(s.pos, e.chest()) && g.bodies[0].ray(s.pos, t, 40) > 9) { e.facing.copy(t).negate(); s.grunt = true; return s } }
         return stand(0, camp.dir, 1.7, toCamp) },
+rays: () => { // The sun half hidden behind a treetop.
+        const tr = near(0, 'tree', pad.dir.clone().multiplyScalar(600)), d = tr.pos.clone().normalize(), s = sun(), e = Math.tan(Math.asin(s.dot(d))); s.addScaledVector(d, -s.dot(d)).normalize()
+        return stand(0, d.clone().addScaledVector(s, -(tr.half.y * 2 + 0.5) / e / 600), 1.7, s, e * 0.7) },
       sun: () => { const tr = near(0, 'tree', pad.dir.clone().multiplyScalar(600)), d = tr.pos.clone().normalize(), s = sun(); s.addScaledVector(d, -s.dot(d)).normalize(); return stand(0, d.clone().addScaledVector(s, -7 / 600), 1.7, s, 0.3) },
       lake: () => lake(0),
       shore: () => { // A tree across the water.

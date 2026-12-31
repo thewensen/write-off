@@ -53,7 +53,7 @@ export class Particles {
         void main() {
           vec2 q = gl_PointCoord - 0.5; float d = length(q) * 2.0;
           if (d > 1.0) discard;
-          float a = vGlow > 0.5 ? pow(1.0 - d, 2.0) + smoothstep(0.42, 0.18, d) : smoothstep(1.0, 0.25, d + (texture2D(uTex, gl_PointCoord * 0.3 + vSeed).r - 0.5) * 1.3);
+          float a = vGlow > 0.5 ? pow(1.0 - d, 2.0) + (1.0 - smoothstep(0.18, 0.42, d)) : (1.0 - smoothstep(0.25, 1.0, d + (texture2D(uTex, gl_PointCoord * 0.3 + vSeed).r - 0.5) * 1.3));
           float shade = vGlow > 0.5 ? 1.0 : (0.78 - q.y * 0.5) * uLight; // smoke is lighter on top
           gl_FragColor = vec4(vColor.rgb * shade * a * vColor.a, a * vColor.a * (1.0 - vGlow));
         }`,
@@ -75,9 +75,9 @@ export class Particles {
           vec4 mv = vec4(mat3(viewMatrix) * p, 1.0); float d = -mv.z;
           gl_Position = projectionMatrix * mv;
           gl_PointSize = clamp((0.03 + aLook * aLook * 0.06) * uScale / max(0.05, d), 1.5, 26.0);
-          vA = uFade * smoothstep(0.6, 2.0, d) * smoothstep(15.0, 8.0, d) * (0.45 + 0.55 * sin(uNow * (1.0 + aLook * 2.0) + aLook * 60.0));
+          vA = uFade * smoothstep(0.6, 2.0, d) * (1.0 - smoothstep(8.0, 15.0, d)) * (0.45 + 0.55 * sin(uNow * (1.0 + aLook * 2.0) + aLook * 60.0));
         }`,
-      fragmentShader: 'uniform vec3 uColor; varying float vA; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(uColor, 1.3 * max(0.0, vA) * smoothstep(1.0, 0.1, d)); }',
+      fragmentShader: 'uniform vec3 uColor; varying float vA; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(uColor, 1.3 * max(0.0, vA) * (1.0 - smoothstep(0.1, 1.0, d))); }',
     }))
     this.motes.frustumCulled = false; this.motes.renderOrder = 6
   }

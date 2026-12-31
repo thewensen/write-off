@@ -29,7 +29,7 @@ const FRAG = /* glsl */ `
       vec3 cloud = mix(uHaze * 0.72, vec3(1.25, 1.18, 1.05), clamp(0.62 + (n - lit) * 7.0, 0.0, 1.0)) + vec3(1.0, 0.8, 0.5) * pow(near, 12.0) * 0.8;
       c = mix(c, cloud, cover * 0.88);
     }
-    if (uBake > 0.5) c = mix(c, uGround, smoothstep(0.02, -0.12, high)); // light bounced up off the land
+    if (uBake > 0.5) c = mix(c, uGround, (1.0 - smoothstep(-0.12, 0.02, high))); // light bounced up off the land
     else c += vec3(1.0, 0.86, 0.62) * (smoothstep(0.99925, 0.99965, near) * 40.0 + pow(near, 1500.0) * 3.0); // the sun itself
     gl_FragColor = vec4(c, 1.0);
     #include <colorspace_fragment>

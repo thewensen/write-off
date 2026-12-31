@@ -95,7 +95,7 @@ export function surface({ color = 0xffffff, skin = 'paint', size = 2, grain = 0.
       #endif`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
       #ifdef PAINT
-        metalnessFactor = mix(metalnessFactor, 0.85, uRough * step(0.01, metalness) * smoothstep(0.42, 0.3, lump)); // bare metal under chipped paint
+        metalnessFactor = mix(metalnessFactor, 0.85, uRough * step(0.01, metalness) * (1.0 - smoothstep(0.3, 0.42, lump))); // bare metal under chipped paint
       #endif`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec3 tilt = vTurn * rise * uNormal;
