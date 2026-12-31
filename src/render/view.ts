@@ -5,10 +5,11 @@ import { PISTOL, SHIP } from '../data/tuning'
 import type { Game, GameEvent } from '../sim/game'
 import type { Grunt } from '../sim/grunt'
 import { GRID, type Planet, type Prop } from '../world/planet'
+import { surface, type Look } from './surface'
 
 /** The only file that draws the 3D world. Swap this module to change renderer. */
 const CHUNKS = 8
-const flat = (color: number, extra: object = {}) => new THREE.MeshLambertMaterial({ color, flatShading: true, ...extra })
+const flat = (color: number, look: Look = {}) => surface({ color, ...look })
 const box = (w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; return o }
 
 class PlanetView {
@@ -19,7 +20,7 @@ class PlanetView {
   private halo: THREE.Mesh
   constructor(readonly planet: Planet) {
     this.root.position.copy(planet.center)
-    const land = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })
+    const land = surface({ skin: 'earth', size: 3.2, grain: 0.55, ground: true, extra: { vertexColors: true } })
     const size = GRID / CHUNKS
     for (let f = 0; f < 6; f++) for (let cy = 0; cy < CHUNKS; cy++) for (let cx = 0; cx < CHUNKS; cx++) {
       const geo = this.patch([f], cx * size, cy * size, size, 1), dir = v3()
@@ -28,7 +29,7 @@ class PlanetView {
       mesh.receiveShadow = true
       this.near.add(mesh); this.chunks.push({ mesh, dir })
     }
-    this.far = new THREE.Mesh(this.patch([0, 1, 2, 3, 4, 5], 0, 0, GRID, 4), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false }))
+    this.far = new THREE.Mesh(this.patch([0, 1, 2, 3, 4, 5], 0, 0, GRID, 4), surface({ skin: 'earth', size: 90, grain: 0.7, ground: true, extra: { vertexColors: true, fog: false } }))
     this.halo = new THREE.Mesh(new THREE.SphereGeometry(planet.def.radius * 1.09, 48, 32), new THREE.MeshBasicMaterial({ color: planet.def.colors.sky, transparent: true, opacity: 0.22, side: THREE.BackSide, depthWrite: false, fog: false }))
     this.near.add(...this.props())
     this.root.add(this.near, this.far, this.halo)
@@ -64,10 +65,10 @@ class PlanetView {
 
   private props(): THREE.Object3D[] {
     const { planet } = this, c = planet.def.colors, out: THREE.Object3D[] = []
-    const make = (kinds: Prop['kind'][], geo: THREE.BufferGeometry, tint: (p: Prop) => number, place: (p: Prop, m: THREE.Matrix4) => void) => {
+    const make = (kinds: Prop['kind'][], geo: THREE.BufferGeometry, tint: (p: Prop) => number, place: (p: Prop, m: THREE.Matrix4) => void, look: Look = {}) => {
       const list = planet.props.filter((p) => kinds.includes(p.kind))
       if (!list.length) return
-      const mesh = new THREE.InstancedMesh(geo, flat(0xffffff), list.length), m = new THREE.Matrix4(), col = new THREE.Color()
+      const mesh = new THREE.InstancedMesh(geo, flat(0xffffff, look), list.length), m = new THREE.Matrix4(), col = new THREE.Color()
       list.forEach((p, i) => { place(p, m); mesh.setMatrixAt(i, m); mesh.setColorAt(i, col.set(tint(p)).multiplyScalar(0.85 + p.tint * 0.3)) })
       mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false
       out.push(mesh)
@@ -77,9 +78,9 @@ class PlanetView {
     const paint: Record<string, number> = { crate: 0xd98032, wall: 0x8f9ba3, hut: 0xe4dcc8, tower: 0xc4473a, pad: 0x5d6970, plinth: 0xf3efe4 }
     make(['crate', 'wall', 'hut', 'tower', 'pad', 'plinth'], cube, (p) => paint[p.kind], full)
     make(['hut'], cube, () => 0x9c3f35, (p, m) => m.compose(p.pos.clone().add(v3(0, p.half.y + 0.12, 0).applyQuaternion(p.quat)), p.quat, v3(p.half.x * 2.25, 0.35, p.half.z * 2.25)))
-    make(['rock'], new THREE.DodecahedronGeometry(1), () => c.rock, (p, m) => m.compose(p.pos, p.quat, v3(p.half.x, p.half.x, p.half.x)))
-    make(['tree'], cube, () => 0x6b4a35, full)
-    make(['tree'], new THREE.ConeGeometry(1, 2, 6), () => c.leaf, (p, m) => m.compose(p.pos.clone().add(v3(0, p.half.y + 1.1, 0).applyQuaternion(p.quat)), p.quat, v3(1.5 + p.tint, 1.5 + p.half.y * 0.45, 1.5 + p.tint)))
+    make(['rock'], new THREE.DodecahedronGeometry(1), () => c.rock, (p, m) => m.compose(p.pos, p.quat, v3(p.half.x, p.half.x, p.half.x)), { skin: 'earth', size: 3, grain: 0.9 })
+    make(['tree'], cube, () => 0x6b4a35, full, { skin: 'earth', size: 0.9, grain: 1 })
+    make(['tree'], new THREE.ConeGeometry(1, 2, 6), () => c.leaf, (p, m) => m.compose(p.pos.clone().add(v3(0, p.half.y + 1.1, 0).applyQuaternion(p.quat)), p.quat, v3(1.5 + p.tint, 1.5 + p.half.y * 0.45, 1.5 + p.tint)), { skin: 'earth', size: 1.6, grain: 1 })
     return out
   }
 
@@ -104,7 +105,7 @@ class GruntView {
   private walk = 0
   private glow: THREE.Mesh
   constructor() {
-    const coat = flat(0xc93f2e), skin = flat(0xf0c08a), dark = flat(0x35302f)
+    const coat = flat(0xc93f2e, { size: 1.1 }), skin = flat(0xf0c08a, { skin: 'earth', size: 0.8, grain: 0.3 }), dark = flat(0x35302f, { size: 1.1 })
     this.mats = [coat, skin, dark]
     const torso = box(0.72, 0.72, 0.42, coat, 0, 1.12, 0), head = box(0.4, 0.42, 0.4, skin, 0, 1.68, 0)
     const visor = box(0.44, 0.13, 0.1, new THREE.MeshBasicMaterial({ color: 0xffe14a }), 0, 1.7, -0.19)
@@ -151,6 +152,8 @@ export class View {
   readonly renderer: THREE.WebGLRenderer
   readonly camera = new THREE.PerspectiveCamera(80, 1, 0.08, 14000)
   shakeScale = 1
+  /** Lower the resolution by itself when frames are slow. */
+  adaptive = true
   baseFov = 80
   private scene = new THREE.Scene()
   private planets: PlanetView[]
@@ -170,7 +173,7 @@ export class View {
   private scale = 1; private slow = 0; private quick = 0
   private space = new THREE.Color(0x0b0d1e); private sky = new THREE.Color()
   private fog = new THREE.Fog(0, 100, 900)
-  private sunDir = v3(0.55, 0.65, 0.5).normalize()
+  readonly sunDir = v3(0.55, 0.65, 0.5).normalize()
 
   constructor(private game: Game, canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -192,7 +195,7 @@ export class View {
     this.stars.frustumCulled = false
     this.scene.add(this.stars)
 
-    const steel = flat(0x4b5560), grip = flat(0x8d4f2d), trim = flat(0xf2b632)
+    const steel = flat(0x4b5560, { size: 0.35, grain: 0.7 }), grip = flat(0x8d4f2d, { size: 0.3 }), trim = flat(0xf2b632, { size: 0.35, grain: 0.7 })
     this.slide = box(0.09, 0.09, 0.42, steel, 0, 0.055, -0.1)
     this.gun.add(this.slide, box(0.07, 0.06, 0.36, trim, 0, -0.015, -0.08), box(0.075, 0.2, 0.1, grip, 0, -0.12, 0.07), box(0.02, 0.03, 0.03, trim, 0, 0.115, -0.28))
     this.muzzle = new THREE.Mesh(new THREE.OctahedronGeometry(0.11), new THREE.MeshBasicMaterial({ color: 0xffe9a0, fog: false }))
@@ -318,6 +321,7 @@ export class View {
 
   /** Lower the drawing resolution when frames are slow, and raise it again when there is room. */
   private adapt(dt: number) {
+    if (!this.adaptive) return
     if (dt > 1 / 45) { this.slow += dt; this.quick = 0 } else { this.quick += dt; this.slow = Math.max(0, this.slow - dt * 0.5) }
     if (this.slow > 1.5 && this.scale > 0.55) { this.scale *= 0.85; this.slow = 0; this.resize() }
     if (this.quick > 12 && this.scale < 1) { this.scale = Math.min(1, this.scale * 1.12); this.quick = 0; this.resize() }

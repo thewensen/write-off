@@ -104,7 +104,7 @@ async function boot() {
   const loop = (now: number) => {
     if (manual) return
     requestAnimationFrame(loop)
-    const dt = Math.min(0.1, (now - last) / 1000)
+    const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)) // the first frame can be stamped before `last`
     last = now
     frame(dt)
     if (controls.playing) { stats.frames++; stats.time += dt; if (dt > 0.034) stats.slow++; stats.fps += (1 / Math.max(dt, 0.001) - stats.fps) * 0.05 }

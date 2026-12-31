@@ -1,0 +1,76 @@
+// Pictures of fixed spots plus the cost of a frame, to compare looks before and after a change.
+// Usage: npm run build && node scripts/visuals.mjs <label> [spot,spot] [fx overrides as JSON]
+// Software drawing here: the milliseconds only mean something next to another run on the same machine.
+import { createServer } from 'node:http'
+import { readFileSync, mkdirSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { execSync } from 'node:child_process'
+const require = createRequire(import.meta.url)
+const { chromium } = require(execSync('npm root -g').toString().trim() + '/playwright')
+const [label = 'now', only = '', fx = ''] = process.argv.slice(2)
+mkdirSync('shots/visuals', { recursive: true })
+const html = readFileSync('dist/index.html')
+const server = createServer((_, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(html) }).listen(0)
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
+const errors = []
+try {
+  const page = await browser.newPage({ viewport: { width: 960, height: 540 } })
+  page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !m.text().includes('ReadPixels')) errors.push(m.text().slice(0, 1500)) })
+  await page.goto(`http://localhost:${server.address().port}/`)
+  await page.waitForFunction(() => window.writeOff && !document.getElementById('play').disabled, null, { timeout: 60000 })
+  await page.evaluate((fx) => {
+    const { game: g, view, v3, manual } = writeOff
+    manual(); document.getElementById('menu').hidden = true
+    view.adaptive = false
+    if (fx) view.setFx?.(JSON.parse(fx))
+    const Q = g.ship.quat.constructor, M = view.camera.matrix.constructor, planet = (b) => g.bodies[b].planet
+    const look = (from, to, up) => new Q().setFromRotationMatrix(new M().lookAt(from, to, up))
+    // Stand on planet b in direction d, eye height h, facing tangent t, tilted up by `tilt`.
+    const stand = (b, d, h, t, tilt = 0) => { const p = planet(b), up = d.clone().normalize(), pos = up.clone().multiplyScalar(p.ground(up) + h); const f = t.clone().addScaledVector(up, -t.dot(up)).normalize().addScaledVector(up, tilt); return { body: b, pos: pos.clone().add(p.center), quat: look(pos, pos.clone().add(f), up) } }
+    const sun = () => v3(...(view.sunDir?.toArray() ?? [0.55, 0.65, 0.5]))
+    const camp = planet(0).site('camp'), pad = planet(0).site('pad'), toCamp = camp.dir.clone().sub(pad.dir)
+    const lake = (b) => { // Water in front, land underfoot, facing the far shore.
+      const p = planet(b), wet = (d) => p.ground(d) < p.def.radius + p.def.sea + 0.05; let best = null, score = -1e9
+      for (let i = 0; i < 3000; i++) {
+        const d = v3(Math.sin(i * 12.9), Math.cos(i * 4.1) , Math.sin(i * 7.7 + 1)).normalize()
+        if (wet(d) || p.ground(d) > p.def.radius + p.def.sea + 2 || d.dot(sun().normalize()) < 0.2) continue
+        for (let a = 0; a < 6; a++) { const t = v3(Math.cos(a), 0.3, Math.sin(a)); t.addScaledVector(d, -t.dot(d)).normalize(); let n = 0; for (let k = 1; k <= 12; k++) n += (wet(d.clone().addScaledVector(t, k * 6 / 600).normalize()) ? 1 : 0) * (k < 9 ? 1 : -1.5); if (n > score) { score = n; best = [d, t] } }
+      }
+      return stand(b, best[0], 2.2, best[1], -0.1)
+    }
+    const near = (b, kind, from) => planet(b).props.filter((p) => p.kind === kind).sort((x, y) => x.pos.distanceTo(from) - y.pos.distanceTo(from))[0]
+    const spots = {
+      start: () => stand(0, pad.dir.clone().addScaledVector(toCamp, -0.12), 1.7, toCamp),
+      camp: () => { // A grunt a few steps away with nothing in between, and the huts behind.
+        for (const e of g.grunts[0]) for (let a = 0; a < 6.3; a += 0.4) { const d = e.pos.clone().normalize(), t = v3().subVectors(camp.dir, d).normalize().applyAxisAngle(d, a), s = stand(0, d.clone().addScaledVector(t, -4.5 / 600), 1.7, t); if (g.bodies[0].sees(s.pos, e.chest()) && g.bodies[0].ray(s.pos, t, 40) > 9) { e.facing.copy(t).negate(); return s } }
+        return stand(0, camp.dir, 1.7, toCamp) },
+      sun: () => { const tr = near(0, 'tree', pad.dir.clone().multiplyScalar(600)), d = tr.pos.clone().normalize(), s = sun(); s.addScaledVector(d, -s.dot(d)).normalize(); return stand(0, d.clone().addScaledVector(s, -7 / 600), 1.7, s, 0.3) },
+      lake: () => lake(0),
+      ship: () => ({ fly: true, ...stand(0, camp.dir.clone().addScaledVector(toCamp, 1), 60, toCamp, -0.25) }),
+      second: () => stand(1, planet(1).site('camp').dir.clone().addScaledVector(planet(1).site('pad').dir.clone().sub(planet(1).site('camp').dir), 0.35), 1.7, planet(1).site('camp').dir.clone().sub(planet(1).site('pad').dir)),
+      space: () => { const p = planet(0).center.clone().addScaledVector(v3(0.3, 0.5, 1).normalize(), 1900); return { body: 0, fly: true, pos: p, quat: look(p, v3(0, 200, 0), v3(0, 1, 0)) } },
+    }
+    const parked = { p: g.ship.pos.clone(), q: g.ship.quat.clone() }
+    window.shoot = (name, turn = 0) => {
+      const s = spots[name](), q = s.quat.clone(); g.body = s.body; g.aboard = !!s.fly
+      if (turn) q.multiply(new Q().setFromAxisAngle(v3(0, 1, 0), turn))
+      g.ship.state = s.fly ? 'flying' : 'parked'; g.ship.speed = s.fly ? 120 : 0
+      const ship = s.fly ? v3(0, -3.4, -13).applyQuaternion(q).add(s.pos) : parked.p, draw = (n, dt = 1 / 60) => { for (let i = 0; i < n; i++) view.draw(s.pos, q, { ship, shipQ: s.fly ? q : parked.q, grunt: (e) => e.pos, bullet: () => v3() }, dt, 0) }
+      return { s, q, draw }
+    }
+    window.spotNames = Object.keys(spots)
+  }, fx)
+  const names = only ? only.split(',') : await page.evaluate(() => spotNames), cost = {}
+  for (const n of names) {
+    cost[n] = await page.evaluate((n) => {
+      const gl = writeOff.view.renderer.getContext(), px = new Uint8Array(4), done = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px)
+      const { draw } = shoot(n); draw(6); done()
+      const t = performance.now(); draw(5, 1 / 60); done(); return Math.round((performance.now() - t) / 5)
+    }, n)
+    // Draw and grab in the same task, or the canvas is already empty again.
+    const png = await page.evaluate((n) => { shoot(n).draw(1); return document.getElementById('view').toDataURL('image/jpeg', 0.9) }, n)
+    ;(await import('node:fs')).writeFileSync(`shots/visuals/${label}-${n}.jpg`, Buffer.from(png.split(',')[1], 'base64'))
+  }
+  console.log(label, 'ms per frame', JSON.stringify(cost), errors.length ? errors.slice(0, 4) : 'no errors')
+  if (errors.length) process.exitCode = 1
+} finally { await browser.close(); server.close() }
