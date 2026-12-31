@@ -1,18 +1,21 @@
 import { PLAYER, REPO } from '../data/tuning'
 import { ARENA_WORDS, STYLE } from '../data/arena'
-import { GUIDE } from '../data/guide'
+import type { Who } from '../sim/talk'
 import { WORDS } from '../data/words'
 import { clamp, v3, type V3 } from '../core/math'
 import type { Game, GameEvent } from '../sim/game'
 import type { View } from '../render/view'
 
+const NAMES: Record<Who, string> = { fp: 'Fine Print', od: 'Odalys', dez: 'Dez', pell: 'Lucian Pell', you: 'You', gang: 'Somebody', tape: 'Recording' }
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
 export class Hud {
   private mark = 0; private hurt = 0; private from: V3 | null = null; private flash = ''; private flashT = 0
   private nums: { el: HTMLElement; at: V3; t: number; id: number; sum: number }[] = []
   private feed: { el: HTMLElement; t: number }[] = []
-  private banner = 0
+  private banner = 0; private memory = 0
+  /** Set by the touch layer: tap an answer. */
+  onAnswer: (i: number) => void = () => {}
   private cache = new Map<string, string>()
   constructor(private g: Game, private view: View) {}
 
@@ -44,7 +47,7 @@ export class Hud {
     }
     if (e.type === 'hurt') { this.hurt = e.shield ? 0.45 : 0.9; this.from = e.from.clone() }
     if (e.type === 'noSpot') this.say('Nowhere flat to land here. Try a bit further on.')
-    if (e.type === 'goal' && this.g.goal >= GUIDE.length) this.say('That is the whole test. Stay as long as you like.', 6)
+    if (e.type === 'memory') { this.memory = 5.5; $('memory').textContent = e.text; $('memory').hidden = false }
   }
 
   /** Big words in the middle of the screen, for a moment. */
@@ -58,13 +61,8 @@ export class Hud {
       const e = left.sort((a, b) => a.pos.distanceTo(g.player.pos) - b.pos.distanceTo(g.player.pos))[0]
       return { at: e.head().addScaledVector(e.up, 0.7).add(g.center), name: e.def.name }
     }
-    const w = g.goal < GUIDE.length ? GUIDE[g.goal].where(g) : g.aboard ? null : 'ship'
-    const site = (b: number, id: string) => { const p = g.bodies[b].planet, s = p.site(id); return { at: s.dir.clone().multiplyScalar(p.def.radius + s.height + 5).add(p.center), name: s.name } }
-    if (w === 'camp') return site(0, 'camp')
-    if (w === 'camp2') return site(1, 'camp')
-    if (w === 'ship') return { at: g.ship.pos.clone().addScaledVector(g.ship.up(), 4), name: 'Your ship' }
-    if (w === 'planet') return { at: g.bodies[1].planet.center.clone(), name: g.bodies[1].planet.def.name }
-    return null
+    const at = g.story.marker(), d = at && !g.aboard ? at.clone().sub(g.center).distanceTo(g.player.pos) : 99
+    return at && d > 3.5 ? { at, name: '' } : null
   }
 
   /** Everything about the moves: what is ready, what you hold, and how long you have left on the floor. */
@@ -87,6 +85,23 @@ export class Hud {
     this.feed = this.feed.filter((f) => { f.t += dt; f.el.style.opacity = String(clamp((2.6 - f.t) * 2, 0, 1)); if (f.t > 2.6) f.el.remove(); return f.t <= 2.6 })
   }
 
+  private shown: unknown = null
+  /** Who is talking, what they say, and what you can answer. */
+  private speech(dt: number) {
+    const { talk } = this.g, l = talk.now, box = $('talk')
+    box.hidden = !l || !this.subtitles && !l.pick
+    if (l && l !== this.shown) {
+      this.shown = l
+      box.dataset.who = l.who; $('who').textContent = NAMES[l.who]; $('words').textContent = l.pick ? WORDS.reply : l.text
+      $('picks').replaceChildren(...(l.pick ?? []).map((c, i) => { const b = document.createElement('button'), n = document.createElement('kbd'); n.className = 'keys'; n.textContent = String(i + 1); b.append(n, ' ', c.say); b.onclick = () => this.onAnswer(i); b.ontouchstart = (e) => { e.preventDefault(); e.stopPropagation(); this.onAnswer(i) }; return b }))
+    }
+    if ((this.memory -= dt) <= 0) $('memory').hidden = true
+    else $('memory').style.opacity = String(clamp(Math.min(this.memory * 1.2, (5.5 - this.memory) * 2.5), 0, 1))
+  }
+  subtitles = true
+  /** Clicking or tapping the box moves the talking on. */
+  readonly skips = ['click', 'touchstart'].forEach((k) => $('talk').addEventListener(k, () => this.g.talk.skip(), { passive: true }))
+
   draw(dt: number) {
     const { g, view } = this, p = g.player
     // Waypoint, pinned to the edge of the screen when it is out of view.
@@ -99,12 +114,12 @@ export class Hud {
       const k = Math.max(Math.abs(x) / Math.max(0.2, 0.5 - 95 / innerWidth), Math.abs(y) / (y > 0 ? 0.26 : 0.38), 1)
       way.style.left = `${(x / k + 0.5) * 100}%`; way.style.top = `${(y / k + 0.5) * 100}%`
       const d = w.at.distanceTo(view.camera.position)
-      this.text('way', `${w.name}  ${d > 1500 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m'}`)
+      this.text('way', `${w.name ? w.name + '  ' : ''}${d > 1500 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m'}`)
     }
     if (g.arena.on) this.two('goal', `${g.arena.score}`, `${g.arena.n ? ARENA_WORDS.wave(g.arena.n) + `, ${g.arena.left} left` : ARENA_WORDS.start}${g.arena.best ? `  ${ARENA_WORDS.best} ${g.arena.best}` : ''}`)
-    else this.two('goal', g.goal < GUIDE.length ? GUIDE[g.goal].text(g) : 'Test complete. The camps refill when you leave.', g.phys.planet.def.name)
+    else this.two('goal', g.story.text, g.phys.planet.def.name)
 
-    $('cross').hidden = g.aboard || p.dead > 0
+    $('cross').hidden = g.aboard || p.dead > 0 || p.empty
     const gap = 5 + (p.bloom + p.gun.spread * 0.8) * 620, c = $('cross').children as HTMLCollectionOf<HTMLElement>
     c[0].style.left = `${-gap - 9}px`; c[1].style.left = `${gap}px`; c[2].style.top = `${-gap - 9}px`; c[3].style.top = `${gap}px`
     this.mark = Math.max(0, this.mark - dt * 5)
@@ -120,7 +135,8 @@ export class Hud {
     $('life').hidden = $('ammo').hidden = g.aboard
     $('shieldWord').textContent = p.shield > PLAYER.shield ? 'Shield, plus plate' : 'Shield'
     $('shield').style.width = `${Math.min(100, (p.shield / PLAYER.shield) * 100)}%`; $('health').style.width = `${Math.max(0, p.health / PLAYER.health) * 100}%`
-    if (p.stolen) this.two('ammo', `${Math.ceil(p.loot!.left)}s`, p.gun.name)
+    if (p.empty) this.two('ammo', '', '')
+    else if (p.stolen) this.two('ammo', `${Math.ceil(p.loot!.left)}s`, p.gun.name)
     else this.two('ammo', p.reloading > 0 ? '…' : `${p.held.ammo}`, p.reloading > 0 ? 'Reloading' : `of ${p.gun.mag}  ${p.gun.name}`)
     this.fight(dt)
     $('dead').hidden = p.dead <= 0 || g.arena.over
@@ -133,8 +149,10 @@ export class Hud {
       const alt = g.phys.planet.altitude(v3().subVectors(s.pos, g.center))
       this.two('fly', `${Math.round(s.vel.length())} m/s   ${Math.round(Math.max(0, alt - 1.5))} m up`, s.state === 'parked' ? WORDS.parked : s.state === 'landing' ? 'Landing' : s.canLand(g.phys) ? WORDS.canLand : WORDS.flying)
     }
+    this.speech(dt)
     this.flashT -= dt
-    const tip = this.flashT > 0 ? this.flash : g.nearShip() && !p.dead ? WORDS.near : ''
+    const near = g.nearThing()
+    const tip = this.flashT > 0 ? this.flash : near && WORDS.use ? `${WORDS.use}  ${near.verb}` : near ? '' : g.nearShip() && !p.dead ? WORDS.near : ''
     $('tip').hidden = !tip; this.text('tip', tip)
 
     this.nums = this.nums.filter((n) => {

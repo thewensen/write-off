@@ -1,10 +1,12 @@
 import { v3, type V3 } from '../core/math'
 import { makeRng, type Rng } from '../core/rng'
 import { POINTS, wave, type Style } from '../data/arena'
-import { ARENA, PLAYER, type FoeId } from '../data/tuning'
+import { PLANETS } from '../data/planets'
+import { ARENA, GUNS, PLAYER, SLOTS, type FoeId } from '../data/tuning'
 import type { Game } from './game'
 import { Grunt, coverSpots } from './grunt'
 import type { Input } from './input'
+import { issue, type Held } from './player'
 
 /** Wave after wave in one place, for as long as you last. */
 export class Arena {
@@ -15,7 +17,8 @@ export class Arena {
   /** Seconds until the next wave. */
   rest = 0
   private queue: string[] = []
-  private camp: Grunt[] = []
+  private own: Held[] = []
+  private phys: unknown = null
   private covers: V3[] | null = null
   private rng: Rng = makeRng('arena')
   private ids = 1000
@@ -25,22 +28,24 @@ export class Arena {
   get left() { return this.queue.length + this.g.grunts[0].filter((e) => e.alive).length }
 
   start() {
-    const { g } = this, phys = g.bodies[0]
-    if (!this.on) this.camp = g.grunts[0]
+    const { g } = this
+    if (!this.on) { this.own = g.player.guns; g.player.guns = [...this.own, ...SLOTS.filter((id) => !this.own.some((h) => h.def.look?.type === GUNS[id].look!.type)).map(issue)].slice(0, 3) }
+    g.print(0, PLANETS[0])
+    const phys = g.bodies[0]
+    if (this.phys !== phys) { this.phys = phys; this.covers = null }
     this.covers ??= coverSpots(phys, this.site.dir.clone().multiplyScalar(phys.planet.def.radius + this.site.height), this.site.radius)
     this.on = true; this.over = false; this.n = 0; this.score = 0; this.time = 0; this.rest = 2.2; this.queue = []; this.rng = makeRng('arena')
+    g.job = 0; g.things = []; g.story.mission = null; g.talk.hush()
     g.body = 0; g.aboard = false; g.grunts[0] = []; g.bullets = []; g.thrown = []; g.pause = 0
     g.player.heal(); g.player.slot = 0
     const { pos } = phys.planet.onSite(this.site, 2, 9), mid = phys.planet.onSite(this.site, 2, -20).pos
     g.player.place(pos, mid.sub(pos))
   }
-  /** Back to the pad, with the camp as it was. */
+  /** Gives you back your own guns. Whoever calls this puts you somewhere. */
   leave() {
     if (!this.on) return
-    const { g } = this, p = g.bodies[0].planet, pad = p.site('pad')
-    this.on = false; g.grunts[0] = this.camp; g.bullets = []; g.thrown = []
-    g.player.heal()
-    g.player.place(p.onSite(pad, 9, 9).pos, p.site('camp').dir.clone().sub(pad.dir))
+    const { g } = this
+    this.on = this.over = false; g.grunts[0] = []; g.bullets = []; g.thrown = []; g.player.guns = this.own; g.player.slot = 0; g.player.heal()
   }
 
   scored(styles: Style[]) {

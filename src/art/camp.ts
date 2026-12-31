@@ -1,4 +1,5 @@
 import type { Prop } from '../world/planet'
+import { PANELS } from '../world/layouts'
 import { Kit } from './kit'
 import type { Signs } from './signs'
 
@@ -8,6 +9,16 @@ type Build = (k: Kit, x: number, y: number, z: number, s: Signs, tint: number) =
 
 /** Everything built by people. x, y and z are the half sizes of the solid box each one has to fill, so what you see is what stops a bullet. */
 const BUILD: Partial<Record<Prop['kind'], Build>> = {
+  panel(k, x, y, z, _s, t) { k.paint(PANELS[Math.round(t)] ?? 0xffffff, { rough: 0.75 }).box(x * 2, y * 2, z * 2, { cut: Math.min(0.04, x * 0.3, z * 0.3, y * 0.3) }) },
+  hull(k, x, y, z, s, t) { // a slice of a bus that used to fly
+    k.paint(PALE).box(x * 1.94, y * 1.9, z * 1.9, { cut: 0.2 }).paint(t < 0.5 ? TEAL : RUST, metal).box(x * 2.0, y * 0.5, z * 1.94, { at: [0, -y * 0.35, 0], cut: 0.06 })
+    k.paint(DARK, metal); const n = Math.round(z * 1.3); k.repeat(n, (i) => k.box(x * 2.06, y * 2, 0.14, { at: [0, 0, -z + (i + 0.5) * ((z * 2) / n)], cut: 0.03 }))
+    for (const a of [-1, 1]) k.repeat(n - 1, (i) => k.paint(0x15131a).box(0.06, y * 0.55, ((z * 2) / n) * 0.62, { at: [a * x * 0.985, y * 0.38, -z + (i + 1) * ((z * 2) / n)], cut: 0.02 }))
+    // Torn at both ends
+    for (const b of [-1, 1]) k.repeat(6, (i) => k.paint(i % 2 ? STEEL : PALE, metal).plate([[-0.2, 0], [0.22, 0.05], [0.16, 0.5 + k.r() * 0.5], [-0.05, 0.75 + k.r() * 0.5]], 0.04, { at: [-x + (i + 0.5) * (x / 3), -y + 0.5 + k.r() * y * 1.2, b * z * 0.96], rot: [b * (0.5 + k.r() * 0.7), 0, (k.r() - 0.5) * 2], cut: 0.01 }))
+    k.paint(0xeaa92a, metal).tube([[x * 0.5, y * 0.6, z], [x * 0.4, y * 0.2, z + 0.7], [x * 0.6, -y, z + 0.9]], 0.05, 5).paint(RED, metal).tube([[-x * 0.4, y * 0.5, -z], [-x * 0.6, 0, -z - 0.6], [-x * 0.2, -y, -z - 1]], 0.05, 5)
+    s.put('total', [x + 0.05, y * -0.1, 0], Math.min(3, z * 1.2), [0, 1.5708, 0.1]).put('total', [-x - 0.05, y * -0.1, 0], Math.min(3, z * 1.2), [0, -1.5708, -0.06])
+  },
   slab(k, x, y, z, s, t) { // a loading dock: concrete, a steel lip, stripes you can see from below
     k.paint(0x9a9080, rock).box(x * 1.94, y * 1.9, z * 1.94, { at: [0, -y * 0.05, 0], cut: 0.08 })
     k.paint(t < 0.5 ? TEAL : RUST, metal).box(x * 2, 0.1, z * 2, { at: [0, y - 0.05, 0], cut: 0.03 })

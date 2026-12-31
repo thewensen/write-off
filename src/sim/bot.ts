@@ -69,12 +69,46 @@ export class Bot {
     const p = this.g.player, d = v3().crossVectors(p.facing, p.up).multiplyScalar(i.x).normalize()
     return this.g.phys.rayProps(v3().copy(p.pos).addScaledVector(p.up, 0.8), d, 1) < Infinity
   }
+  /** Stuck against something for a while: jump, and go round it. */
+  private last = v3(); private stuck = 0
+  private free(i: Input): Input {
+    const p = this.g.player
+    if (i.z > 0) { this.stuck = p.pos.distanceTo(this.last) < 0.02 ? this.stuck + 1 : Math.max(0, this.stuck - 2); if (this.stuck > 25) { i.jump = this.stuck % 20 === 0; i.x = Math.floor(this.stuck / 70) % 2 ? 1 : -1 } }
+    this.last.copy(p.pos)
+    return i
+  }
+  /** Play the story: do whatever the current step asks for. */
+  play(): Input {
+    const { g } = this, s = g.story.step, p = g.player, i = noInput()
+    if (g.talk.asking) { i.swap = 1 + (g.talk.heard.size % g.talk.asking.length); return i }
+    if (!s || p.dead > 0) return i
+    const other = 1 - g.body, away = g.body !== g.job
+    if (g.aboard) {
+      if (s.ship === 'board') return i
+      if (s.ship === 'fly' || (!s.at && !away)) return this.flyTo(other, g.bodies[other].planet.sites[0].dir)
+      const at = s.at && s.at !== 'ship' ? g.story.place(s.at) : null, dir = (at ?? g.bodies[g.job].planet.sites[0].dir.clone()).clone().normalize()
+      if (!away && g.ship.state === 'parked') { i.interact = s.ship !== 'arrive' && s.ship !== 'land'; return i }
+      return this.flyTo(g.job, dir)
+    }
+    if (p.down > 0) return this.fight(false)
+    const near = g.grunts[g.body].filter((e) => e.real && e.pos.distanceTo(p.pos) < (s.kill && e.group === s.kill ? 55 : e.awake ? 32 : 14))
+    if (near.length && !p.empty) return this.free(this.fight())
+    const goal = away || s.ship === 'board' ? g.story.place('ship') : s.use ? g.things.find((t) => t.id === s.use && !t.gone)?.pos : s.at ? g.story.place(s.at) : null
+    const foe = s.kill ? g.group(s.kill).filter((e) => e.real).sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos))[0] : null
+    const to = foe?.pos ?? goal
+    if (!to) return i
+    const d = to.distanceTo(p.pos)
+    if (g.nearThing()?.id === s.use && s.use) { i.interact = true; return i }
+    if ((away || s.ship === 'board') && g.nearShip()) { i.interact = true; return i }
+    if (s.reach && d < s.reach * 0.6) return i
+    return this.free(this.walkTo(to, d > 6))
+  }
   /** Fly to within landing range above a planet-local direction on a body. */
   flyTo(body: number, dir: V3): Input {
     const { g } = this, s = g.ship, i = noInput(), planet = g.bodies[body].planet
     if (s.state === 'parked') { i.up = true; return i }
     if (s.state !== 'flying') return i
-    const goal = dir.clone().multiplyScalar(planet.def.radius + planet.site('camp').height + 60).add(planet.center)
+    const goal = dir.clone().multiplyScalar(planet.ground(dir) + 60).add(planet.center)
     const here = g.phys, local = v3().subVectors(s.pos, here.planet.center), alt = here.planet.altitude(local)
     const to = v3().subVectors(goal, s.pos), dist = to.length()
     to.normalize()

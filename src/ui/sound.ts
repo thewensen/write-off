@@ -1,4 +1,10 @@
 import type { GameEvent } from '../sim/game'
+/** How each person sounds: pitch, how much it wanders, how fast they talk. */
+const VOICE: Partial<Record<string, { f: number; wide: number; gap: number; type: OscillatorType; bend: number; gain: number; air: number }>> = {
+  fp: { f: 520, wide: 0.02, gap: 0.075, type: 'square', bend: 1, gain: 0.045, air: 0 }, od: { f: 190, wide: 0.035, gap: 0.1, type: 'sawtooth', bend: 0.9, gain: 0.07, air: 0.03 },
+  dez: { f: 330, wide: 0.06, gap: 0.062, type: 'triangle', bend: 1.12, gain: 0.13, air: 0.02 }, pell: { f: 128, wide: 0.018, gap: 0.12, type: 'sine', bend: 0.97, gain: 0.26, air: 0.012 },
+  gang: { f: 150, wide: 0.08, gap: 0.08, type: 'sawtooth', bend: 0.8, gain: 0.08, air: 0.05 }, tape: { f: 240, wide: 0.04, gap: 0.11, type: 'triangle', bend: 0.95, gain: 0.08, air: 0.08 },
+}
 /** All sound is made here from oscillators and noise. No audio files. */
 export class Sound {
   volume = 0.7
@@ -100,6 +106,14 @@ export class Sound {
         break
       case 'land': this.tone('sine', 110, 45, 0.12, Math.min(0.7, e.speed / 16)); break
       case 'step': this.hiss(320, 1.2, 0.05, 0.16); break
+      case 'line': { // everyone babbles in their own voice, a syllable at a time
+        const v = VOICE[e.who]; if (!v) break
+        const n = Math.min(14, Math.max(2, Math.round(e.text.length / 6)))
+        for (let i = 0; i < n; i++) { const f = v.f * (1 + (((e.text.charCodeAt((i * 5) % e.text.length) * 7) % 11) - 5) * v.wide), t = i * v.gap; this.tone(v.type, f, f * v.bend, v.gap * 0.8, v.gain, t); if (v.air) this.hiss(f * 5, 3, v.gap * 0.5, v.air, t) }
+        break
+      }
+      case 'memory': [392, 440, 494, 587, 494, 440].forEach((f, i) => this.tone('sine', f, f, 0.7, 0.16, i * 0.34)); break // four up, two down
+      case 'used': this.hiss(1300, 5, 0.07, 0.5); this.tone('triangle', 260, 390, 0.12, 0.25, 0.05); break
       case 'board': case 'exit': this.hiss(900, 0.8, 0.3, 0.3); this.tone('sine', e.type === 'board' ? 300 : 500, e.type === 'board' ? 500 : 300, 0.2, 0.2); break
       case 'takeoff': this.tone('sawtooth', 50, 160, 1, 0.3); break
       case 'touchdown': this.tone('sine', 90, 35, 0.35, 0.8); this.hiss(500, 0.6, 0.5, 0.35); break

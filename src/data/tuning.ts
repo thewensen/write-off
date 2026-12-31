@@ -36,6 +36,8 @@ export const GUNS: Record<GunId, GunDef> = {
   rail: { name: 'Stolen long gun', damage: 190, pellets: 1, crit: 1.5, rate: 1.5, mag: 99, reload: 1, range: 400, fade: [400, 500], spread: 0, bloom: 0, bloomMax: 0, bloomDecay: 1, kick: 0.05, shake: 0.6, through: true },
   carbine: { name: 'Stolen carbine', damage: 25, pellets: 1, crit: 2, rate: 11, mag: 99, reload: 1, range: 200, fade: [40, 100], spread: 0.01, bloom: 0.003, bloomMax: 0.02, bloomDecay: 0.1, kick: 0.008, shake: 0.12 },
 }
+/** Nothing at all, before the first locker. */
+export const HANDS: GunDef = { ...GUNS.pistol, name: 'Empty hands', look: undefined, mag: 0, damage: 0, fade: [0, 1] }
 export const SLOTS: GunId[] = ['pistol', 'shotgun', 'rifle']
 
 export type FoeId = 'rusher' | 'doorman' | 'longshot'

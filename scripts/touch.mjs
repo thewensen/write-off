@@ -21,6 +21,15 @@ async function run(name, width, height) {
   await page.waitForFunction(() => window.writeOff && !document.getElementById('play').disabled, null, { timeout: 60000 })
   await page.screenshot({ path: `shots/${name}-menu.png` })
   await page.tap('#play')
+  // The story opens: use the panel, then tap an answer.
+  await page.waitForFunction(() => writeOff.game.story.mission && document.getElementById('printing').hidden)
+  await page.evaluate(() => { const g = writeOff.game, t = g.things.find((x) => x.id === 'panel'); g.player.place(t.pos.clone().addScaledVector(g.player.facing, -1.8), g.player.facing) }); await page.waitForTimeout(300)
+  check(`${name}: use button names the thing`, (await page.textContent('[data-b=use]')) === 'Pull it out')
+  await page.tap('[data-b=use]')
+  await page.waitForFunction(() => { writeOff.game.talk.skip(); return document.querySelector('#picks button') }, null, { timeout: 8000 }); await page.screenshot({ path: `shots/${name}-talk.png` })
+  await page.tap('#picks button'); await page.waitForTimeout(200); check(`${name}: tapping an answer answers`, await page.evaluate(() => writeOff.game.talk.mood.fp === 1))
+  await page.evaluate(() => { const g = writeOff.game; g.arena.start(); g.arena.leave(); g.story.mission = null; g.talk.hush(); g.things.length = 0; g.shipOpen = true; g.job = 0; g.spawn('x', { site: 'camp' }, ['rusher'], {}) })
+  await page.evaluate(() => { const g = writeOff.game; g.arena.start(); const guns = g.player.guns; g.arena.leave(); g.player.guns = guns; g.reset(); g.spawn('x', { site: 'camp' }, ['rusher'], {}) })
   const cdp = await ctx.newCDPSession(page), pts = new Map()
   const send = (type) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...pts].map(([id, [x, y]]) => ({ id, x, y })) })
   const down = async (id, x, y) => { pts.set(id, [x, y]); await send('touchStart') }
@@ -65,7 +74,7 @@ async function run(name, width, height) {
   await page.tap('[data-b=dash]'); await wait(90); check(`${name}: slides`, (await s()).slide); await wait(900)
   await page.tap('[data-b=swap]'); await wait(90); check(`${name}: changes gun`, (await s()).slot === 1)
   const grab = await page.evaluate(async () => {
-    const { game: g } = writeOff, p = g.player, e = g.arena.camp[0]; g.arena.camp.forEach((x) => { x.camp = false }); g.grunts[0] = [e]; e.think = () => []; e.health = 999
+    const { game: g } = writeOff, p = g.player, e = g.spawn('x', { site: 'camp' }, ['rusher'], { awake: true })[0]; g.grunts[0] = [e]; e.think = () => []; e.health = 999
     const d = p.pos.clone().addScaledVector(p.facing, 7).normalize(); e.pos.copy(d.multiplyScalar(g.phys.planet.ground(d)))
     const to = e.chest().sub(p.eye()).normalize(); p.facing.copy(to).addScaledVector(p.up, -to.dot(p.up)).normalize(); p.pitch = Math.asin(to.dot(p.up)); await new Promise((r) => setTimeout(r, 150)); return document.querySelector('[data-b=grab]').className })
   check(`${name}: Take lights up`, grab.includes('ready'), grab)
@@ -77,7 +86,9 @@ async function run(name, width, height) {
   await page.evaluate(() => { writeOff.game.player.heal(); writeOff.game.hurtPlayer(999, writeOff.game.ship.pos); writeOff.game.player.down = 0.1 }); await wait(500)
   check(`${name}: Again appears`, (await s()).use === 'Again'); await page.tap('[data-b=use]'); await wait(200)
   check(`${name}: starts again`, await page.evaluate(() => !writeOff.game.arena.over))
-  await page.tap('[data-b=pause]'); await page.tap('#arena'); await wait(300); check(`${name}: leaves the arena`, await page.evaluate(() => !writeOff.game.arena.on))
+  await page.tap('[data-b=pause]'); await page.tap('#arena'); await wait(300); check(`${name}: leaves the arena`, await page.evaluate(() => !writeOff.game.arena.on)); await wait(900)
+  check(`${name}: the story picks up where it was`, await page.evaluate(() => writeOff.game.story.mission?.id === 'declared-dead'))
+  await page.evaluate(() => { const g = writeOff.game; g.story.mission = null; g.talk.hush(); g.shipOpen = true; g.things.length = 0 })
   // Ship: stand next to it and use the buttons a player would.
   await page.evaluate(() => { const { game: g } = writeOff; g.grunts[0] = []; g.player.place(g.ship.pos.clone().sub(g.center).addScaledVector(g.ship.ahead(), 6)) })
   await wait(300); check(`${name}: Board appears`, (await s()).use === 'Board')

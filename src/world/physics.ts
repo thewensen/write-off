@@ -30,6 +30,8 @@ export class PlanetPhysics {
     this.world.step() // props never move, so one step builds the query tree for good
   }
 
+  free() { this.world.free() }
+
   private notBody = (c: RAPIER.Collider) => c.handle !== this.body.handle
 
   /** Slide a standing capsule through the props. Changes `delta` to the move allowed. Returns true when standing on one. */

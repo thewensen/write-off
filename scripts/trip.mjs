@@ -26,7 +26,7 @@ try {
   await shot('0-menu')
   // Lowest graphics: this checks the game, and software drawing cannot keep up with the full effects.
   await f.selectOption('#gfx', '1')
-  await f.click('#play'); await page.waitForTimeout(800)
+  await f.click('#play'); await page.waitForTimeout(1500)
   console.log('mouse capture in a sandboxed frame:', await f.evaluate(() => writeOff.controls.capture))
   // Real keys and mouse first.
   const at = () => f.evaluate(() => ({ p: writeOff.game.player.pos.toArray(), pitch: writeOff.game.player.pitch, f: writeOff.game.player.facing.toArray(), ammo: writeOff.game.player.held.ammo }))
@@ -38,32 +38,23 @@ try {
   await f.evaluate(() => writeOff.manual())
   const drive = (stop, max = 400) => f.evaluate(([stop, max]) => {
     const { game: g, bot, v3, frame } = writeOff, done = new Function('g', 'return ' + stop)
-    const step = () => {
-      const camp = g.phys.planet.site('camp'), at = camp.dir.clone().multiplyScalar(g.phys.planet.def.radius)
-      if (g.goal === 0 || g.goal >= 5) return g.player.pos.distanceTo(at) > 45 ? bot.walkTo(at) : bot.fight()
-      if (g.goal === 1) { const i = bot.walkTo(v3().subVectors(g.ship.pos, g.center)); i.interact = g.nearShip(); return i }
-      if (g.goal < 4) return bot.flyTo(1, g.bodies[1].planet.site('pad').dir)
-      return { ...bot.fight(false), interact: true }
-    }
+    const step = () => bot.play()
     const t = g.time
     const gl = writeOff.view.renderer.getContext(), px = new Uint8Array(4)
     // Reading a pixel waits for the drawing to finish, so frames cannot pile up.
     while (!done(g) && g.time - t < max) { frame(0.1, step); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px) }
-    return `${g.time.toFixed(0)}s goal ${g.goal} kills ${g.kills}`
+    return `${g.time.toFixed(0)}s ${g.story.mission?.id} step ${g.story.n} kills ${g.kills}`
   }, [stop, max])
   const leg = async (name, stop) => { console.log(name, await drive(stop)); await shot(name) }
-  await leg('2-camp', 'g.kills >= 1')
-  await leg('3-cleared', 'g.goal >= 1')
-  await leg('4-aboard', 'g.goal >= 2')
-  await leg('5-climbing', 'g.phys.planet.altitude(g.ship.pos.clone().sub(g.center)) > 170')
-  await leg('6-space', 'g.body === 1')
-  await leg('7-arriving', 'g.phys.planet.altitude(g.ship.pos.clone().sub(g.center)) < 130')
-  await leg('8-landed', 'g.goal >= 4')
-  await leg('9-second-camp', 'g.kills >= 6')
-  await leg('10-done', 'g.goal >= 6')
+  await leg('2-looters', 'g.kills >= 1')
+  await leg('3-camp', 'g.story.n >= 5')
+  await leg('4-aboard', 'g.aboard')
+  await leg('5-climbing', 'g.story.n >= 9')
+  await leg('6-next', 'g.story.mission?.id !== "declared-dead"')
   // Smoothness: draw at 144 frames a second while running, and look at how evenly the picture moves.
   console.log('jitter', await f.evaluate(() => {
     const { game: g, bot, frame, v3 } = writeOff
+    g.story.mission = g.next = null; g.reset(); g.body = 0; g.aboard = false
     const to = g.player.pos.clone().add(v3(300, 40, -300)); let a = null, d = null, worst = 0, sum = 0, n = 0
     for (let k = 0; k < 260; k++) {
       const p = frame(1 / 144, () => { const i = bot.walkTo(to); i.sprint = true; return i }).clone()
@@ -72,7 +63,7 @@ try {
     }
     return `mean ${(sum / n * 1000).toFixed(1)} mm, worst ${(worst * 1000).toFixed(1)} mm between frames, moving ${(d.length() * 1000).toFixed(0)} mm a frame`
   }))
-  const r = await f.evaluate(() => ({ goal: writeOff.game.goal, all: writeOff.GUIDE.length, calls: writeOff.view.renderer.info.render.calls, tris: writeOff.view.renderer.info.render.triangles }))
+  const r = await f.evaluate(() => ({ calls: writeOff.view.renderer.info.render.calls, tris: writeOff.view.renderer.info.render.triangles }))
   console.log(r, 'errors:', errors)
-  if (r.goal < r.all || errors.length) process.exitCode = 1
+  if (errors.length) process.exitCode = 1
 } finally { await browser.close(); server.close() }

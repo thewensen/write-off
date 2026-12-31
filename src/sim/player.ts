@@ -1,6 +1,6 @@
 import { Quaternion } from 'three'
 import { anyTangent, clamp, damp, flatten, frame, v3, type V3 } from '../core/math'
-import { DASH, GUNS, HOOK, PLAYER, REPO, SLIDE, SLOTS, type GunDef, type GunId } from '../data/tuning'
+import { DASH, GUNS, HANDS, HOOK, PLAYER, REPO, SLIDE, SLOTS, type GunDef, type GunId } from '../data/tuning'
 import { walk, type PlanetPhysics, type Walker } from '../world/physics'
 import type { Input } from './input'
 
@@ -9,6 +9,7 @@ export type Moved = 'jump' | 'jump2' | 'slide' | 'dash' | 'hook' | 'hookMiss' | 
 export interface Loot { what: 'gun' | 'door' | 'plate'; gun?: Held; left: number; spent: boolean }
 /** A gun someone is carrying. */
 export interface Held { id: GunId; def: GunDef; ammo: number }
+const NOTHING: Held = { id: 'pistol', def: HANDS, ammo: 0 }
 export const issue = (id: GunId): Held => ({ id, def: GUNS[id], ammo: GUNS[id].mag })
 
 /** The person on foot. Positions are relative to the planet they stand on. */
@@ -40,7 +41,8 @@ export class Player implements Walker {
   private coyote = 0; private buffer = 0
 
   /** What is in your hands: a stolen gun while it lasts, or your own. */
-  get held(): Held { return this.loot?.gun && !this.loot.spent ? this.loot.gun : this.guns[this.slot] }
+  get held(): Held { return this.loot?.gun && !this.loot.spent ? this.loot.gun : this.guns[this.slot] ?? NOTHING }
+  get empty() { return this.held === NOTHING }
   get gun(): GunDef { return this.held.def }
   get stolen() { return this.held === this.loot?.gun }
 

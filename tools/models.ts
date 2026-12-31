@@ -4,6 +4,7 @@ import { buildArm, buildDoor, buildGrunt, buildPlate, CREWS, HELD, JOINTS } from
 import { buildGun, buildHands } from '../src/art/gun'
 import { buildShip } from '../src/art/ship'
 import { build } from '../src/art/camp'
+import { buildPerson, buildThing, NECK, THINGS } from '../src/art/things'
 import { Kit } from '../src/art/kit'
 import { buildLitter, buildRocks, buildStack, buildTrees } from '../src/art/nature'
 import { Signs } from '../src/art/signs'
@@ -23,6 +24,8 @@ export const MODELS: Record<string, (m: THREE.Material, ink: Ink) => THREE.Objec
     }
     return all
   },
+  people: (m, ink) => { const all = new THREE.Group(); ['od', 'dez'].forEach((w, i) => { const p = buildPerson(w), g = new THREE.Group(), h = ink(new THREE.Mesh(p.head, m)); h.position.y = NECK[w]; g.add(ink(new THREE.Mesh(p.body, m)), h); g.position.x = i - 0.5; all.add(g) }); return all },
+  things: (m, ink) => { const all = new THREE.Group(); THINGS.forEach((w, i) => { const o = ink(new THREE.Mesh(buildThing(w, true), m)); o.position.set(-(i % 5 - 2) * 3.4, 0, Math.floor(i / 5) * -3.4); all.add(o) }); return all },
   gun: (m, ink) => gunRack(m, ink, [0, 1, 2, 3].map((t) => [t, 0, 0])),
   makers: (m, ink) => gunRack(m, ink, [1, 2, 3, 4, 5].map((k) => [(k + 1) % 4, k, k % 3])),
   ship: (m, ink) => ink(new THREE.Mesh(buildShip(), m)),

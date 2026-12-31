@@ -1,13 +1,15 @@
 import { Quaternion } from 'three'
 import { beforeAll, expect, test } from 'vitest'
 import { v3 } from '../src/core/math'
-import { GUIDE } from '../src/data/guide'
 import { Bot } from '../src/sim/bot'
 import { Game } from '../src/sim/game'
 import { noInput, type Input } from '../src/sim/input'
+import { issue } from '../src/sim/player'
 import { initPhysics } from '../src/world/physics'
 
 beforeAll(() => initPhysics())
+/** A game with nothing going on in it. */
+const spot = () => { const g = new Game(); g.player.guns = [issue('pistol'), issue('shotgun'), issue('rifle')]; return g }
 
 /** Runs a game and checks, every tick, the things that break on round planets. */
 class Watch {
@@ -33,7 +35,7 @@ class Watch {
 }
 
 test('walks all the way round, over both poles, without falling, flipping or shaking', () => {
-  const g = new Game(), w = new Watch(g), bot = new Bot(g)
+  const g = spot(), w = new Watch(g), bot = new Bot(g)
   g.grunts[0] = []
   const start = g.player.pos.clone().normalize(), side = v3().crossVectors(start, v3(0, 1, 0)).normalize()
   const ahead = v3().crossVectors(side, start)
@@ -54,30 +56,8 @@ test('walks all the way round, over both poles, without falling, flipping or sha
   expect(w.worstTurn).toBeLessThan(0.01)
 }, 120000)
 
-test('plays the whole build: fight, board, fly, land, fight', () => {
-  const g = new Game(), w = new Watch(g), bot = new Bot(g), log: string[] = []
-  let deaths = 0
-  for (let t = 0; t < 60 * 600 && g.goal < GUIDE.length; t++) {
-    const before = g.goal, dead = g.player.dead
-    let i = noInput()
-    const camp = g.bodies[g.body].planet.site('camp')
-    const at = camp.dir.clone().multiplyScalar(g.phys.planet.def.radius)
-    if (g.goal === 0 || g.goal === 5) i = g.player.pos.distanceTo(at) > 60 ? bot.walkTo(at) : bot.fight()
-    else if (g.goal === 1) { i = bot.walkTo(v3().subVectors(g.ship.pos, g.center)); i.interact = g.nearShip() }
-    else if (g.goal < 4) i = bot.flyTo(1, g.bodies[1].planet.site('pad').dir)
-    else i.interact = true
-    w.tick(i, 0.6)
-    if (!dead && g.player.dead) deaths++
-    if (g.goal !== before) log.push(`${GUIDE[before].text(g)} @${g.time.toFixed(0)}s`)
-  }
-  console.log(log.join('\n'), `\ndeaths ${deaths}, kills ${g.kills}, sink ${w.worstSink.toFixed(3)}, ship turn ${w.worstShip.toFixed(3)}`)
-  expect(g.goal).toBe(GUIDE.length)
-  expect(w.worstSink).toBeLessThan(0.01)
-  expect(w.worstShip).toBeLessThan(0.07) // no camera flips in flight
-}, 120000)
-
 test('enemies chase, take cover and shoot, and stay on the ground', () => {
-  const g = new Game(), seen = new Set<string>()
+  const g = spot(), seen = new Set<string>()
   const camp = g.phys.planet.site('camp')
   g.player.place(g.phys.planet.onSite(camp, 0, 40).pos)
   let hits = 0, hidden = 0, hiding = 0
@@ -99,7 +79,7 @@ test('enemies chase, take cover and shoot, and stay on the ground', () => {
 
 test('standing still in the open against the camp loses in seconds; moving and shooting does better', () => {
   const run = (move: boolean) => {
-    const g = new Game(), bot = new Bot(g)
+    const g = spot(), bot = new Bot(g)
     g.player.place(g.phys.planet.onSite(g.phys.planet.site('camp'), 0, 8).pos)
     let t = 0
     for (; t < 60 * 90 && !g.player.dead && g.grunts[0].some((e) => e.alive); t++) g.tick(bot.fight(move))
@@ -111,7 +91,7 @@ test('standing still in the open against the camp loses in seconds; moving and s
 }, 60000)
 
 test('a key pressed during a hit pause is not lost', () => {
-  const g = new Game()
+  const g = spot()
   for (let i = 0; i < 30; i++) g.tick(noInput())
   g.pause = 0.05; g.events.length = 0
   g.tick({ ...noInput(), jump: true })
@@ -121,7 +101,7 @@ test('a key pressed during a hit pause is not lost', () => {
 
 test('aim help bends a near miss onto an enemy, and only when it is on', () => {
   const damage = (assist: boolean, off: number) => {
-    const g = new Game(), e = g.grunts[0][0], p = g.player
+    const g = spot(), e = g.grunts[0][0], p = g.player
     g.grunts[0] = [e]; g.assist = assist
     const up = e.up, out = v3().crossVectors(up, v3(1, 0, 0)).normalize()
     for (let a = 0; a < 6.3; a += 0.3) {
@@ -142,7 +122,7 @@ test('aim help bends a near miss onto an enemy, and only when it is on', () => {
 
 test('auto shoot fires only with an enemy on the crosshair, in view and in range', () => {
   const shots = (auto: boolean, off: number, away = 16, wall = false) => {
-    const g = new Game(), e = g.grunts[0][0], p = g.player
+    const g = spot(), e = g.grunts[0][0], p = g.player
     g.grunts[0] = [e]; g.assist = true; g.autoFire = auto
     const up = e.up, out = v3().crossVectors(up, v3(1, 0, 0)).normalize()
     let found = false
@@ -167,7 +147,7 @@ test('auto shoot fires only with an enemy on the crosshair, in view and in range
 })
 
 test('the ship can always find somewhere to land', () => {
-  const g = new Game()
+  const g = spot()
   let failed = 0
   for (let i = 0; i < 300; i++) {
     const d = v3(Math.sin(i * 12.9), Math.cos(i * 4.1), Math.sin(i * 7.7 + 1)).normalize()

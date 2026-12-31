@@ -1,7 +1,8 @@
 import { Quaternion } from 'three'
-import { anyTangent, frame, smooth, v3, type V3 } from '../core/math'
-import { makeNoise3, makeRng, range } from '../core/rng'
+import { anyTangent, flatten, frame, smooth, v3, type V3 } from '../core/math'
+import { makeNoise3, makeRng } from '../core/rng'
 import type { PlanetDef } from '../data/planets'
+import { LAYOUT } from './layouts'
 
 export const GRID = 192
 const Q = Math.PI / 2
@@ -14,7 +15,7 @@ const FACES = [
 const TAN = Float64Array.from({ length: GRID + 1 }, (_, i) => Math.tan((i / GRID - 0.5) * Q))
 
 export interface Prop {
-  kind: 'slab' | 'crate' | 'wall' | 'hut' | 'tower' | 'rock' | 'stack' | 'tree' | 'pad' | 'plinth'
+  kind: 'panel' | 'hull' | 'slab' | 'crate' | 'wall' | 'hut' | 'tower' | 'rock' | 'stack' | 'tree' | 'pad' | 'plinth'
   /** Centre, relative to the planet's centre. */
   pos: V3
   quat: Quaternion
@@ -22,7 +23,7 @@ export interface Prop {
   half: V3
   tint: number
 }
-export interface Site { id: string; kind: string; name: string; dir: V3; radius: number; height: number; quat: Quaternion; grunts: number }
+export interface Site { id: string; kind: string; name: string; dir: V3; radius: number; height: number; quat: Quaternion; grunts: number; /** How far it is turned from plain north. */ yaw: number }
 
 /**
  * A small round world. All positions here are relative to its centre.
@@ -45,8 +46,15 @@ export class Planet {
       const heading = north.clone().multiplyScalar(Math.cos(s.angle)).addScaledVector(east, Math.sin(s.angle))
       const a = s.distance / def.radius
       const dir = start.clone().multiplyScalar(Math.cos(a)).addScaledVector(heading, Math.sin(a)).normalize()
-      this.sites.push({ id: s.id, kind: s.kind, name: s.name, dir, radius: s.radius, height: Math.max(this.rawHeight(dir), def.sea + 2), quat: frame(dir, anyTangent(dir)), grunts: s.grunts ?? 0 })
+      this.sites.push({ id: s.id, kind: s.kind, name: s.name, dir, radius: s.radius, height: Math.max(this.rawHeight(dir), def.sea + 2), quat: frame(dir, anyTangent(dir)), grunts: s.grunts ?? 0, yaw: 0 })
     }
+    // Some places face another one.
+    def.sites.forEach((d, i) => {
+      const s = this.sites[i], to = d.face && this.sites.find((x) => x.id === d.face)
+      if (!to) return
+      const north = anyTangent(s.dir), f = flatten(to.dir.clone().sub(s.dir), s.dir).normalize()
+      s.quat = frame(s.dir, f); s.yaw = Math.atan2(v3().crossVectors(north, f).dot(s.dir), north.dot(f))
+    })
     const d = v3()
     for (let f = 0; f < 6; f++) {
       const h = new Float32Array((GRID + 1) ** 2)
@@ -132,44 +140,13 @@ export class Planet {
   }
   site(id: string): Site { return this.sites.find((s) => s.id === id)! }
 
-  private put(kind: Prop['kind'], up: V3, half: V3, yaw: number, tint: number, sink = 0.35) {
+  private put(kind: Prop['kind'], up: V3, half: V3, yaw = 0, tint = 0, sink = 0.35) {
     const q = frame(up, anyTangent(up)).multiply(new Quaternion().setFromAxisAngle(v3(0, 1, 0), yaw))
     this.props.push({ kind, pos: up.clone().multiplyScalar(this.ground(up) + half.y - sink), quat: q, half, tint })
   }
 
   private placeProps(rng: () => number) {
-    for (const s of this.sites) {
-      const at = (x: number, z: number) => this.onSite(s, x, z).up
-      if (s.kind === 'pad') this.put('pad', s.dir, v3(6, 0.3, 6), 0, 0.5, 0.45)
-      if (s.kind === 'landmark') {
-        this.put('plinth', s.dir, v3(4, 5, 4), 0.3, 0.6)
-        for (let i = 0; i < 6; i++) this.put('wall', at(Math.cos(i * 1.047) * 13, Math.sin(i * 1.047) * 13), v3(1.4, 2.2, 0.5), -i * 1.047 + 1.57, 0.5)
-      }
-      if (s.kind === 'arena') {
-        // Levels to jump between, towers to swing from, and nowhere that is safe from every side.
-        this.put('slab', s.dir, v3(4, 0.75, 4), 0.785, 0.2)
-        for (let i = 0; i < 4; i++) {
-          const a = i * 1.5708, r = 15.5, t = (n: number) => (i * 0.27 + n) % 1
-          this.put('slab', at(Math.cos(a) * r, Math.sin(a) * r), v3(3, 1.45, 2.2), -a + 1.57, t(0.4))
-          this.put(i % 2 ? 'tower' : 'crate', at(Math.cos(a + 0.785) * 21, Math.sin(a + 0.785) * 21), i % 2 ? v3(1.6, 4.6, 1.6) : v3(1.2, 1.35, 1.2), -a, t(0.1))
-          for (const [b, q, w] of [[0.42, 9.5, 1.9], [0.95, 13, 2.3], [1.2, 24, 2.6], [0.3, 23, 2.1]]) this.put('wall', at(Math.cos(a + b) * q, Math.sin(a + b) * q), v3(w, 0.95, 0.4), -(a + b) + 1.57, t(b))
-        }
-      }
-      if (s.kind === 'camp') {
-        this.put('hut', at(-13, -12), v3(4.5, 2.4, 3.4), 0.5, 0.3)
-        this.put('hut', at(16, -9), v3(3.4, 2.2, 4.2), -0.3, 0.7)
-        this.put('tower', at(3, -20), v3(1.8, 5.5, 1.8), 0.2, 0.5)
-        const used: [number, number][] = [[-13, -12], [16, -9], [3, -20]]
-        for (let tries = 0, n = 0; n < 14 && tries < 300; tries++) {
-          const a = rng() * Math.PI * 2, r = 4 + Math.sqrt(rng()) * (s.radius - 9)
-          const x = Math.cos(a) * r, z = Math.sin(a) * r
-          if (used.some(([ux, uz]) => Math.hypot(ux - x, uz - z) < (uz < -8 ? 7.5 : 5.2))) continue
-          used.push([x, z]); n++
-          if (rng() < 0.5) this.put('wall', at(x, z), v3(range(rng, 1.7, 2.8), 0.95, 0.4), rng() * 3.14, rng())
-          else this.put('crate', at(x, z), v3(1.1, range(rng, 0.95, 1.4), 1.1), rng() * 3.14, rng())
-        }
-      }
-    }
+    for (const s of this.sites) LAYOUT[s.kind]?.({ s, rng, at: (x, z) => this.onSite(s, x, z).up, put: (k, d, h, yaw = 0, tint, sink) => this.put(k, d, h, yaw + s.yaw, tint, sink) })
     // Scatter: enough on every horizon that you can feel your own speed.
     for (let n = 0; n < 900; n++) {
       const d = v3(rng() * 2 - 1, rng() * 2 - 1, rng() * 2 - 1)

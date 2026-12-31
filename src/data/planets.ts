@@ -2,32 +2,39 @@
 export interface PlanetDef {
   id: string
   name: string
+  /** Which set of trees and rocks, and whose colours the gang wears. */
+  biome: number
   seed: string
   center: [number, number, number]
   /** Direction of the landing pad from the planet's centre. */
   pad: [number, number, number]
+  rule?: string
   radius: number
   gravity: number
   bumps: number
   sea: number
   colors: { low: number; mid: number; high: number; rock: number; sea: number; sky: number; leaf: number }
   /** Places, positioned by metres walked from the landing pad at a compass angle. */
-  sites: { id: string; kind: 'pad' | 'camp' | 'landmark' | 'arena'; name: string; distance: number; angle: number; radius: number; grunts?: number }[]
+  sites: { id: string; kind: string; name: string; distance: number; angle: number; radius: number; grunts?: number; /** The site its front looks at. */ face?: string }[]
 }
+
+/** A planet is always printed in one of two places, so there is always one to leave and one to go to. */
+export const SLOTS_AT: [number, number, number][] = [[0, 0, 0], [2804, 2237, 1531]]
 
 export const PLANETS: PlanetDef[] = [
   {
-    id: 'biscuit12', name: 'Biscuit Lake No. 12', seed: 'biscuit-12', center: [0, 0, 0], pad: [0, 1, 0], radius: 600, gravity: 19, bumps: 26, sea: -7,
+    id: 'biscuit12', name: 'Biscuit Lake No. 12', biome: 0, seed: 'biscuit-12', center: [0, 0, 0], pad: [0, 1, 0], radius: 600, gravity: 19, bumps: 26, sea: -7,
     colors: { low: 0xd9b36c, mid: 0xc98d4b, high: 0xf0dcae, rock: 0x8a5a44, sea: 0x3f8fb5, sky: 0x9fd0d8, leaf: 0x4f8a5b },
     sites: [
       { id: 'pad', kind: 'pad', name: 'Landing pad', distance: 0, angle: 0, radius: 26 },
       { id: 'camp', kind: 'camp', name: 'Claims camp', distance: 95, angle: 0.2, radius: 34, grunts: 4 },
+      { id: 'wreck', kind: 'wreck', name: 'Your vehicle', distance: 205, angle: 0.25, radius: 30, face: 'camp' },
       { id: 'arena', kind: 'arena', name: 'Dispute resolution', distance: 230, angle: 3.6, radius: 32 },
       { id: 'far', kind: 'landmark', name: 'Biscuit memorial', distance: 1700, angle: 2.4, radius: 30 },
     ],
   },
   {
-    id: 'biscuit13', name: 'Biscuit Lake No. 13', seed: 'biscuit-13', center: [2804, 2237, 1531], pad: [-0.8, -0.35, -0.5], // hangs in the sky over the first camp
+    id: 'biscuit13', name: 'Biscuit Lake No. 13', biome: 1, seed: 'biscuit-13', center: [2804, 2237, 1531], pad: [-0.8, -0.35, -0.5], // hangs in the sky over the first camp
     radius: 600, gravity: 15, bumps: 38, sea: -12,
     colors: { low: 0xb8a4c9, mid: 0x8f77ad, high: 0xf2e6f0, rock: 0x5b4a72, sea: 0xd46a7e, sky: 0xe6b7c4, leaf: 0xe0a13c },
     sites: [

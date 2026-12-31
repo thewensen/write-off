@@ -43,8 +43,10 @@ export class Grunt implements Walker {
   plate = false
   /** Seconds until it has properly arrived. It can't be seen or hurt before that. */
   arrive = 0
-  /** Lives in a camp, and is counted there. */
+  /** Lives in a camp and goes home to it. */
   camp = true
+  /** Who it came with. Missions count these. */
+  group = 'camp'
   /** Where a long shot is pointing, planet-local, and whether it still follows. */
   laser: V3 | null = null
   locked = false

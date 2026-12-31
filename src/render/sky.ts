@@ -55,6 +55,9 @@ export class Sky {
     this.light = planets.map((planet) => ({ planet, map: this.bake(planet) }))
   }
 
+  /** A planet was replaced by another. */
+  swap(old: Planet, planet: Planet) { const l = this.light.find((x) => x.planet === old)!; l.map.dispose(); l.planet = planet; l.map = this.bake(planet) }
+
   set clouds(on: number) { this.u.uClouds.value = on }
 
   private paint(planet: Planet, out: number) {

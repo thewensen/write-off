@@ -1,10 +1,10 @@
 import { Quaternion } from 'three'
 import { flatten, v3, type V3 } from '../core/math'
 import { makeRng, range } from '../core/rng'
-import { PLANETS } from '../data/planets'
+import { PLANETS, SLOTS_AT, type PlanetDef } from '../data/planets'
+import { BARKS } from '../data/barks'
 import { ASSIST, FOE, PAUSE, PLAYER, REPO, SHIP, type FoeId, type GunDef } from '../data/tuning'
 import type { Style } from '../data/arena'
-import { GUIDE } from '../data/guide'
 import { PlanetPhysics } from '../world/physics'
 import { Planet } from '../world/planet'
 import { Arena } from './arena'
@@ -12,6 +12,10 @@ import { Grunt, coverSpots } from './grunt'
 import { PRESSES, noInput, type Input } from './input'
 import { Player, issue, type Loot, type Moved } from './player'
 import { Ship } from './ship'
+import { Story, type Mission, type Spot } from './story'
+import { Talk, type Who } from './talk'
+import type { Thing } from './things'
+import { chatter } from './chatter'
 
 export const TICK = 1 / 60
 export interface Bullet { pos: V3; vel: V3; life: number; damage: number; kind: FoeId }
@@ -30,7 +34,7 @@ export type GameEvent =
   | { type: 'grab'; at: V3; id: number; what: Loot['what'] } | { type: 'grabMiss' } | { type: 'throw' } | { type: 'slam'; at: V3 } | { type: 'spent' }
   | { type: 'arrive'; at: V3 } | { type: 'wave'; n: number } | { type: 'settled' } | { type: 'over'; best: boolean } | { type: 'style'; styles: Style[]; points: number }
   | { type: 'board' } | { type: 'exit' } | { type: 'touchdown' } | { type: 'takeoff' } | { type: 'noSpot' } | { type: 'bump' }
-  | { type: 'goal' }
+  | { type: 'goal' } | { type: 'line'; who: Who; text: string } | { type: 'used'; look: string; at: V3 } | { type: 'memory'; text: string }
 
 /** The whole simulation. No rendering, no browser: tests run it as it is. */
 export class Game {
@@ -46,7 +50,18 @@ export class Game {
   aboard = false
   time = 0
   pause = 0
-  goal = 0
+  /** The slot of the planet the current job is on. */
+  job = 0
+  /** Which planets are printed where, by id. */
+  things: Thing[] = []
+  readonly talk = new Talk(this, BARKS)
+  readonly story = new Story(this)
+  /** A mission waiting for its planet to be printed. When `patient` is set, somebody else calls begin(). */
+  next: { mission: Mission; from: number } | null = null
+  patient = false
+  /** Can the ship be used yet? */
+  shipOpen = true
+  crew = new Set<Who>(['fp', 'pell'])
   kills = 0
   /** Aim help, on for touch screens only. */
   assist = false
@@ -62,6 +77,11 @@ export class Game {
     this.grunts = this.bodies.map(() => [])
     this.bodies.forEach((_, b) => this.populate(b))
     this.arena = new Arena(this)
+    this.reset()
+  }
+
+  /** Ship and player at the first landing pad. */
+  reset() {
     const p = this.bodies[0].planet, pad = p.site('pad'), camp = p.site('camp')
     const toCamp = flatten(camp.dir.clone().sub(pad.dir), pad.dir).normalize()
     this.ship.park(this.bodies[0], pad.dir.clone().multiplyScalar(p.def.radius), toCamp)
@@ -83,6 +103,84 @@ export class Game {
     }
   }
 
+  /** Print a planet into one of the two places. The one that was there is gone. */
+  print(slot: number, def: PlanetDef) {
+    const old = this.bodies[slot]
+    if (old.planet.def.id === def.id && old.planet.def.seed === def.seed) { this.grunts[slot] = []; return }
+    old.free()
+    this.bodies[slot] = new PlanetPhysics(new Planet({ ...def, center: SLOTS_AT[slot] }))
+    this.grunts[slot] = []; this.things = this.things.filter((t) => t.body !== slot)
+  }
+  /** Get the next mission's planet printed and start it. */
+  begin() {
+    const n = this.next
+    if (!n) return
+    this.next = null
+    const slot = n.mission.home ?? 1 - this.body
+    this.print(slot, n.mission.planet); this.job = slot
+    this.story.start(n.mission, n.from)
+  }
+
+  dice = makeRng('dice')
+  /** What is true right now, for picking a fitting line. */
+  facts(): Record<string, string | number | boolean> {
+    const p = this.player
+    return { mission: this.story.mission?.id ?? '', step: this.story.n, planet: this.phys.planet.def.id, rule: this.phys.planet.def.rule ?? '', gun: p.gun.look?.type ?? 'stolen', low: p.health < 25, down: p.down > 0, aboard: this.aboard, air: !p.grounded, kills: this.kills, fighting: this.fighting, fp: this.talk.mood.fp, od: this.talk.mood.od, dez: this.talk.mood.dez }
+  }
+  with(w: Who) { return this.crew.has(w) }
+  get fighting() { return this.grunts[this.body].some((g) => g.real && g.awake && g.pos.distanceTo(this.player.pos) < 60) }
+
+  // For missions
+  group(name: string) { return this.grunts[this.job].filter((g) => g.group === name) }
+  private ids = 5000
+  spot(s: Spot) { return this.story.place(s)! }
+  /** Put a group of enemies round a spot. A plus sign means a plate. `drop` makes them arrive with a warning. */
+  spawn(group: string, s: Spot, kinds: string[], o: { spread?: number; awake?: boolean; drop?: boolean } = {}) {
+    const b = this.job, phys = this.bodies[b], mid = this.spot(s), up = mid.clone().normalize(), side = v3().crossVectors(up, v3(up.y, up.z, -up.x)).normalize(), rng = makeRng(phys.planet.def.seed + group)
+    const covers = coverSpots(phys, mid, 40), spread = o.spread ?? 12, made: Grunt[] = []
+    for (const kind of kinds) for (let i = 0; i < 80; i++) {
+      const d = mid.clone().addScaledVector(side.clone().applyAxisAngle(up, rng() * 6.28), Math.sqrt(rng()) * spread * (1 + i / 40)).normalize(), pos = d.clone().multiplyScalar(phys.planet.ground(d))
+      if (phys.nearest(pos.clone().addScaledVector(d, 0.9)) < 0.8 || made.some((g) => g.pos.distanceTo(pos) < 2.2)) continue
+      const g = new Grunt(this.ids++, kind.replace('+', '') as FoeId, pos, covers, makeRng(this.ids))
+      g.group = group; g.plate = kind.endsWith('+'); g.awake = !!o.awake; g.camp = !o.awake
+      if (o.drop) { g.arrive = 0.8 + made.length * 0.25; if (b === this.body) this.events.push({ type: 'arrive', at: pos.clone().add(phys.planet.center) }) }
+      made.push(g); this.grunts[b].push(g); break
+    }
+    return made
+  }
+  thing(id: string, look: string, s: Spot, o: Partial<Thing> & { turn?: number } = {}): Thing {
+    const old = this.things.find((t) => t.id === id)
+    if (old) return old
+    const pos = this.spot(s).clone(), up = pos.clone().normalize(), phys = this.bodies[this.job]
+    // Stand on whatever is there.
+    const drop = phys.rayProps(pos.clone().addScaledVector(up, 3), up.clone().negate(), 3.2)
+    if (drop < 3) pos.addScaledVector(up, 3 - drop)
+    const site = typeof s === 'object' ? phys.planet.site(s.site) : null
+    const facing = flatten((site ? v3(0, 0, -1).applyQuaternion(site.quat) : v3(up.y, up.z, -up.x)), up).normalize().applyAxisAngle(up, o.turn ?? 0)
+    const t: Thing = { id, look, body: this.job, pos, up, facing, verb: '', spent: false, gone: false, reach: 2.6, high: 1, age: 0, ...o }
+    this.things.push(t)
+    return t
+  }
+  /** What the use button would act on. */
+  nearThing(): Thing | null {
+    const p = this.player, eye = p.eye(), aim = p.aim()
+    if (this.aboard || p.dead > 0 || p.down > 0) return null
+    let best: Thing | null = null, score = Infinity
+    for (const t of this.things) {
+      if (t.body !== this.body || t.gone || t.spent || !t.verb || t.auto) continue
+      const d = t.pos.distanceTo(p.pos)
+      if (d > t.reach) continue
+      const s = d + aim.angleTo(t.pos.clone().addScaledVector(t.up, t.high).sub(eye)) * 2
+      if (s < score && s < t.reach + 2.4) { score = s; best = t }
+    }
+    return best
+  }
+  useThing(t: Thing) {
+    this.story.used.add(t.id)
+    this.events.push({ type: 'used', look: t.look, at: t.pos.clone().addScaledVector(t.up, t.high).add(this.bodies[t.body].planet.center) })
+    t.use?.(this, t)
+  }
+
   /** The planet whose surface is closest. */
   private nearestBody(p: V3) {
     let best = 0, d = Infinity
@@ -95,10 +193,12 @@ export class Game {
     else if (!this.player.dead) this.player.look(yaw, pitch)
   }
 
-  nearShip() { return !this.aboard && v3().addVectors(this.player.pos, this.center).distanceTo(this.ship.pos) < SHIP.board }
+  nearShip() { return this.shipOpen && !this.aboard && v3().addVectors(this.player.pos, this.center).distanceTo(this.ship.pos) < SHIP.board }
 
   tick(inp: Input) {
     const dt = TICK
+    if (this.next && !this.patient) this.begin()
+    if (this.talk.asking && inp.swap > 0) { this.talk.answer(inp.swap - 1); inp = { ...inp, swap: 0 } }
     // A key pressed during a hit pause still counts when time moves again.
     const l = this.late
     inp = { ...inp, swap: inp.swap || l.swap }
@@ -114,7 +214,9 @@ export class Game {
     this.moveBullets(dt)
     this.moveThrown(dt)
     if (this.arena.on) this.arena.tick(inp, dt)
-    else if (this.goal < GUIDE.length && GUIDE[this.goal].done(this)) { this.goal++; this.events.push({ type: 'goal' }) }
+    else this.story.tick(dt)
+    this.talk.tick(dt)
+    chatter(this)
   }
 
   private onFoot(inp: Input, dt: number) {
@@ -129,7 +231,10 @@ export class Game {
       this.stride += flatten(p.vel.clone(), p.up).length() * dt
       if (this.stride > 2.5) { this.stride = 0; this.events.push({ type: 'step' }) }
     }
-    if (inp.interact && this.nearShip() && !p.down) {
+    for (const t of this.things) if (t.body === this.body && !t.gone) { t.age += dt; if (t.auto && !t.spent && t.pos.distanceTo(p.pos) < t.reach) { t.spent = true; this.useThing(t) } }
+    const thing = inp.interact ? this.nearThing() : null
+    if (thing) this.useThing(thing)
+    else if (inp.interact && this.nearShip() && !p.down) {
       this.aboard = true; p.reloading = 0; p.loot = null
       this.events.push({ type: 'board' })
       return
@@ -162,6 +267,7 @@ export class Game {
 
   private gun(inp: Input, dt: number) {
     const p = this.player, h = p.held, d = h.def
+    if (p.empty) return
     if (p.reloading > 0) {
       if (p.stolen) { p.reloading = 0; return }
       if ((p.reloading -= dt) <= 0) { h.ammo = d.mag; this.events.push({ type: 'reloaded' }) }
@@ -316,9 +422,6 @@ export class Game {
       })
       if (g.awake) for (const o of all) if (!o.awake && o.pos.distanceTo(g.pos) < 14) o.awake = true
     }
-    // A cleared camp fills up again once you are well away and the guide has moved on.
-    const b = this.body, camp = phys.planet.site('camp')
-    if (!this.arena.on && this.goal >= GUIDE.length && all.every((g) => !g.alive) && camp.dir.clone().multiplyScalar(phys.planet.def.radius).distanceTo(pos) > 160) this.populate(b)
   }
 
   private moveBullets(dt: number) {
@@ -380,8 +483,11 @@ export class Game {
   }
 
   private respawn() {
-    this.player.heal(); this.bullets = []; this.thrown = []
-    this.exit()
+    const p = this.player, safe = this.story.safe
+    p.heal(); this.bullets = []; this.thrown = []
+    // Without a ship, or far from it, you wake up at the last place that was safe.
+    if (safe && this.body === this.job && (!this.shipOpen || this.ship.pos.distanceTo(safe.clone().add(this.center)) > 260)) p.place(safe, p.facing)
+    else this.exit()
     this.grunts[this.body].forEach((g) => { g.awake = false })
     this.events.push({ type: 'respawn' })
   }

@@ -2,7 +2,8 @@ import { Quaternion } from 'three'
 import { flatten, v3 } from './core/math'
 import { ASSIST } from './data/tuning'
 import { TOUCH_WORDS, WORDS } from './data/words'
-import { GUIDE } from './data/guide'
+import { ACT1 } from './data/missions'
+import { load, save } from './sim/save'
 import { FX_NAMES, type Fx } from './render/fx'
 import { View } from './render/view'
 import { Bot } from './sim/bot'
@@ -45,7 +46,7 @@ async function boot() {
   view.quality(+level.value, own)
   level.addEventListener('input', () => { for (const k of boxes.keys()) delete own[k]; view.quality(+level.value, own); saved.gfx = level.value; saved.fx = '{}'; store() })
 
-  play.disabled = false; play.textContent = 'Play'; $('arena').hidden = false
+  play.disabled = false; play.textContent = (() => { try { return localStorage.getItem('write-off/save') ? 'Continue' : 'Play' } catch { return 'Play' } })(); $('arena').hidden = false
   const auto = $<HTMLInputElement>('auto')
   auto.checked = saved.auto !== 'off'
   auto.addEventListener('change', () => {
@@ -65,8 +66,26 @@ async function boot() {
   useTouch(phone)
   document.addEventListener('touchstart', () => { touched = performance.now(); if (!controls.touching) useTouch(true) }, { capture: true, passive: true })
   if (!document.documentElement.requestFullscreen) $('full').hidden = true
+  // The story: where you were, or the beginning.
+  game.patient = true
+  const keep = () => { if (!game.arena.on) { try { localStorage.setItem('write-off/save', save(game)) } catch { /* private window */ } } }
+  game.story.onSave = keep
+  const stored = () => { try { return localStorage.getItem('write-off/save') } catch { return null } }
+  const resume = () => { const s = stored(); if (!s || !load(game, s)) game.next = { mission: ACT1[0], from: 0 } }
+  if (stored()) $('anew').hidden = false
+  /** Printing a planet takes a moment, so say so before the page stops to think. */
+  let printing = 0
+  const print = () => {
+    if (!game.next) { printing = 0; return false }
+    if (!printing) { $('printing').hidden = false; $('printName').textContent = game.next.mission.planet.name }
+    if (++printing < 4) return true
+    game.begin(); view.sync(); read(); mark(); $('printing').hidden = true; printing = 0; left = 0
+    return true
+  }
+  hud.onAnswer = (i) => { answer = i + 1 }
+  let answer = 0
   const go = (arena: boolean | null) => {
-    if (arena) game.arena.start(); else if (arena === false) game.arena.leave()
+    if (arena) { game.next = null; game.arena.start() } else if (arena === false) { if (game.arena.on) game.arena.leave(); resume() }
     useTouch(phone || performance.now() - touched < 2000)
     sound.start(); $('menu').hidden = true; $('hud').hidden = false; controls.play()
     fresh = false; $('arena').textContent = game.arena.on ? 'Leave the arena' : 'Arena'
@@ -75,6 +94,7 @@ async function boot() {
   let fresh = true
   play.onclick = () => go(fresh ? false : null)
   $('arena').onclick = () => go(!game.arena.on)
+  $('anew').onclick = () => { try { localStorage.removeItem('write-off/save') } catch { /* private window */ } go(false) }
   game.arena.best = +(saved.best ?? 0) || 0
   $('full').onclick = () => { document.documentElement.requestFullscreen?.().catch(() => { $('note').hidden = false; $('note').textContent = 'This page is not allowed to go full screen here.' }) }
   controls.onPause = () => { $('menu').hidden = false; play.textContent = 'Carry on'; $('blurb').textContent = 'Paused. The paperwork can wait.' }
@@ -97,14 +117,15 @@ async function boot() {
   const stats = { frames: 0, time: 0, slow: 0, fps: 60, warned: false }
   const frame = (dt: number, bot?: () => Input) => {
     const look = controls.takeLook(dt)
-    if (controls.playing || bot) {
+    if ((controls.playing || bot) && !print()) {
       const slow = controls.touching && game.assistTarget() ? ASSIST.slow : 1
       if (!bot) game.look(look.yaw * slow, look.pitch * slow)
       left = Math.min(left + dt, 0.1)
       while (left >= TICK) {
         const aboard = game.aboard
         mark()
-        game.tick(bot ? bot() : controls.take())
+        const inp = bot ? bot() : controls.take(); if (answer) { inp.swap = answer; answer = 0 }
+        game.tick(inp)
         read()
         if (aboard !== game.aboard || game.events.some((e) => e.type === 'respawn')) mark()
         left -= TICK
@@ -126,9 +147,9 @@ async function boot() {
     }, dt, flatten(game.player.vel.clone(), game.player.up).length())
     hud.draw(dt)
     if (controls.touching) {
-      const p = game.player, wait = (t: number, s: string) => (t > 0 ? Math.ceil(t) : s), over = game.arena.over
+      const p = game.player, wait = (t: number, s: string) => (t > 0 ? Math.ceil(t) : s), over = game.arena.over, thing = game.nearThing()
       controls.touch.show({
-        aboard: game.aboard, use: over ? 'Again' : game.aboard ? (game.ship.state === 'parked' ? 'Get out' : game.ship.canLand(game.phys) ? 'Land' : '') : game.nearShip() && !p.dead && !p.down ? 'Board' : '',
+        aboard: game.aboard, use: over ? 'Again' : thing ? thing.verb : game.aboard ? (game.ship.state === 'parked' ? 'Get out' : game.ship.canLand(game.phys) ? 'Land' : '') : game.nearShip() && !p.dead && !p.down ? 'Board' : '',
         dash: p.grounded || p.sliding ? 'Slide' : 'Dash', grab: p.loot ? 'Throw' : wait(p.repoRest, 'Take'), hook: wait(p.hookRest, 'Hook'), target: !!p.loot || (p.repoRest <= 0 && !game.aboard && !!game.grabTarget()),
       })
     }
@@ -150,6 +171,6 @@ async function boot() {
   requestAnimationFrame(loop)
 
   // For automated runs: drive the real page frame by frame.
-  Object.assign(window, { writeOff: { game, view, controls, GUIDE, stats, bot: new Bot(game), frame, manual: () => { manual = true }, v3 } })
+  Object.assign(window, { writeOff: { game, view, controls, ACT1, stats, bot: new Bot(game), frame, manual: () => { manual = true }, v3 } })
 }
 boot().catch((e: Error) => { $('play').textContent = 'Could not start'; $('note').hidden = false; $('note').textContent = `The game could not start in this browser: ${e.message}` })

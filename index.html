@@ -39,6 +39,12 @@ kbd{font:700 12px ui-monospace,monospace;background:#0009;border:1px solid #fff8
 #down{left:50%;top:30%;transform:translateX(-50%);width:min(320px,80vw);text-align:center;font-size:18px}#down b{display:block;font-size:64px;line-height:1;color:var(--gold)}#downBar{background:var(--red)}
 #over{inset:0;display:grid;place-items:center;background:#1d2430cc;font-size:34px;text-align:center;padding:20px}#over small{display:block;font-size:17px;margin-top:10px}
 .num.weak{font-size:15px;color:#cfd8dc}
+#talk{left:50%;bottom:112px;transform:translateX(-50%);width:min(620px,86vw);background:#1d2430d9;border-left:5px solid var(--gold);border-radius:4px;padding:10px 16px;font-size:18px;line-height:1.35}
+#talk b{display:block;font-size:13px;color:var(--gold)}#talk[data-who=od]{border-color:#7fb0d8}#talk[data-who=od] b{color:#7fb0d8}#talk[data-who=dez]{border-color:#ff8a5c}#talk[data-who=dez] b{color:#ff8a5c}#talk[data-who=fp]{border-color:#5fe0c4}#talk[data-who=fp] b{color:#5fe0c4}#talk[data-who=pell]{border-color:#e6d3ff}#talk[data-who=pell] b{color:#e6d3ff}
+#talk{pointer-events:auto}
+#picks{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}#picks:empty{display:none}#picks button{pointer-events:auto;font-size:16px;padding:11px 14px;background:#f7b92b22;color:var(--ink);border:1px solid var(--gold);text-align:left}
+#memory{inset:0;display:grid;place-items:center;text-align:center;padding:12vw;font-size:clamp(20px,3.4vw,32px);font-style:italic;background:radial-gradient(#2f6fb0cc,#2f6fb033);color:#eaf6ff}
+#printing{position:fixed;inset:0;display:grid;place-items:center;background:#1d2430;text-align:center;font-size:22px;color:var(--ink)}#printing b{font-size:34px;color:var(--gold)}
 #dead{inset:0;display:grid;place-items:center;background:#1d2430cc;font-size:30px;text-align:center}
 .num{font-size:20px;font-weight:800;transform:translate(-50%,-50%)}.num.crit{font-size:29px;color:#ffe14a}
 #stats{right:16px;top:14px;font:13px/1.5 ui-monospace,monospace;text-align:right;white-space:pre}
@@ -75,6 +81,9 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 .touch #ammo{right:66px;top:12px;bottom:auto;font-size:32px}.touch #ammo small{display:none}
 .touch #fly{bottom:auto;top:92px;left:14px;transform:none;text-align:left;font-size:17px}
 .touch #loot{bottom:auto;top:124px;left:14px;transform:none;width:150px;text-align:left;font-size:13px}.touch #feed{top:44%;margin-left:0;transform:translateX(-50%);text-align:center;font-size:14px}
+.touch #talk{bottom:auto;top:176px;width:min(420px,92vw);font-size:16px;padding:8px 12px;z-index:5}.touch #hud{z-index:2}
+@media(orientation:landscape){.touch #talk{top:10px;left:50%;width:46vw;font-size:14px}.touch #goal{max-width:26vw}.touch #goal small{display:none}}
+.touch #memory{place-items:end center;padding-bottom:36vh}
 .touch #stats{top:66px}.touch #tip{top:30%;width:max-content;max-width:86vw}
 .touch .keys,body:not(.touch) .thumbs{display:none!important}
 @media(orientation:landscape) and (max-height:460px){h1{font-size:40px}#menu{padding:12px 20px}#menu dl,#menu p{margin:8px 0}.set{margin-top:10px}}
@@ -98,15 +107,18 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
   <div id="moves" class="keys"><span><kbd>Q</kbd> <b id="m-grab"></b></span><span><kbd>F</kbd> <b id="m-hook"></b></span><span><kbd>C</kbd> <b>Slide, dash</b></span></div>
   <div id="down" hidden><b id="downNum"></b>Get a kill to stand back up<div class="bar"><span id="downBar"></span></div></div>
   <div id="over" hidden><div id="overText"></div></div>
-  <div id="dead" hidden><div>Claim denied.<br>Returning you to your ship.</div></div>
+  <div id="memory" hidden></div>
+  <div id="talk" hidden><b id="who"></b><span id="words"></span><div id="picks"></div></div>
+  <div id="dead" hidden><div>Claim denied.<br>Please wait.</div></div>
 </div>
 <div id="touch">
   <div id="stick"><i></i></div>
   <button data-b="fire">Fire</button><button data-b="jump">Jump</button><button data-b="reload">Reload</button><button data-b="dash">Slide</button><button data-b="grab">Take</button><button data-b="hook">Hook</button><button data-b="swap">Gun</button><button data-b="use" hidden></button><button data-b="pause" aria-label="Pause">II</button>
 </div>
+<div id="printing" hidden><div>Printing planet<br><b id="printName"></b></div></div>
 <div id="menu"><div>
   <h1>Write-Off</h1>
-  <p id="blurb">You have been declared a total loss. So has the planet. Clear the camp, take the ship, and see if the next one is any better.</p>
+  <p id="blurb">You have been declared a total loss. So has the planet. Somebody has to object.</p>
   <dl class="keys">
     <dt>W A S D</dt><dd>Move</dd><dt>Mouse</dt><dd>Look, steer the ship</dd>
     <dt>Shift</dt><dd>Sprint, boost</dd><dt>Click</dt><dd>Shoot</dd>
@@ -121,7 +133,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
     <dt>Shooting</dt><dd>Automatic when an enemy is on the crosshair. Fire also works</dd><dt>Take</dt><dd>Rip away their gun, door or plate. Tap again to throw it</dd>
     <dt>Slide</dt><dd>Becomes Dash in the air. Jump works twice</dd><dt>Hook</dt><dd>Pulls you to whatever you look at</dd><dt>In the ship</dt><dd>Stick up for speed, down to brake</dd>
   </dl>
-  <button id="play" disabled>Printing planets…</button> <button id="arena" hidden>Arena</button> <button id="full" class="plain">Full screen</button> <button id="perf" class="plain">Show fps</button>
+  <button id="play" disabled>Printing planets…</button> <button id="arena" hidden>Arena</button> <button id="anew" class="plain" hidden>Start over</button> <button id="full" class="plain">Full screen</button> <button id="perf" class="plain">Show fps</button>
   <div class="set">
     <label for="sens">Look speed <input id="sens" type="range" min="0.2" max="3" step="0.05" value="1"></label>
     <label for="fov">Field of view <input id="fov" type="range" min="65" max="105" step="1" value="80"></label>
@@ -132,7 +144,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
   <div class="set"><label for="gfx">Graphics <select id="gfx"><option value="0">Automatic</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label></div>
   <details><summary>Choose effects one by one</summary><div class="set" id="fx"></div></details>
   <p id="note" hidden></p>
-  <p id="build">Build 7, the arena, <span class="keys">keyboard and mouse</span><span class="thumbs">touch controls</span></p>
+  <p id="build">Build 8, Declared Dead, <span class="keys">keyboard and mouse</span><span class="thumbs">touch controls</span></p>
 </div></div>
 <script type="module" src="/src/main.ts"></script>
 </body>
