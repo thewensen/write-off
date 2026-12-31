@@ -14,6 +14,7 @@ import { Particles } from './particles'
 import { Post } from './post'
 import { Sky } from './sky'
 import { sunlight } from './air'
+import { Sight, sunk } from './cull'
 import { OtherView, type FoeView } from './foes'
 import { ground, ink, inked, outline, cutWorld, surf } from './surface'
 import { build, built } from '../art/camp'
@@ -37,27 +38,42 @@ const CHUNKS = 8
 /** What everything built or grown is made of. */
 const stuff = inked()
 
-/** Many copies of a few shapes. Only those near the eye are drawn, and only the nearest get an outline. */
+interface Copy { m: THREE.Matrix4; d: number; ball?: THREE.Sphere }
+/** Many copies of a few shapes. Only those near the eye and in view are drawn, and only the nearest get an outline. */
 class Flock {
   readonly mesh: THREE.InstancedMesh
   private line: THREE.InstancedMesh
+  private list: Copy[] = []; private lined = 0; private turn = -1
+  /** How many are on screen, and how many when those that only throw a shadow or a reflection into it are counted too. */
+  private shown = 0; private all = 0
   constructor(geo: THREE.BufferGeometry, private most: number, shadow = true) {
     this.mesh = ink(new THREE.InstancedMesh(geo, stuff, most), shadow)
     this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.count = 0
     this.line = this.mesh.children[0] as THREE.InstancedMesh
+    // One list serves every picture: those on screen come first, so each picture only needs to know where to stop.
+    this.mesh.onBeforeRender = (_r, _s, cam) => { this.mesh.count = cam.layers.isEnabled(1) ? this.shown : this.all }
+    this.mesh.onBeforeShadow = () => { this.mesh.count = this.all }
   }
+  get size() { return this.list.length }
   /** `list` has the nearest first. */
-  show(list: { m: THREE.Matrix4; d: number }[], lined: number) {
-    const n = Math.min(this.most, list.length)
-    for (let i = 0; i < n; i++) this.mesh.setMatrixAt(i, list[i].m)
-    this.mesh.count = n; this.mesh.visible = n > 0; this.mesh.instanceMatrix.needsUpdate = true
-    let k = 0; while (k < n && list[k].d < lined) k++
-    this.line.count = k; this.line.visible = k > 0
+  show(list: Copy[], lined: number) {
+    this.list = list.length > this.most ? list.slice(0, this.most) : list; this.lined = lined; this.turn = -1
+    const b = this.mesh.geometry.boundingSphere!
+    for (const c of this.list) c.ball ??= b.clone().applyMatrix4(c.m)
+    this.mesh.visible = this.list.length > 0
+  }
+  cull(sight: Sight) {
+    if (this.turn === sight.turn || !this.mesh.visible && !this.list.length) return
+    this.turn = sight.turn
+    const rest: Copy[] = [], { mesh } = this; let n = 0, k = 0
+    for (const c of this.list) { const s = sight.sees(c.ball!); if (s === 2) { mesh.setMatrixAt(n++, c.m); if (c.d < this.lined) k = n } else if (s) rest.push(c) }
+    this.shown = n; for (const c of rest) mesh.setMatrixAt(n++, c.m)
+    this.all = mesh.count = n; this.line.count = k; this.line.visible = k > 0
+    mesh.instanceMatrix.clearUpdateRanges(); if (n) { mesh.instanceMatrix.addUpdateRange(0, n * 16); mesh.instanceMatrix.needsUpdate = true }
   }
 }
 
-/** A square of ground, and its shape while that is needed. */
-interface Chunk { f: number; x: number; y: number; dir: V3; wet: boolean; mesh: THREE.Mesh | null; near: number }
+interface Chunk { f: number; x: number; y: number; dir: V3; wet: boolean; mesh: THREE.Mesh | null; near: number; ball: THREE.Sphere | null; top: number }
 class PlanetView {
   readonly root = new THREE.Group()
   private near = new THREE.Group()
@@ -72,7 +88,7 @@ class PlanetView {
     const look = { sea: planet.def.radius + planet.def.sea, water: planet.def.colors.sea, rock: planet.def.colors.rock }, land = ground(look)
     this.land = land
     const size = GRID / CHUNKS
-    for (let f = 0; f < 6; f++) for (let cy = 0; cy < CHUNKS; cy++) for (let cx = 0; cx < CHUNKS; cx++) this.chunks.push({ f, x: cx * size, y: cy * size, dir: planet.gridDir(f, (cx + 0.5) * size, (cy + 0.5) * size, v3()), wet: false, mesh: null, near: 0 })
+    for (let f = 0; f < 6; f++) for (let cy = 0; cy < CHUNKS; cy++) for (let cx = 0; cx < CHUNKS; cx++) this.chunks.push({ f, x: cx * size, y: cy * size, dir: planet.gridDir(f, (cx + 0.5) * size, (cy + 0.5) * size, v3()), wet: false, mesh: null, near: 0, ball: null, top: 0 })
     this.far = new THREE.Mesh(letGo(this.patch([0, 1, 2, 3, 4, 5], 0, 0, GRID, 4)), ground({ ...look, far: true }))
     this.halo = new THREE.Mesh(new THREE.SphereGeometry(planet.def.radius * 1.09, 48, 32), new THREE.MeshBasicMaterial({ color: planet.def.colors.sky, transparent: true, opacity: 0.22, side: THREE.BackSide, depthWrite: false, fog: false }))
     this.root.add(this.near, this.far, this.halo)
@@ -84,17 +100,18 @@ class PlanetView {
 
   private built = false; private todo: (() => void)[] = []
   /** Ground is made when it comes near and thrown away when it is far behind, so only the part of the planet round you takes up memory. Returns true when nothing in sight is missing. */
-  private printGround(dir: V3, cos: number, low: boolean) {
+  private printGround(eye: V3, dir: V3, cos: number, low: boolean) {
+    const sea = this.planet.def.radius + this.planet.def.sea
     let most = 4
     for (const c of this.chunks) c.near = c.dir.dot(dir)
     const missing = this.chunks.filter((c) => !c.mesh && c.near > cos).sort((a, b) => b.near - a.near)
     if (low && missing[0]?.near > 0.955) most = 999 // you stand on it, or nearly
     for (const c of missing.slice(0, most)) {
-      const geo = this.patch([c.f], c.x, c.y, GRID / CHUNKS, 1); c.wet = this.wet(geo)
+      const geo = this.patch([c.f], c.x, c.y, GRID / CHUNKS, 1); c.wet = this.wet(geo); c.ball = geo.boundingSphere!.clone(); { const p = geo.getAttribute('position'), a = v3(); for (let i = 0; i < p.count; i++) c.top = Math.max(c.top, a.fromBufferAttribute(p, i).length()) }
       c.mesh = new THREE.Mesh(letGo(geo), this.land); c.mesh.receiveShadow = true; this.near.add(c.mesh)
     }
     const gone = Math.cos(Math.min(3.1, Math.acos(clamp(cos, -1, 1)) + 0.35))
-    for (const c of this.chunks) if (c.mesh) { if (c.near < gone) { this.near.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null } else c.mesh.visible = c.near > cos }
+    for (const c of this.chunks) if (c.mesh) { if (c.near < gone) { this.near.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null } else c.mesh.visible = c.near > cos && !sunk(eye, c.ball!.center, c.ball!.radius, sea, c.top) }
     return missing.length <= most
   }
 
@@ -145,16 +162,19 @@ class PlanetView {
     return geo
   }
 
-  /** Every place people built is one mesh, plus one for its signs. */
+  private camps: THREE.Mesh[] = []
+  /** Every place people built is a few meshes, each with one for its signs. */
   private camp(site: Site) {
     const { planet } = this; {
-      const mid = site.dir.clone().multiplyScalar(site.height + planet.def.radius), k = new Kit(planet.def.seed + site.id), signs = new Signs()
-      for (const p of planet.props) if (built(p.kind) && p.pos.distanceTo(mid) < site.radius + 12) {
-        const m = new THREE.Matrix4().compose(p.pos.clone().sub(mid), p.quat, v3(1, 1, 1))
-        k.frame(m, () => build(k, p, signs.frame(m)))
+      const mid = site.dir.clone().multiplyScalar(site.height + planet.def.radius), east = v3(1, 0.3, 0.2).cross(site.dir).normalize(), north = v3().crossVectors(site.dir, east)
+      const props = planet.props.filter((p) => built(p.kind) && p.pos.distanceTo(mid) < site.radius + 12), part = (p: Prop) => (p.pos.dot(east) > 0 ? 1 : 0) + (p.pos.dot(north) > 0 ? 2 : 0)
+      // In quarters, so the part behind you is left out.
+      for (let i = 0; i < 4; i++) {
+        const mine = props.filter((p) => part(p) === i); if (!mine.length) continue
+        const k = new Kit(planet.def.seed + site.id + i), signs = new Signs()
+        for (const p of mine) { const m = new THREE.Matrix4().compose(p.pos.clone().sub(mid), p.quat, v3(1, 1, 1)); k.frame(m, () => build(k, p, signs.frame(m))) }
+        const mesh = ink(new THREE.Mesh(k.done(), stuff)); mesh.add(signs.done()); mesh.position.copy(mid); this.near.add(mesh); this.camps.push(mesh)
       }
-      const mesh = ink(new THREE.Mesh(k.done(), stuff)); mesh.add(signs.done()); mesh.position.copy(mid)
-      this.near.add(mesh)
     }
   }
 
@@ -202,6 +222,8 @@ class PlanetView {
     lists.forEach((list, i) => this.litter[i].show(list.sort((a, b) => a.d - b.d), 16))
   }
 
+  cull(sight: Sight) { if (this.near.visible) { for (const { flock } of this.wild) flock.cull(sight); for (const f of this.litter) f.cull(sight) } }
+
   /** Free everything that was made for this planet alone. */
   dispose() { this.root.removeFromParent(); this.root.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.InstancedMesh) { o.geometry.dispose(); if (o instanceof THREE.InstancedMesh) o.dispose() } }) }
 
@@ -215,7 +237,7 @@ class PlanetView {
     const R = this.planet.def.radius, edge = Math.acos(clamp((R - 30) / r, -1, 1)) + 0.55
     l.divideScalar(r)
     // Coming in from space, a few pieces a frame are plenty. Standing on it, all of it is needed now.
-    const ready = this.printGround(l, Math.cos(Math.min(Math.PI, edge)), r < R + 90) && !this.todo.length
+    const ready = this.printGround(v3().copy(l).multiplyScalar(r), l, Math.cos(Math.min(Math.PI, edge)), r < R + 90) && !this.todo.length
     if (ready) { this.near.visible = true; this.far.visible = false }
     l.multiplyScalar(r)
     if (l.distanceTo(this.seen) > 10) {
@@ -223,8 +245,9 @@ class PlanetView {
       const reach = 230 + Math.max(0, r - R) * 3
       for (const { flock, all } of this.wild) { for (const o of all) o.d = o.at.distanceTo(l); flock.show(all.filter((o) => o.d < reach).sort((a, b) => a.d - b.d), 110) }
     }
+    for (const m of this.camps) { const b = m.geometry.boundingSphere!; m.visible = !sunk(l, v3().addVectors(m.position, b.center), b.radius, R + this.planet.def.sea) }
     const low = r - R < 70 && this.lush > 0
-    for (const p of this.litter) p.mesh.visible = low && p.mesh.count > 0
+    for (const p of this.litter) p.mesh.visible = low && p.size > 0
     if (low && l.distanceTo(this.trod) > 4) { this.trod.copy(l); this.grow(l) }
   }
 }
@@ -325,7 +348,7 @@ export class View {
   private dust = new Particles()
   private smoke = 0; private trail = 0
   private mirror: Mirror
-  private frustum = new THREE.Frustum()
+  private frustum = new THREE.Frustum(); private sight = new Sight()
   readonly fx: Fx = { ...PRESETS.high }
   readonly sunDir = v3(0.62, 0.5, 0.72).normalize()
 
@@ -670,7 +693,12 @@ export class View {
     cam.updateMatrixWorld()
     const here = this.planets.find((p) => p.planet === g.phys.planet)!, level = g.phys.planet.def.radius + g.phys.planet.def.sea
     this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
-    this.mirror.draw(cam, v3().copy(g.center).addScaledVector(up, level), up, here.seesWater(this.frustum) ? smooth(260, 120, alt) : 0)
+    const shine = here.seesWater(this.frustum) ? smooth(260, 120, alt) : 0, eye = v3().subVectors(cam.position, g.center)
+    this.sight.aim(cam, g.center, shine > 0 && this.mirror.part ? { up, level } : null, this.sun.castShadow ? { at: v3().subVectors(aim, g.center), dir: sd, reach: REACH * 1.42 } : null)
+    here.cull(this.sight)
+    // People and things behind the curve of the planet.
+    for (const o of [...this.grunts.values(), ...[...this.stand.values()].filter((v) => v.t.body === g.body)]) if (o.root.visible && sunk(eye, v3().subVectors(o.root.position, g.center), 12, level)) o.root.visible = false
+    this.mirror.draw(cam, v3().copy(g.center).addScaledVector(up, level), up, shine)
     this.post.render(g.aboard ? 20 : 1.2, sd, 1 - out, dt)
     this.adapt(dt)
   }
