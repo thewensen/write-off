@@ -50,6 +50,12 @@ try {
         const tr = near(0, 'tree', pad.dir.clone().multiplyScalar(600)), d = tr.pos.clone().normalize(), s = sun(), e = Math.tan(Math.asin(s.dot(d))); s.addScaledVector(d, -s.dot(d)).normalize()
         return stand(0, d.clone().addScaledVector(s, -(tr.half.y * 2 + 0.5) / e / 600), 1.7, s, e * 0.7) },
       sun: () => { const tr = near(0, 'tree', pad.dir.clone().multiplyScalar(600)), d = tr.pos.clone().normalize(), s = sun(); s.addScaledVector(d, -s.dot(d)).normalize(); return stand(0, d.clone().addScaledVector(s, -7 / 600), 1.7, s, 0.3) },
+      dusk: () => { // Low sun, over the tops of some trees
+        const p = planet(0), tr = p.props.filter((x) => x.kind === 'tree').map((x) => x.pos.clone().normalize()).filter((d) => Math.abs(d.dot(sun().normalize())) < 0.2).sort((a, b) => p.ground(b) - p.ground(a))[0], s = sun(); s.addScaledVector(tr, -s.dot(tr)).normalize(); return stand(0, tr.clone().addScaledVector(s, -14 / 600), 1.7, s, 0.02) },
+      dusk2: () => { const s = spots.dusk(), up = s.pos.clone().normalize(), t = v3(0, 0, -1).applyQuaternion(s.quat).negate(); return stand(0, up, 1.7, t.addScaledVector(up.clone().cross(t), 0.8), 0) },
+      valley: () => { // From a hilltop, down over low ground
+        const p = planet(0); let best = null, top = -1e9; for (let i = 0; i < 1500; i++) { const d = v3(Math.sin(i * 12.9), Math.cos(i * 4.1), Math.sin(i * 7.7 + 1)).normalize(); if (d.dot(sun().normalize()) < 0.3) continue; const h = p.ground(d); for (let a = 0; a < 6; a++) { const t = v3(Math.cos(a), 0.3, Math.sin(a)); t.addScaledVector(d, -t.dot(d)).normalize(); let n = h * 1.5; for (const m of [40, 80, 120]) n -= p.ground(d.clone().addScaledVector(t, m / 600).normalize()) * 0.5; if (n > top) { top = n; best = [d, t] } } }
+        return stand(0, best[0], 1.7, best[1], -0.12) },
       turn: () => ({ ...spots.start(), spin: 0.09 }),
       lake: () => lake(0),
       shore: () => { // A tree across the water.
@@ -90,7 +96,7 @@ try {
       const t = performance.now(); draw(5, 1 / 60); done(); return Math.round((performance.now() - t) / 5)
     }, n)
     // Draw and grab in the same task, or the canvas is already empty again.
-    const png = await page.evaluate((n) => { const { s, q, draw } = shoot(n); draw(n === 'second' ? 22 : 4, n === 'second' ? 0.25 : 0.1); if (n === 'camp') { const e = writeOff.game.grunts[0].find((e) => e.pos.distanceTo(s.pos) < 8), v = writeOff.v3; if (e) { writeOff.view.react({ type: 'hit', at: e.chest().add(writeOff.game.center), damage: 9, crit: false, kill: true, id: 0 }) } writeOff.view.react({ type: 'shot', from: s.pos, to: v(0, 0, -9).applyQuaternion(q).add(s.pos), solid: true }) } draw(4); return document.getElementById('view').toDataURL('image/jpeg', 0.9) }, n)
+    const png = await page.evaluate((n) => { const { s, q, draw } = shoot(n); draw(n === 'second' ? 22 : 4, n === 'second' ? 0.25 : 0.1); if (n === 'camp') { const e = writeOff.game.grunts[0].find((e) => e.pos.distanceTo(s.pos) < 8), v = writeOff.v3; if (e) { writeOff.view.react({ type: 'hit', dir: v(0, 0, -1).applyQuaternion(q), at: e.chest().add(writeOff.game.center), damage: 9, crit: false, kill: true, id: 0 }) } writeOff.view.react({ type: 'shot', from: s.pos, to: v(0, 0, -9).applyQuaternion(q).add(s.pos), solid: true }) } draw(4); return document.getElementById('view').toDataURL('image/jpeg', 0.9) }, n)
     ;(await import('node:fs')).writeFileSync(`shots/visuals/${label}-${n}.jpg`, Buffer.from(png.split(',')[1], 'base64'))
   }
   console.log(label, 'ms per frame', JSON.stringify(cost), errors.length ? errors.slice(0, 4) : 'no errors')

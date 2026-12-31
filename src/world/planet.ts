@@ -34,11 +34,13 @@ export class Planet {
   readonly heights: Float32Array[] = []
   readonly sites: Site[] = []
   readonly props: Prop[] = []
+  /** How thick the air is in the low places. */
+  readonly misty: number
   private noise
 
   constructor(readonly def: PlanetDef) {
     this.center = v3(...def.center)
-    const rng = makeRng(def.seed)
+    const rng = makeRng(def.seed); this.misty = 0.7 + makeRng(def.seed + '-air')() * 1.1
     this.noise = makeNoise3(rng)
     const start = v3(...def.pad).normalize()
     const north = anyTangent(start), east = v3().crossVectors(north, start)

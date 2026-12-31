@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { METRES, SKIN, skins } from '../art/skins'
+import { air } from './air'
 import { earth } from './noise'
 
 /** Shared switches and values for every surface. 0 turns a part off. */
@@ -14,6 +15,11 @@ export const surf = {
   /** Width of the outlines in pixels on a 1080-line screen. */
   uLine: { value: 3.4 },
   uTime: { value: 0 },
+  /** Sunlight thrown back up by the ground round you, and which way up is. */
+  uBounce: { value: new THREE.Color(0, 0, 0) },
+  uUp: { value: new THREE.Vector3(0, 1, 0) },
+  /** Where sunny ground begins: lower when the sun is low, or a whole evening would be grey. */
+  uBand: { value: 0.2 },
   /** Lake reflections: how strong, the mirrored picture, and the size of the screen it is laid over. */
   uMirror: { value: 0 },
   uReflection: { value: null as THREE.Texture | null },
@@ -28,20 +34,20 @@ export function cutWorld(on: boolean) { if (on === cutting) return; cutting = on
 const only = (code: string) => (cutting ? code : '')
 
 const HEAD = /* glsl */ `
-  uniform highp sampler2DArray uSkins; uniform float uNoise, uNormal, uRough, uThin, uToon, uTime; uniform vec4 uEdge;
+  uniform highp sampler2DArray uSkins; uniform float uNoise, uNormal, uRough, uThin, uToon, uTime, uBand; uniform vec4 uEdge; uniform vec3 uBounce, uUp;
   float inkHere = 0.0, thin = 0.0, rim = 0.0;
   // Beyond the edge there is nothing. Just inside it, the paper is burning.
   void cut(vec3 eye, vec3 grain) { float d = uEdge.w - length(eye - uEdge.xyz) + sin(grain.x * 1.9) * sin(grain.y * 2.3 + 1.0) * sin(grain.z * 2.1 + uTime * 2.0) * 1.1; if (d < 0.0) discard; rim = uEdge.w > 1e6 ? 0.0 : 1.0 - smoothstep(0.0, 3.2, d); }
   // Rows of slightly shaky pen lines. p in metres.
   float pen(vec2 p, float gap) { float d = length(fwidth(p)) / gap, w = (p.x + p.y * 0.8) / gap + sin(p.x * 1.7 - p.y * 2.3) * 0.22; return (1.0 - smoothstep(0.17, 0.17 + 0.1 + d, abs(fract(w) - 0.5))) * (1.0 - smoothstep(0.3, 0.8, d)); }`
 /** After the lights: turn smooth shading into a comic page. Needs `hatchAt`, a flat position in metres. `dark` and `light` are where the bands change. */
-const toon = (dark: number, light: number, hatch: string) => /* glsl */ `#include <lights_fragment_end>
+const toon = (dark: number, light: number | string, hatch: string) => /* glsl */ `#include <lights_fragment_end>
   #if NUM_DIR_LIGHTS > 0
     vec3 sunward = directionalLights[0].direction, sunlight = directionalLights[0].color * RECIPROCAL_PI;
     vec3 fullSun = material.diffuseColor * sunlight;
     vec3 most = material.diffuseContribution * sunlight; // metal keeps its paint in the bands, or it would go black
     float lit = clamp((reflectedLight.directDiffuse.r + reflectedLight.directDiffuse.g + reflectedLight.directDiffuse.b) / max(1e-4, most.r + most.g + most.b), 0.0, 1.0);
-    float half1 = smoothstep(${dark}, ${dark + 0.05}, lit), half2 = smoothstep(${light}, ${light + 0.07}, lit);
+    float half1 = smoothstep(${dark}, ${dark} + 0.05, lit), half2 = smoothstep(${light}, ${light} + 0.07, lit);
     float lines = ${hatch} * pen(hatchAt, 0.11) * (1.0 - half2) * (0.25 + 0.45 * half1) * (1.0 - smoothstep(9.0, 26.0, length(vViewPosition)));
     reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, fullSun * (half1 * 0.42 + half2 * 0.5) , uToon);
     reflectedLight.directSpecular = mix(reflectedLight.directSpecular, min(reflectedLight.directSpecular, vec3(2.5)) * 0.5 * smoothstep(0.03, 0.12, max(reflectedLight.directSpecular.r, reflectedLight.directSpecular.g)), uToon);
@@ -52,6 +58,11 @@ const toon = (dark: number, light: number, hatch: string) => /* glsl */ `#includ
     }
     float shade = 1.0 - lines * uToon * 0.6;
     reflectedLight.directDiffuse *= shade; reflectedLight.indirectDiffuse *= shade * (1.0 + uToon * 0.35) * mix(vec3(1.0), vec3(0.94, 0.9, 1.12), uToon * (1.0 - half2));
+    { // Sunlit ground lights what faces down towards it, most of all on the sunny side. In two steps, like everything else.
+      vec3 out1 = inverseTransformDirection(normal, viewMatrix), sun1 = inverseTransformDirection(sunward, viewMatrix);
+      float down = 0.5 - 0.5 * dot(out1, uUp), flat1 = smoothstep(0.26, 0.36, down) * 0.34 + smoothstep(0.52, 0.6, down) * 0.3;
+      reflectedLight.indirectDiffuse += diffuseColor.rgb * uBounce * mix(down, flat1, uToon * 0.7) * (0.62 + 0.38 * dot(out1, normalize(sun1 - uUp * dot(sun1, uUp) + 1e-4)));
+    }
   #endif`
 
 type Values = Record<string, THREE.IUniform>
@@ -60,7 +71,7 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...extra }), mine: Values = { uFlash: { value: 0 }, uFill: { value: 1 }, ...own }
   m.userData.own = mine
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, surf, mine)
+    Object.assign(s.uniforms, surf, air, mine)
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       attribute vec4 aFin; varying vec2 vAt; varying vec4 vFin;`).replace('#include <begin_vertex>', `#include <begin_vertex>
       vAt = uv; vFin = aFin;`)
@@ -94,7 +105,7 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
 export const outline = (() => {
   const m = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide })
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uLine: surf.uLine, uScreen: surf.uScreen, uEdge: surf.uEdge })
+    Object.assign(s.uniforms, air, { uLine: surf.uLine, uScreen: surf.uScreen, uEdge: surf.uEdge })
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vEye; uniform vec4 uEdge;').replace('#include <color_fragment>', '#include <color_fragment>\n' + only('if (length(vEye - uEdge.xyz) > uEdge.w) discard;'))
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aOut; uniform float uLine; uniform vec2 uScreen; varying vec3 vEye;')
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -130,7 +141,7 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, fog: !far })
   if (far) m.defines = { ...m.defines, FAR: '' }
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, surf, { uEarth: { value: earth }, uSea: { value: sea }, uWater: { value: new THREE.Color(water) }, uRock: { value: new THREE.Color(rock) } })
+    Object.assign(s.uniforms, surf, air, { uEarth: { value: earth }, uSea: { value: sea }, uWater: { value: new THREE.Color(water) }, uRock: { value: new THREE.Color(rock) } })
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       varying vec3 vP; varying vec3 vN; varying mat3 vTurn;`).replace('#include <begin_vertex>', `#include <begin_vertex>
       vP = position; vN = normal; vTurn = normalMatrix;`)
@@ -176,7 +187,7 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec3 tilt = vTurn * rise * uNormal;
       normal = normalize(normal - (tilt - normal * dot(tilt, normal)));`)
-      .replace('#include <lights_fragment_end>', toon(0.05, 0.2, '(1.0 - wet)'))
+      .replace('#include <lights_fragment_end>', toon(0.05, 'uBand', '(1.0 - wet)'))
       .replace('#include <opaque_fragment>', `
       if (wet * uMirror > 0.0) {
         vec2 uv = gl_FragCoord.xy / uScreen; uv.x = 1.0 - uv.x;

@@ -12,6 +12,7 @@ import { Mirror } from './mirror'
 import { Particles } from './particles'
 import { Post } from './post'
 import { Sky } from './sky'
+import { sunlight } from './air'
 import { OtherView, type FoeView } from './foes'
 import { ground, ink, inked, outline, cutWorld, surf } from './surface'
 import { build, built } from '../art/camp'
@@ -83,10 +84,28 @@ class PlanetView {
   /** Is any water on screen? */
   seesWater(view: THREE.Frustum) { return this.near.visible && this.chunks.some((c) => c.wet && c.mesh.visible && view.intersectsObject(c.mesh)) }
 
+  private mix = new THREE.Color()
+  /** Colour of the ground at a height, where it is `level` (1 is flat). */
+  private tint(h: number, level: number, out: THREE.Color) {
+    const { def } = this.planet, c = def.colors, m = this.mix, k = (h - def.sea) / (def.bumps * 1.5)
+    if (h <= def.sea + 0.05) return out.set(c.low)
+    return out.set(c.low).lerp(m.set(c.mid), smooth(0.1, 0.45, k)).lerp(m.set(c.high), smooth(0.6, 0.95, k)).lerp(m.set(c.rock), smooth(0.9, 0.78, level) || (level < 0.78 ? 1 : 0))
+  }
+  private stood = v3(1e9, 0, 0); private around = new THREE.Color()
+  /** The average colour of the ground a few steps round a place: what it throws back when the sun is on it. */
+  underfoot(l: V3) {
+    if (l.distanceTo(this.stood) > 3) {
+      this.stood.copy(l); const n = v3(), d = v3(), side = v3(l.y, l.z, -l.x).cross(l).normalize(), up = l.clone().normalize(), one = new THREE.Color(), { def } = this.planet; this.around.setRGB(0, 0, 0)
+      for (let i = 0; i < 6; i++) { d.copy(l).addScaledVector(side.applyAxisAngle(up, 1.047), i % 2 ? 9 : 4).normalize(); const h = this.planet.ground(d, n) - def.radius; if (h <= def.sea + 0.05) one.set(def.colors.sea); else this.tint(h, n.dot(d), one); this.around.add(one) }
+      this.around.multiplyScalar(1 / 6)
+    }
+    return this.around
+  }
+
   /** Part of the ground mesh. Uses the same vertices, and splits quads the same way, as Planet.ground(). */
   private patch(faces: number[], i0: number, j0: number, size: number, stride: number) {
-    const { planet } = this, c = planet.def.colors, pos: number[] = [], col: number[] = [], idx: number[] = []
-    const p = v3(), n = v3(), color = new THREE.Color(), mix = new THREE.Color()
+    const { planet } = this, pos: number[] = [], col: number[] = [], idx: number[] = []
+    const p = v3(), n = v3(), color = new THREE.Color()
     for (const f of faces) {
       const base = pos.length / 3, w = size / stride + 1
       for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) {
@@ -94,9 +113,7 @@ class PlanetView {
         pos.push(p.x, p.y, p.z)
         const h = p.length() - planet.def.radius, up = p.clone().normalize()
         planet.ground(up, n)
-        const k = (h - planet.def.sea) / (planet.def.bumps * 1.5)
-        if (h <= planet.def.sea + 0.05) color.set(c.low)
-        else { color.set(c.low).lerp(mix.set(c.mid), smooth(0.1, 0.45, k)).lerp(mix.set(c.high), smooth(0.6, 0.95, k)).lerp(mix.set(c.rock), smooth(0.9, 0.78, n.dot(up)) || (n.dot(up) < 0.78 ? 1 : 0)) }
+        this.tint(h, n.dot(up), color)
         const g = 0.95 + 0.1 * Math.abs(Math.sin((i0 + i) * 12.98 + (j0 + j) * 78.23 + f))
         col.push(color.r * g, color.g * g, color.b * g)
       }
@@ -284,7 +301,8 @@ export class View {
   private from = { pos: v3(), quat: new THREE.Quaternion() }
   private scale = 1; private slow = 0; private quick = 0
   private sky: Sky; private time = 0
-  private fog = new THREE.Fog(0, 100, 900)
+  /** Only its colour counts. How thick the air is, is decided in air.ts. */
+  private fog = new THREE.Fog(0)
   private post: Post
   private dust = new Particles()
   private smoke = 0; private trail = 0
@@ -527,14 +545,17 @@ export class View {
     // Sky, fog and light follow where you are.
     const local = v3().subVectors(cam.position, g.center), alt = local.length() - g.phys.planet.def.radius, up = local.normalize()
     this.up.copy(up)
-    // On foot the sun never sinks below about 20 degrees for whoever is looking, so there is no dark half to stumble round.
+    // On foot the sun never sinks below about 14 degrees for whoever is looking: far places have a long evening, but there is no dark half to stumble round.
     const sd = v3().copy(this.sunDir), low = smooth(620, 60, alt)
-    if (sd.dot(up) < 0.35 && low > 0) sd.addScaledVector(up, (0.35 - sd.dot(up)) * low).normalize()
+    if (sd.dot(up) < LOWEST && low > 0) { const h = lerp(sd.dot(up), LOWEST, low); sd.addScaledVector(up, -sd.dot(up)); if (sd.lengthSq() < 1e-4) sd.set(up.y, up.z, -up.x).cross(up); sd.setLength(Math.sqrt(1 - h * h)).addScaledVector(up, h) }
     this.time += dt
-    const out = this.sky.update(this.scene, g.phys.planet, v3().subVectors(cam.position, g.center), up, sd, alt, this.time, g.rules.dark * (1 - smooth(200, 700, alt)), g.edge ? 0.86 : 0)
-    { const k = g.rules.dark; this.sun.intensity = 3.4 * (1 - k * 0.86); this.sun.color.set(0xffe2b8).lerp(MOON, k); this.hemi.intensity = 0.25 + k * 0.12 + out * 0.9 }
+    const out = this.sky.update(this.scene, g.phys.planet, v3().subVectors(cam.position, g.center), up, sd, alt, this.time, g.rules.dark * (1 - smooth(200, 700, alt)), g.edge ? 0.86 : 0, this.fx.haze), dusk = this.sky.dusk
+    { const k = g.rules.dark; this.sun.intensity = 3.4 * (1 - k * 0.86); sunlight(dusk, this.sun.color).lerp(MOON, k); this.hemi.intensity = 0.25 + k * 0.12 + out * 0.9 }
+    { // light thrown back by the ground
+      const el = Math.max(0, sd.dot(up)), b = surf.uBounce.value, here = this.planets.find((p) => p.planet === g.phys.planet)!
+      b.copy(here.underfoot(v3().subVectors(cam.position, g.center))).multiply(this.sun.color).multiplyScalar(this.fx.bounce * (this.sun.intensity / Math.PI) * Math.max(0.3, el) * 2.6 * smooth(260, 30, alt)); surf.uUp.value.copy(up); surf.uBand.value = Math.min(0.2, el * 0.62)
+    }
     this.fog.color.copy(this.sky.haze)
-    this.fog.near = lerp(110, 4000, out); this.fog.far = lerp(620, 14000, out)
     this.stars.position.copy(cam.position); (this.stars.material as THREE.PointsMaterial).opacity = Math.max(out, g.rules.dark) * 0.95
     this.hemi.position.copy(up); this.hemi.color.set(g.phys.planet.def.colors.sky).lerp(WHITE, 0.55)
     const mid = g.aboard ? at.ship : cam.position
@@ -763,6 +784,8 @@ export class View {
 }
 /** Half the width of the ground that gets shadows, metres. */
 const REACH = 46
+/** Sine of the lowest the sun gets on foot. */
+const LOWEST = 0.24
 const RING = new THREE.RingGeometry(0.93, 1, 40).rotateX(-Math.PI / 2)
 const PEBBLE = new THREE.IcosahedronGeometry(1, 1)
 const BIT = new THREE.BoxGeometry(1, 1, 1), WHITE = new THREE.Color(0xffffff), MOON = new THREE.Color(0x8fb4ff)
