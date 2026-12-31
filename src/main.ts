@@ -1,0 +1,97 @@
+import { Quaternion } from 'three'
+import { flatten, v3 } from './core/math'
+import { GUIDE } from './data/guide'
+import { View } from './render/view'
+import { Bot } from './sim/bot'
+import { Game, TICK } from './sim/game'
+import type { Input } from './sim/input'
+import { Controls } from './ui/controls'
+import { Hud, $ } from './ui/hud'
+import { Sound } from './ui/sound'
+import { initPhysics } from './world/physics'
+
+async function boot() {
+  const play = $<HTMLButtonElement>('play')
+  await new Promise((r) => setTimeout(r, 30)) // let the menu paint first
+  await initPhysics()
+  const game = new Game(), canvas = $<HTMLCanvasElement>('view')
+  const view = new View(game, canvas), hud = new Hud(game, view), sound = new Sound(), controls = new Controls(canvas)
+  view.resize(); addEventListener('resize', () => view.resize())
+
+  // Settings, remembered in this browser.
+  const saved = (() => { try { return JSON.parse(localStorage.getItem('write-off/settings') ?? '{}') as Record<string, string> } catch { return {} } })()
+  const setting = (id: string, use: (v: number) => void) => {
+    const el = $<HTMLInputElement>(id)
+    if (saved[id]) el.value = saved[id]
+    use(+el.value)
+    el.addEventListener('input', () => { use(+el.value); saved[id] = el.value; try { localStorage.setItem('write-off/settings', JSON.stringify(saved)) } catch { /* private window */ } })
+  }
+  setting('sens', (v) => (controls.sensitivity = v)); setting('fov', (v) => (view.baseFov = v)); setting('shake', (v) => (view.shakeScale = v)); setting('vol', (v) => sound.setVolume(v))
+
+  play.disabled = false; play.textContent = 'Play'
+  play.onclick = () => { sound.start(); $('menu').hidden = true; $('hud').hidden = false; controls.play() }
+  $('full').onclick = () => { document.documentElement.requestFullscreen?.().catch(() => { $('note').hidden = false; $('note').textContent = 'This page is not allowed to go full screen here.' }) }
+  controls.onPause = () => { $('menu').hidden = false; play.textContent = 'Carry on'; $('blurb').textContent = 'Paused. The paperwork can wait.' }
+  addEventListener('keydown', (e) => { if (e.code === 'KeyP') $('stats').hidden = !$('stats').hidden })
+
+  // Remember where things were last tick, so frames between ticks are smooth.
+  const cur = { pos: v3(), quat: new Quaternion(), ship: v3(), shipQ: new Quaternion() }, old = { pos: v3(), quat: new Quaternion(), ship: v3(), shipQ: new Quaternion() }
+  const was = new Map<object, ReturnType<typeof v3>>()
+  const mark = () => {
+    old.pos.copy(cur.pos); old.quat.copy(cur.quat); old.ship.copy(cur.ship); old.shipQ.copy(cur.shipQ)
+    was.clear()
+    for (const g of game.grunts[game.body]) was.set(g, g.pos.clone())
+    for (const b of game.bullets) was.set(b, b.pos.clone())
+  }
+  const read = () => { game.camera(cur.pos, cur.quat); cur.ship.copy(game.ship.pos); cur.shipQ.copy(game.ship.quat) }
+  read(); mark()
+
+  const stats = { frames: 0, time: 0, slow: 0, fps: 60, warned: false }
+  const frame = (dt: number, bot?: () => Input) => {
+    const look = controls.takeLook(dt)
+    if (controls.playing || bot) {
+      if (!bot) game.look(look.yaw, look.pitch)
+      left = Math.min(left + dt, 0.1)
+      while (left >= TICK) {
+        const aboard = game.aboard
+        mark()
+        game.tick(bot ? bot() : controls.take())
+        read()
+        if (aboard !== game.aboard || game.events.some((e) => e.type === 'respawn')) mark()
+        left -= TICK
+        for (const e of game.events) {
+          const at = 'at' in e ? e.at : null
+          view.react(e); hud.react(e); sound.react(e, at ? at.distanceTo(view.camera.position) : 0)
+        }
+        game.events.length = 0
+      }
+    }
+    const a = game.pause > 0 ? 1 : left / TICK, pos = v3().lerpVectors(old.pos, cur.pos, a)
+    // On foot the view turns with the mouse at once instead of waiting for a tick.
+    const quat = game.aboard ? new Quaternion().slerpQuaternions(old.quat, cur.quat, a) : game.player.view()
+    view.draw(pos, quat, {
+      ship: v3().lerpVectors(old.ship, cur.ship, a), shipQ: new Quaternion().slerpQuaternions(old.shipQ, cur.shipQ, a),
+      grunt: (g) => v3().lerpVectors(was.get(g) ?? g.pos, g.pos, a), bullet: (i) => { const b = game.bullets[i]; return v3().lerpVectors(was.get(b) ?? b.pos, b.pos, a) },
+    }, dt, flatten(game.player.vel.clone(), game.player.up).length())
+    hud.draw(dt)
+    sound.hum(controls.playing && game.aboard && game.ship.state !== 'parked' ? 0.15 + Math.min(0.85, game.ship.vel.length() / 420) : 0)
+    if (controls.playing && controls.capture === 'no' && !stats.warned) { stats.warned = true; hud.say('Mouse capture is blocked here. Hold the mouse near an edge to keep turning.', 7) }
+    return pos
+  }
+
+  let left = 0, last = performance.now(), manual = false
+  const loop = (now: number) => {
+    if (manual) return
+    requestAnimationFrame(loop)
+    const dt = Math.min(0.1, (now - last) / 1000)
+    last = now
+    frame(dt)
+    if (controls.playing) { stats.frames++; stats.time += dt; if (dt > 0.034) stats.slow++; stats.fps += (1 / Math.max(dt, 0.001) - stats.fps) * 0.05 }
+    if (!$('stats').hidden) $('stats').textContent = `${stats.fps.toFixed(0)} fps now\n${(stats.frames / Math.max(stats.time, 0.01)).toFixed(0)} fps average\n${stats.slow} slow frames\nmouse captured: ${controls.locked ? 'yes' : 'no'}`
+  }
+  requestAnimationFrame(loop)
+
+  // For automated runs: drive the real page frame by frame.
+  Object.assign(window, { writeOff: { game, view, controls, GUIDE, stats, bot: new Bot(game), frame, manual: () => { manual = true }, v3 } })
+}
+boot().catch((e: Error) => { $('play').textContent = 'Could not start'; $('note').hidden = false; $('note').textContent = `The game could not start in this browser: ${e.message}` })

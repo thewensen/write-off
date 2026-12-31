@@ -1,0 +1,85 @@
+import { noInput, type Input } from '../sim/input'
+
+/** Keyboard and mouse. If the page is not allowed to capture the mouse, looking still works: move it, and hold it near an edge to keep turning. */
+export class Controls {
+  playing = false
+  locked = false
+  /** 'yes' captured, 'no' refused and using the fallback, '' not tried yet. */
+  capture: '' | 'yes' | 'no' = ''
+  sensitivity = 1
+  yaw = 0; pitch = 0
+  onPause: () => void = () => {}
+  private keys = new Set<string>()
+  private pressed = new Set<string>()
+  private fire = false
+  private at = { x: 0.5, y: 0.5 }
+
+  constructor(private el: HTMLElement) {
+    addEventListener('keydown', (e) => {
+      if (!this.playing || e.metaKey || (e.target as HTMLElement).tagName === 'INPUT') return
+      if (e.code === 'Escape') { if (!this.locked) this.pause(); return }
+      if (!e.repeat) this.pressed.add(e.code)
+      this.keys.add(e.code)
+      if (!/^F\d+$/.test(e.code)) e.preventDefault()
+    })
+    addEventListener('keyup', (e) => this.keys.delete(e.code))
+    addEventListener('blur', () => this.clear())
+    addEventListener('mousemove', (e) => {
+      if (!this.playing) return
+      this.at = { x: e.clientX / innerWidth, y: e.clientY / innerHeight }
+      // Some browsers report one absurd jump just after capture.
+      if (Math.abs(e.movementX) > 500 || Math.abs(e.movementY) > 500) return
+      const k = 0.0021 * this.sensitivity
+      this.yaw -= e.movementX * k; this.pitch -= e.movementY * k
+    })
+    addEventListener('mousedown', (e) => { if (this.playing && e.button === 0) { this.fire = true; if (!this.locked && this.capture !== 'no') this.lock() } })
+    addEventListener('mouseup', (e) => { if (e.button === 0) this.fire = false })
+    addEventListener('contextmenu', (e) => { if (this.playing) e.preventDefault() })
+    document.addEventListener('pointerlockchange', () => {
+      const was = this.locked
+      this.locked = document.pointerLockElement === this.el
+      if (this.locked) this.capture = 'yes'
+      else if (was && this.playing) this.pause()
+    })
+    document.addEventListener('pointerlockerror', () => this.refused())
+  }
+
+  private refused() { if (this.capture !== 'yes') this.capture = 'no' }
+  private lock() {
+    try {
+      if (!this.el.requestPointerLock) return this.refused()
+      const r = this.el.requestPointerLock() as unknown as Promise<void> | undefined
+      r?.catch?.((e: Error) => { if (e?.name !== 'SecurityError' && this.capture === 'yes') return; this.refused() })
+    } catch { this.refused() }
+  }
+  /** Call from a click. */
+  play() { this.clear(); this.playing = true; this.lock() }
+  pause() { this.playing = false; this.clear(); if (document.pointerLockElement) document.exitPointerLock(); this.onPause() }
+  private clear() { this.keys.clear(); this.pressed.clear(); this.fire = false; this.yaw = this.pitch = 0 }
+
+  /** Mouse travel since the last call, in radians. */
+  takeLook(dt: number) {
+    if (this.playing && !this.locked && this.capture === 'no') {
+      const push = (t: number) => (t < 0.12 ? (t - 0.12) / 0.12 : t > 0.88 ? (t - 0.88) / 0.12 : 0)
+      this.yaw -= push(this.at.x) * 2.4 * dt; this.pitch -= push(this.at.y) * 1.5 * dt
+    }
+    const k = this.keys, t = 2 * dt
+    if (k.has('ArrowLeft')) this.yaw += t; if (k.has('ArrowRight')) this.yaw -= t
+    if (k.has('ArrowUp')) this.pitch += t * 0.7; if (k.has('ArrowDown')) this.pitch -= t * 0.7
+    const out = { yaw: this.yaw, pitch: this.pitch }
+    this.yaw = this.pitch = 0
+    return out
+  }
+  /** Held keys. Presses are handed out once. */
+  take(): Input {
+    if (!this.playing) return noInput()
+    const k = this.keys, p = this.pressed, d = (a: string, b: string) => (k.has(a) ? 1 : 0) - (k.has(b) ? 1 : 0)
+    const i: Input = {
+      x: d('KeyD', 'KeyA'), z: d('KeyW', 'KeyS'), sprint: k.has('ShiftLeft') || k.has('ShiftRight'), fire: this.fire,
+      up: k.has('Space'), down: k.has('KeyC'), brake: k.has('KeyS'),
+      jump: p.has('Space'), reload: p.has('KeyR'), interact: p.has('KeyE'),
+    }
+    p.clear()
+    return i
+  }
+}

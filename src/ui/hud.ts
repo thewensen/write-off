@@ -1,0 +1,99 @@
+import { PISTOL, PLAYER } from '../data/tuning'
+import { GUIDE } from '../data/guide'
+import { v3, type V3 } from '../core/math'
+import type { Game, GameEvent } from '../sim/game'
+import type { View } from '../render/view'
+
+export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+
+export class Hud {
+  private mark = 0; private hurt = 0; private from: V3 | null = null; private flash = ''; private flashT = 0
+  private nums: { el: HTMLElement; at: V3; t: number }[] = []
+  private cache = new Map<string, string>()
+  constructor(private g: Game, private view: View) {}
+
+  private text(id: string, s: string) { if (this.cache.get(id) !== s) { this.cache.set(id, s); $(id).textContent = s } }
+  private two(id: string, big: string, small: string) {
+    const s = big + '|' + small
+    if (this.cache.get(id) === s) return
+    this.cache.set(id, s); const sm = document.createElement('small'); sm.textContent = small; $(id).replaceChildren(big, sm)
+  }
+  say(s: string, t = 2.2) { this.flash = s; this.flashT = t }
+
+  react(e: GameEvent) {
+    if (e.type === 'hit') {
+      this.mark = e.kill ? 1.5 : 1
+      $('mark').style.setProperty('filter', e.kill ? 'hue-rotate(0) drop-shadow(0 0 3px red)' : 'none')
+      for (const b of $('mark').children) (b as HTMLElement).style.background = e.kill ? '#ff5a3c' : e.crit ? '#ffe14a' : '#fff'
+      const el = document.createElement('div')
+      el.className = e.crit ? 'num crit' : 'num'; el.textContent = e.crit ? `${e.damage}!` : `${e.damage}`
+      $('hud').append(el); this.nums.push({ el, at: e.at.clone(), t: 0 })
+    }
+    if (e.type === 'hurt') { this.hurt = e.shield ? 0.45 : 0.9; this.from = e.from.clone() }
+    if (e.type === 'noSpot') this.say('Nowhere flat to land here. Try a bit further on.')
+    if (e.type === 'goal' && this.g.goal >= GUIDE.length) this.say('That is the whole test. Stay as long as you like.', 6)
+  }
+
+  private wayPoint(): { at: V3; name: string } | null {
+    const { g } = this, w = g.goal < GUIDE.length ? GUIDE[g.goal].where(g) : g.aboard ? null : 'ship'
+    const site = (b: number, id: string) => { const p = g.bodies[b].planet, s = p.site(id); return { at: s.dir.clone().multiplyScalar(p.def.radius + s.height + 5).add(p.center), name: s.name } }
+    if (w === 'camp') return site(0, 'camp')
+    if (w === 'camp2') return site(1, 'camp')
+    if (w === 'ship') return { at: g.ship.pos.clone().addScaledVector(g.ship.up(), 4), name: 'Your ship' }
+    if (w === 'planet') return { at: g.bodies[1].planet.center.clone(), name: g.bodies[1].planet.def.name }
+    return null
+  }
+
+  draw(dt: number) {
+    const { g, view } = this, p = g.player
+    // Waypoint, pinned to the edge of the screen when it is out of view.
+    const w = this.wayPoint(), way = $('way')
+    way.hidden = !w
+    if (w) {
+      const s = view.toScreen(w.at)
+      let x = s.x - 0.5, y = s.y - 0.5
+      if (s.behind) { x = -x; y = Math.abs(y) + 0.5 }
+      const k = Math.max(Math.abs(x) / 0.42, Math.abs(y) / (y > 0 ? 0.26 : 0.38), 1)
+      way.style.left = `${(x / k + 0.5) * 100}%`; way.style.top = `${(y / k + 0.5) * 100}%`
+      const d = w.at.distanceTo(view.camera.position)
+      this.text('way', `${w.name}  ${d > 1500 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m'}`)
+    }
+    this.two('goal', g.goal < GUIDE.length ? GUIDE[g.goal].text(g) : 'Test complete. The camps refill when you leave.', g.phys.planet.def.name)
+
+    $('cross').hidden = g.aboard || p.dead > 0
+    const gap = 5 + (p.bloom + (Math.abs(p.vel.length()) > 7 ? 0.006 : 0)) * 620, c = $('cross').children as HTMLCollectionOf<HTMLElement>
+    c[0].style.left = `${-gap - 9}px`; c[1].style.left = `${gap}px`; c[2].style.top = `${-gap - 9}px`; c[3].style.top = `${gap}px`
+    this.mark = Math.max(0, this.mark - dt * 5)
+    $('mark').style.opacity = String(Math.min(1, this.mark * 1.5)); $('mark').style.transform = `scale(${1 + this.mark * 0.3})`
+    this.hurt = Math.max(0, this.hurt - dt * 1.6)
+    $('hurt').style.opacity = String(Math.max(this.hurt * 0.8, p.health < 25 && !g.aboard ? 0.45 : 0))
+    const from = $('from')
+    from.style.opacity = String(Math.min(1, this.hurt * 1.6))
+    if (this.from && this.hurt > 0) {
+      const d = v3().subVectors(this.from, g.center).sub(p.pos), r = v3().crossVectors(p.facing, p.up)
+      from.style.transform = `rotate(${Math.atan2(d.dot(r), d.dot(p.facing))}rad)`
+    }
+    $('life').hidden = $('ammo').hidden = g.aboard
+    $('shield').style.width = `${(p.shield / PLAYER.shield) * 100}%`; $('health').style.width = `${Math.max(0, p.health / PLAYER.health) * 100}%`
+    this.two('ammo', p.reloading > 0 ? '…' : `${p.ammo}`, p.reloading > 0 ? 'Reloading' : `of ${PISTOL.mag}  ${PISTOL.name}`)
+    $('dead').hidden = p.dead <= 0
+
+    const s = g.ship, fly = $('fly')
+    fly.hidden = !g.aboard
+    if (g.aboard) {
+      const alt = g.phys.planet.altitude(v3().subVectors(s.pos, g.center))
+      this.two('fly', `${Math.round(s.vel.length())} m/s   ${Math.round(Math.max(0, alt - 1.5))} m up`, s.state === 'parked' ? 'W or Space to take off, E to get out' : s.state === 'landing' ? 'Landing' : s.canLand(g.phys) ? 'E to land' : 'W faster, S brake, Shift boost')
+    }
+    this.flashT -= dt
+    const tip = this.flashT > 0 ? this.flash : g.nearShip() && !p.dead ? 'E to board' : ''
+    $('tip').hidden = !tip; this.text('tip', tip)
+
+    this.nums = this.nums.filter((n) => {
+      n.t += dt
+      if (n.t > 0.7) { n.el.remove(); return false }
+      const q = view.toScreen(n.at)
+      n.el.style.left = `${q.x * 100}%`; n.el.style.top = `calc(${q.y * 100}% - ${20 + n.t * 60}px)`; n.el.style.opacity = String(q.behind ? 0 : 1 - Math.max(0, n.t - 0.35) * 2.8)
+      return true
+    })
+  }
+}
