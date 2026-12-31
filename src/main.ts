@@ -37,12 +37,14 @@ async function boot() {
     document.body.classList.toggle('touch', on)
     Object.assign(WORDS, on ? TOUCH_WORDS : keyWords)
   }
-  useTouch(matchMedia('(pointer: coarse)').matches)
+  // Any real touch turns the thumbs on. Never ask the click: iOS reports a tap's click as a mouse (WebKit bug).
+  const phone = matchMedia('(pointer: coarse)').matches || matchMedia('(hover: none)').matches
+  let touched = -1e9
+  useTouch(phone)
+  document.addEventListener('touchstart', () => { touched = performance.now(); if (!controls.touching) useTouch(true) }, { capture: true, passive: true })
   if (!document.documentElement.requestFullscreen) $('full').hidden = true
-  play.onclick = (e) => {
-    // Whatever pressed Play is what you are playing with.
-    const kind = (e as PointerEvent).pointerType
-    if (kind === 'touch' || kind === 'mouse') useTouch(kind === 'touch')
+  play.onclick = () => {
+    useTouch(phone || performance.now() - touched < 2000)
     sound.start(); $('menu').hidden = true; $('hud').hidden = false; controls.play()
   }
   $('full').onclick = () => { document.documentElement.requestFullscreen?.().catch(() => { $('note').hidden = false; $('note').textContent = 'This page is not allowed to go full screen here.' }) }

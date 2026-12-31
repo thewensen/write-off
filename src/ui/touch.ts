@@ -18,37 +18,41 @@ export class Touch {
   private last = ''
 
   constructor(private root: HTMLElement, onPause: () => void) {
-    const stop = (e: Event) => { if (e.cancelable) e.preventDefault() }
-    // iOS: no page scroll, zoom, text loupe or callout while playing.
-    for (const t of ['touchstart', 'touchmove', 'touchend', 'gesturestart']) root.addEventListener(t, stop, { passive: false })
-    root.addEventListener('pointerdown', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-b]')
+    // Touch events, not pointer events: they are the oldest and steadiest road on iOS.
+    // Cancelling them also stops page scroll, zoom, the text loupe and made-up mouse events.
+    const each = (type: string, fn: (t: globalThis.Touch) => void) => root.addEventListener(type, (e) => {
+      if (e.cancelable) e.preventDefault()
+      for (const t of Array.from((e as TouchEvent).changedTouches)) fn(t)
+    }, { passive: false })
+    root.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false })
+    each('touchstart', (t) => {
+      const b = (t.target as HTMLElement).closest<HTMLElement>('[data-b]')
       if (b?.dataset.b === 'pause') { onPause(); return }
       const button = b?.dataset.b as Button | undefined
       if (button) { b!.classList.add('on'); this.held.add(button); this.pressed.add(button) }
-      const stick = !button && e.clientX < innerWidth * 0.45 && ![...this.fingers.values()].some((f) => f.role === 'stick')
-      this.fingers.set(e.pointerId, { role: stick ? 'stick' : 'look', button, x: e.clientX, y: e.clientY })
-      if (stick) this.knob(e.clientX, e.clientY, 0, 0)
+      const stick = !button && t.clientX < innerWidth * 0.45 && ![...this.fingers.values()].some((f) => f.role === 'stick')
+      this.fingers.set(t.identifier, { role: stick ? 'stick' : 'look', button, x: t.clientX, y: t.clientY })
+      if (stick) this.knob(t.clientX, t.clientY, 0, 0)
     })
-    root.addEventListener('pointermove', (e) => {
-      const f = this.fingers.get(e.pointerId)
+    each('touchmove', (t) => {
+      const f = this.fingers.get(t.identifier)
       if (!f) return
       if (f.role === 'stick') {
-        let dx = e.clientX - f.x, dy = e.clientY - f.y
+        let dx = t.clientX - f.x, dy = t.clientY - f.y
         const len = Math.hypot(dx, dy)
         if (len > STICK) { dx *= STICK / len; dy *= STICK / len }
         this.x = dx / STICK; this.z = -dy / STICK
         this.knob(f.x, f.y, dx, dy)
-      } else { this.yaw -= (e.clientX - f.x) * 0.0062; this.pitch -= (e.clientY - f.y) * 0.005; f.x = e.clientX; f.y = e.clientY }
+      } else { this.yaw -= (t.clientX - f.x) * 0.0062; this.pitch -= (t.clientY - f.y) * 0.005; f.x = t.clientX; f.y = t.clientY }
     })
-    const up = (e: PointerEvent) => {
-      const f = this.fingers.get(e.pointerId)
+    const up = (t: globalThis.Touch) => {
+      const f = this.fingers.get(t.identifier)
       if (!f) return
-      this.fingers.delete(e.pointerId)
+      this.fingers.delete(t.identifier)
       if (f.role === 'stick') { this.x = this.z = 0; this.rest() }
       if (f.button) { this.held.delete(f.button); root.querySelector(`[data-b=${f.button}]`)!.classList.remove('on') }
     }
-    root.addEventListener('pointerup', up); root.addEventListener('pointercancel', up)
+    each('touchend', up); each('touchcancel', up)
   }
 
   private knob(x: number, y: number, dx: number, dy: number) {

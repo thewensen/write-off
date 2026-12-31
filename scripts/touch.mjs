@@ -14,6 +14,8 @@ const check = (name, ok, info = '') => { console.log(ok ? 'ok  ' : 'FAIL', name,
 async function run(name, width, height) {
   const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 })
   const page = await ctx.newPage(), errors = []
+  // iOS WebKit says pointerType "mouse" on the click that follows a tap. Imitate that.
+  await page.addInitScript(() => { const d = Object.getOwnPropertyDescriptor(PointerEvent.prototype, 'pointerType'); Object.defineProperty(PointerEvent.prototype, 'pointerType', { get() { return this.type === 'click' ? 'mouse' : d.get.call(this) } }) })
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto('http://localhost:4189/')
   await page.waitForFunction(() => window.writeOff && !document.getElementById('play').disabled, null, { timeout: 60000 })
@@ -28,6 +30,8 @@ async function run(name, width, height) {
   const mid = (b) => page.evaluate((b) => { const r = document.querySelector(`[data-b=${b}]`).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }, b)
   const wait = (t) => page.waitForTimeout(t)
   const a = await s()
+  check(`${name}: buttons show after Play`, await page.isVisible('[data-b=fire]'))
+  if (!(await page.isVisible('[data-b=fire]'))) return ctx.close()
   // Three thumbs' worth at once: run, hold fire, drag the fire button to turn.
   await down(1, 80, height - 90); await move(1, 80, height - 150); await wait(500)
   const run1 = await s(); check(`${name}: stick sprints`, run1.v > 8, run1.v.toFixed(1) + ' m/s')

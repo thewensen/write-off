@@ -37,6 +37,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 #menu>div{width:min(680px,100%)}
 h1{font-size:clamp(44px,9vw,84px);line-height:1;letter-spacing:-.02em;transform:rotate(-2deg);color:var(--gold);text-shadow:4px 4px 0 var(--red)}
 #menu p{margin:14px 0;font-weight:500}
+#build{font-size:13px;opacity:.75}
 #menu dl{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:6px 14px;margin:18px 0;font-size:15px}
 dt{color:var(--gold)}dd{font-weight:500}
 button{font-family:inherit;font-weight:800;font-size:20px;line-height:1;color:#1d2430;background:var(--gold);border:0;border-radius:6px;padding:15px 30px;cursor:pointer}
@@ -63,7 +64,8 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 .touch .keys,body:not(.touch) .thumbs{display:none!important}
 @media(orientation:landscape) and (max-height:460px){h1{font-size:40px}#menu{padding:12px 20px}#menu dl,#menu p{margin:8px 0}.set{margin-top:10px}}
 [hidden]{display:none!important}
-@media(max-width:600px){#menu dl{grid-template-columns:auto 1fr}}
+@media(max-width:600px){#build{font-size:13px;opacity:.75}
+#menu dl{grid-template-columns:auto 1fr}}
 </style>
 </head>
 <body>
@@ -103,6 +105,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
     <label for="vol">Volume <input id="vol" type="range" min="0" max="1" step="0.05" value="0.7"></label>
   </div>
   <p id="note" hidden></p>
+  <p id="build">Build 3, <span class="keys">keyboard and mouse</span><span class="thumbs">touch controls</span></p>
 </div></div>
 <script type="module" src="/src/main.ts"></script>
 </body>

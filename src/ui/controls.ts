@@ -28,7 +28,7 @@ export class Controls {
       if (!/^F\d+$/.test(e.code)) e.preventDefault()
     })
     addEventListener('keyup', (e) => this.keys.delete(e.code))
-    addEventListener('blur', () => this.clear())
+    addEventListener('blur', () => { if (!this.touching) this.clear() })
     addEventListener('mousemove', (e) => {
       if (!this.playing || this.touching) return
       this.at = { x: e.clientX / innerWidth, y: e.clientY / innerHeight }
