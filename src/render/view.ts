@@ -20,7 +20,8 @@ class PlanetView {
   private halo: THREE.Mesh
   constructor(readonly planet: Planet) {
     this.root.position.copy(planet.center)
-    const land = surface({ skin: 'earth', size: 3.2, grain: 0.55, bump: 0.8, ground: true, extra: { vertexColors: true } })
+    const ground = { sea: planet.def.radius + planet.def.sea, water: planet.def.colors.sea }
+    const land = surface({ skin: 'earth', size: 3.2, grain: 0.55, bump: 0.8, ground, rough: 0.9, extra: { vertexColors: true } })
     const size = GRID / CHUNKS
     for (let f = 0; f < 6; f++) for (let cy = 0; cy < CHUNKS; cy++) for (let cx = 0; cx < CHUNKS; cx++) {
       const geo = this.patch([f], cx * size, cy * size, size, 1), dir = v3()
@@ -29,7 +30,7 @@ class PlanetView {
       mesh.receiveShadow = true
       this.near.add(mesh); this.chunks.push({ mesh, dir })
     }
-    this.far = new THREE.Mesh(this.patch([0, 1, 2, 3, 4, 5], 0, 0, GRID, 4), surface({ skin: 'earth', size: 90, grain: 0.7, bump: 0.8, ground: true, extra: { vertexColors: true, fog: false } }))
+    this.far = new THREE.Mesh(this.patch([0, 1, 2, 3, 4, 5], 0, 0, GRID, 4), surface({ skin: 'earth', size: 90, grain: 0.7, bump: 0.8, ground, rough: 0.9, extra: { vertexColors: true, fog: false } }))
     this.halo = new THREE.Mesh(new THREE.SphereGeometry(planet.def.radius * 1.09, 48, 32), new THREE.MeshBasicMaterial({ color: planet.def.colors.sky, transparent: true, opacity: 0.22, side: THREE.BackSide, depthWrite: false, fog: false }))
     this.near.add(...this.props())
     this.root.add(this.near, this.far, this.halo)
@@ -47,7 +48,7 @@ class PlanetView {
         const h = p.length() - planet.def.radius, up = p.clone().normalize()
         planet.ground(up, n)
         const k = (h - planet.def.sea) / (planet.def.bumps * 1.5)
-        if (h <= planet.def.sea + 0.05) color.set(c.sea)
+        if (h <= planet.def.sea + 0.05) color.set(c.low)
         else { color.set(c.low).lerp(mix.set(c.mid), smooth(0.1, 0.45, k)).lerp(mix.set(c.high), smooth(0.6, 0.95, k)).lerp(mix.set(c.rock), smooth(0.9, 0.78, n.dot(up)) || (n.dot(up) < 0.78 ? 1 : 0)) }
         const g = 0.95 + 0.1 * Math.abs(Math.sin((i0 + i) * 12.98 + (j0 + j) * 78.23 + f))
         col.push(color.r * g, color.g * g, color.b * g)
@@ -76,11 +77,11 @@ class PlanetView {
     const full = (p: Prop, m: THREE.Matrix4) => m.compose(p.pos, p.quat, v3(p.half.x * 2, p.half.y * 2, p.half.z * 2))
     const cube = new THREE.BoxGeometry(1, 1, 1)
     const paint: Record<string, number> = { crate: 0xd98032, wall: 0x8f9ba3, hut: 0xe4dcc8, tower: 0xc4473a, pad: 0x5d6970, plinth: 0xf3efe4 }
-    make(['crate', 'wall', 'hut', 'tower', 'pad', 'plinth'], cube, (p) => paint[p.kind], full)
+    make(['crate', 'wall', 'hut', 'tower', 'pad', 'plinth'], cube, (p) => paint[p.kind], full, { rough: 0.6, metal: 0.02 })
     make(['hut'], cube, () => 0x9c3f35, (p, m) => m.compose(p.pos.clone().add(v3(0, p.half.y + 0.12, 0).applyQuaternion(p.quat)), p.quat, v3(p.half.x * 2.25, 0.35, p.half.z * 2.25)))
-    make(['rock'], new THREE.DodecahedronGeometry(1), () => c.rock, (p, m) => m.compose(p.pos, p.quat, v3(p.half.x, p.half.x, p.half.x)), { skin: 'earth', size: 3, grain: 0.9, bump: 1.3 })
-    make(['tree'], cube, () => 0x6b4a35, full, { skin: 'earth', size: 0.9, grain: 1, bump: 1 })
-    make(['tree'], new THREE.ConeGeometry(1, 2, 6), () => c.leaf, (p, m) => m.compose(p.pos.clone().add(v3(0, p.half.y + 1.1, 0).applyQuaternion(p.quat)), p.quat, v3(1.5 + p.tint, 1.5 + p.half.y * 0.45, 1.5 + p.tint)), { skin: 'earth', size: 1.6, grain: 1, bump: 1.4 })
+    make(['rock'], new THREE.DodecahedronGeometry(1), () => c.rock, (p, m) => m.compose(p.pos, p.quat, v3(p.half.x, p.half.x, p.half.x)), { skin: 'earth', size: 3, grain: 0.9, bump: 1.3, rough: 0.85 })
+    make(['tree'], cube, () => 0x6b4a35, full, { skin: 'earth', size: 0.9, grain: 1, bump: 1, rough: 0.9 })
+    make(['tree'], new THREE.ConeGeometry(1, 2, 6), () => c.leaf, (p, m) => m.compose(p.pos.clone().add(v3(0, p.half.y + 1.1, 0).applyQuaternion(p.quat)), p.quat, v3(1.5 + p.tint, 1.5 + p.half.y * 0.45, 1.5 + p.tint)), { skin: 'earth', size: 1.6, grain: 1, bump: 1.4, rough: 0.6 })
     return out
   }
 
@@ -101,11 +102,11 @@ class GruntView {
   readonly root = new THREE.Group()
   private body = new THREE.Group()
   private legs: THREE.Mesh[] = []
-  private mats: THREE.MeshLambertMaterial[]
+  private mats: THREE.MeshStandardMaterial[]
   private walk = 0
   private glow: THREE.Mesh
   constructor() {
-    const coat = flat(0xc93f2e, { size: 1.1 }), skin = flat(0xf0c08a, { skin: 'earth', size: 0.8, grain: 0.3, bump: 0.2 }), dark = flat(0x35302f, { size: 1.1 })
+    const coat = flat(0xc93f2e, { size: 1.1, rough: 0.8 }), skin = flat(0xf0c08a, { skin: 'earth', size: 0.8, grain: 0.3, bump: 0.2, rough: 0.55 }), dark = flat(0x35302f, { size: 1.1, rough: 0.5 })
     this.mats = [coat, skin, dark]
     const torso = box(0.72, 0.72, 0.42, coat, 0, 1.12, 0), head = box(0.4, 0.42, 0.4, skin, 0, 1.68, 0)
     const visor = box(0.44, 0.13, 0.1, new THREE.MeshBasicMaterial({ color: 0xffe14a }), 0, 1.7, -0.19)
@@ -138,8 +139,8 @@ class GruntView {
 }
 
 function buildShip() {
-  const g = new THREE.Group(), hull = flat(0xf2b632), dark = flat(0x3a4149), pale = flat(0xe9e4d6)
-  g.add(box(2.6, 1.5, 6.2, hull), box(1.8, 0.9, 2.2, pale, 0, 0.35, -3.6), box(1.7, 0.75, 1.6, flat(0x5fc4d8), 0, 1, -1.9))
+  const g = new THREE.Group(), hull = flat(0xf2b632, { rough: 0.38, metal: 0.05 }), dark = flat(0x3a4149, { rough: 0.45, metal: 0.4 }), pale = flat(0xe9e4d6, { rough: 0.4, metal: 0.05 })
+  g.add(box(2.6, 1.5, 6.2, hull), box(1.8, 0.9, 2.2, pale, 0, 0.35, -3.6), box(1.7, 0.75, 1.6, flat(0x5fc4d8, { rough: 0.12, grain: 0.1, bump: 0.05 }), 0, 1, -1.9))
   g.add(box(7.6, 0.28, 2.2, hull, 0, 0.1, 1), box(0.3, 1.9, 1.5, dark, -3.6, 0.5, 1.4), box(0.3, 1.9, 1.5, dark, 3.6, 0.5, 1.4))
   for (const x of [-1.5, 1.5]) g.add(box(0.95, 0.95, 2.4, dark, x, 0.2, 2.7), box(0.3, 1.1, 0.3, dark, x * 0.8, -1, -1.4), box(0.3, 1.1, 0.3, dark, x * 0.8, -1, 1.8))
   const flames = [-1.5, 1.5].map((x) => { const f = new THREE.Mesh(new THREE.ConeGeometry(0.4, 1, 7), new THREE.MeshBasicMaterial({ color: 0x8fe9ff, fog: false })); f.rotation.x = Math.PI / 2; f.position.set(x, 0.2, 4); g.add(f); return f })
@@ -195,7 +196,7 @@ export class View {
     this.stars.frustumCulled = false
     this.scene.add(this.stars)
 
-    const steel = flat(0x4b5560, { size: 0.35, grain: 0.7 }), grip = flat(0x8d4f2d, { size: 0.3 }), trim = flat(0xf2b632, { size: 0.35, grain: 0.7 })
+    const steel = flat(0x4b5560, { size: 0.35, grain: 0.7, rough: 0.35, metal: 0.6 }), grip = flat(0x8d4f2d, { size: 0.3, rough: 0.7 }), trim = flat(0xf2b632, { size: 0.35, grain: 0.7, rough: 0.35, metal: 0.1 })
     this.slide = box(0.09, 0.09, 0.42, steel, 0, 0.055, -0.1)
     this.gun.add(this.slide, box(0.07, 0.06, 0.36, trim, 0, -0.015, -0.08), box(0.075, 0.2, 0.1, grip, 0, -0.12, 0.07), box(0.02, 0.03, 0.03, trim, 0, 0.115, -0.28))
     this.muzzle = new THREE.Mesh(new THREE.OctahedronGeometry(0.11), new THREE.MeshBasicMaterial({ color: 0xffe9a0, fog: false }))
