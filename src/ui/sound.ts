@@ -1,154 +1,186 @@
 import type { GameEvent } from '../sim/game'
-/** How each person sounds: pitch, how much it wanders, how fast they talk. */
-const VOICE: Partial<Record<string, { f: number; wide: number; gap: number; type: OscillatorType; bend: number; gain: number; air: number }>> = {
-  fp: { f: 520, wide: 0.02, gap: 0.075, type: 'square', bend: 1, gain: 0.045, air: 0 }, od: { f: 190, wide: 0.035, gap: 0.1, type: 'sawtooth', bend: 0.9, gain: 0.07, air: 0.03 },
-  dez: { f: 330, wide: 0.06, gap: 0.062, type: 'triangle', bend: 1.12, gain: 0.13, air: 0.02 }, pell: { f: 128, wide: 0.018, gap: 0.12, type: 'sine', bend: 0.97, gain: 0.26, air: 0.012 },
-  gang: { f: 150, wide: 0.08, gap: 0.08, type: 'sawtooth', bend: 0.8, gain: 0.08, air: 0.05 }, tape: { f: 240, wide: 0.04, gap: 0.11, type: 'triangle', bend: 0.95, gain: 0.08, air: 0.08 },
-}
-/** All sound is made here from oscillators and noise. No audio files. */
+import file from '../assets/sounds.mp3?inline'
+import where from '../assets/sounds.json'
+
+type Name = keyof typeof where
+interface Play { gain?: number; /** Speed, and so pitch. */ rate?: number; /** Slide to this speed over `time`. */ to?: number; time?: number; /** Seconds from now. */ at?: number; /** Go round for this long instead of playing once. */ loop?: number; /** Let nothing above this through, in Hz. */ low?: number }
+/** How each person's radio clicks: pitch and how many times. */
+const RADIO: Partial<Record<string, [number, number]>> = { fp: [1.5, 2], od: [0.8, 1], dez: [1.2, 1], pell: [0.65, 1], gang: [0.7, 2], tape: [0.5, 1] }
+/** Notes as speeds of the one bell recording. */
+const note = (half: number) => 2 ** (half / 12)
+/** The sample rate the recordings are unpacked at. Lower than the device's own, which saves a third of the memory. */
+const RATE = 32000, VOICES = 26
+
+/** Plays real recordings, all kept in one small file. tools/sounds/build.py makes it and tools/sounds/SOURCES.md says where they come from. */
 export class Sound {
   volume = 0.7
   /** What the player holds, so shots sound right. */
   gun = 'pistol'
   private ctx: AudioContext | null = null
   private out!: GainNode
-  private noise!: AudioBuffer
-  private engine: { o: OscillatorNode; g: GainNode; f: BiquadFilterNode } | null = null
+  private all: AudioBuffer | null = null
+  /** Where the first sound's clock starts in the unpacked file. */
+  private zero = 0
+  private engine: { s: AudioBufferSourceNode; g: GainNode; f: BiquadFilterNode } | null = null
+  private last: Record<string, number> = {}
+  private busy = 0
+  // Set for each event, for every sound it makes.
+  private far = 1
+  private dull = 0
+  private pan = 0
 
   start() {
     if (this.ctx) { void this.ctx.resume(); return }
     try {
-      const c = (this.ctx = new AudioContext())
-      const squash = c.createDynamicsCompressor()
+      const c = (this.ctx = new AudioContext()), squash = c.createDynamicsCompressor()
+      squash.threshold.value = -16; squash.ratio.value = 5; squash.attack.value = 0.002; squash.release.value = 0.14
       this.out = c.createGain(); this.out.gain.value = this.volume; this.out.connect(squash).connect(c.destination)
-      this.noise = c.createBuffer(1, c.sampleRate, c.sampleRate)
-      const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
-      const o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter()
-      o.type = 'sawtooth'; f.type = 'lowpass'; g.gain.value = 0; o.connect(f).connect(g).connect(this.out); o.start()
-      this.engine = { o, g, f }
+      void this.unpack(c)
     } catch { this.ctx = null }
+  }
+  private async unpack(c: AudioContext) {
+    const bytes = () => Uint8Array.from(atob(file.slice(file.indexOf(',') + 1)), (x) => x.charCodeAt(0)).buffer
+    try {
+      const b = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(bytes()).catch(() => c.decodeAudioData(bytes()))
+      this.zero = Math.max(0, b.getChannelData(0).findIndex((v) => Math.abs(v) > 0.3)) / b.sampleRate; this.all = b
+      const s = c.createBufferSource(), g = c.createGain(), f = c.createBiquadFilter(), [from, long] = where.engine
+      s.buffer = b; s.loop = true; s.loopStart = this.zero + from; s.loopEnd = s.loopStart + long; f.type = 'lowpass'; g.gain.value = 0
+      s.connect(f).connect(g).connect(this.out); s.start(0, s.loopStart); this.engine = { s, g, f }
+    } catch (e) { console.warn('No sound:', e) }
   }
   setVolume(v: number) { this.volume = v; if (this.ctx) this.out.gain.value = v }
 
-  private tone(type: OscillatorType, from: number, to: number, time: number, gain: number, delay = 0) {
-    const c = this.ctx!, t = c.currentTime + delay, o = c.createOscillator(), g = c.createGain()
-    o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + time)
-    g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + time)
-    o.connect(g).connect(this.out); o.start(t); o.stop(t + time)
+  private play(name: Name, { gain = 1, rate = 1, to, time = 0.5, at = 0, loop = 0, low = 0 }: Play = {}) {
+    const c = this.ctx!, b = this.all, level = gain * this.far
+    if (!b || level < 0.012 || this.busy >= VOICES) return
+    const t = c.currentTime + at, s = c.createBufferSource(), g = c.createGain(), [from, long] = where[name], start = this.zero + from
+    s.buffer = b; s.playbackRate.setValueAtTime(rate, t); if (to) s.playbackRate.exponentialRampToValueAtTime(to, t + time)
+    g.gain.setValueAtTime(level, t)
+    let end: AudioNode = s
+    const cut = Math.min(low || 20000, this.dull || 20000)
+    if (cut < 14000) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; end = end.connect(f) }
+    end = end.connect(g)
+    if (this.pan) { const p = c.createStereoPanner(); p.pan.value = this.pan; end = end.connect(p) }
+    end.connect(this.out); this.busy++; s.onended = () => { this.busy--; g.disconnect() }
+    if (loop) { s.loop = true; s.loopStart = start; s.loopEnd = start + long; g.gain.setTargetAtTime(0, t + loop * 0.7, loop * 0.1); s.start(t, start); s.stop(t + loop) } else s.start(t, start, long)
   }
-  private hiss(freq: number, q: number, time: number, gain: number, delay = 0, type: BiquadFilterType = 'bandpass') {
-    const c = this.ctx!, t = c.currentTime + delay, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain()
-    s.buffer = this.noise; f.type = type; f.frequency.value = freq; f.Q.value = q
-    g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + time)
-    s.connect(f).connect(g).connect(this.out); s.start(t, Math.random() * 0.5, time + 0.02)
+  /** One of several takes, never the same twice running, each a little different in pitch. */
+  private any(takes: Name[], o: Play = {}) {
+    const key = takes[0]; let i = Math.floor(Math.random() * takes.length)
+    if (i === this.last[key]) i = (i + 1) % takes.length
+    this.last[key] = i; this.play(takes[i], { ...o, rate: (o.rate ?? 1) * (0.96 + Math.random() * 0.08) })
   }
+  private bells(halves: number[], gap: number, gain: number, at = 0) { halves.forEach((h, i) => this.play('bell', { rate: note(h), gain, at: at + i * gap })) }
+  private boom(size: number, gain = 1) { this.any(size > 2.5 ? ['boom0'] : ['boom1'], { gain, rate: Math.max(0.65, 1.2 - size * 0.07) }) }
 
-  react(e: GameEvent, distance: number) {
-    if (!this.ctx) return
-    const far = 1 / (1 + distance * 0.045)
+  /** distance in metres; side from -1, left, to 1, right. */
+  react(e: GameEvent, distance: number, side = 0) {
+    if (!this.ctx || !this.all) return
+    this.far = 1 / (1 + distance * 0.04); this.dull = distance > 12 ? Math.max(900, 16000 / (1 + (distance - 12) * 0.06)) : 0; this.pan = distance > 2 ? side * 0.7 : 0
     switch (e.type) {
-      case 'shot': {
+      case 'shot':
         if (!e.first) break
-        const k = this.gun
-        if (k === 'shotgun') { this.hiss(1100, 0.4, 0.3, 1.1, 0, 'lowpass'); this.tone('triangle', 150, 34, 0.22, 1.1); this.hiss(4200, 1, 0.05, 0.5); this.hiss(1500, 4, 0.06, 0.35, 0.34); this.hiss(1900, 4, 0.06, 0.35, 0.46) }
-        else if (k === 'rail') { this.tone('sawtooth', 1400, 60, 0.35, 0.7); this.hiss(2500, 0.6, 0.35, 0.8, 0, 'lowpass'); this.tone('sine', 90, 30, 0.4, 1) }
-        else if (k === 'rifle') { this.hiss(2100, 0.5, 0.09, 0.62, 0, 'lowpass'); this.tone('triangle', 260, 70, 0.07, 0.6); this.hiss(6200, 1, 0.025, 0.3) }
-        else if (k === 'launcher') { this.tone('sine', 190, 50, 0.25, 1); this.hiss(700, 0.6, 0.25, 0.7, 0, 'lowpass') }
-        else { this.hiss(1500, 0.5, 0.16, 0.8, 0, 'lowpass'); this.tone('triangle', 210, 48, 0.13, 0.9); this.hiss(5200, 1, 0.035, 0.4) }
+        this.far = 1; this.dull = this.pan = 0
+        if (this.gun === 'shotgun') { this.any(['shotgun0', 'shotgun1'], { gain: 1.5 }); this.play('pump', { gain: 0.9, at: 0.3 }) }
+        else if (this.gun === 'rail') this.any(['rail'])
+        else if (this.gun === 'rifle') this.any(['rifle0', 'rifle1', 'rifle2'], { gain: 1.25 })
+        else if (this.gun === 'launcher') this.any(['launcher'])
+        else this.any(['pistol0', 'pistol1'], { gain: 1.6 })
         break
-      }
       case 'hit':
-        this.tone('square', e.crit ? 1500 : 880, e.crit ? 1900 : 700, 0.05, 0.16)
-        if (e.crit) this.tone('sine', 2300, 2900, 0.1, 0.2, 0.02)
-        this.hiss(700, 1, 0.07, 0.45)
-        if (e.kill) { this.tone('triangle', 520, 90, 0.28, 0.5, 0.03); this.tone('sine', 660, 990, 0.12, 0.22, 0.08) }
+        this.far = Math.max(this.far, 0.6); this.dull = 0
+        if (e.crit) this.any(['crit'], { gain: 0.75 }); else this.any(['flesh0', 'flesh1'], { gain: 0.7 })
+        if (e.kill) this.any(['kill'], { gain: 0.9, at: 0.03 })
         break
+      case 'blocked': this.any(['metal0'], { gain: 0.7 }); this.any(['ric'], { gain: 0.5 }); break
       case 'enemyShot':
         if (!e.first) break
-        if (!e.armed) { this.tone('square', 700, 300, 0.07, 0.2 * far); break }
-        if (e.kind === 'longshot') { this.tone('sawtooth', 1100, 70, 0.4, 0.75 * far + 0.1); this.hiss(1800, 0.5, 0.45, 0.6 * far) }
-        else if (e.kind === 'rusher') { this.hiss(900, 0.5, 0.2, 0.75 * far, 0, 'lowpass'); this.tone('triangle', 170, 50, 0.15, 0.7 * far) }
-        else { this.tone('sawtooth', 420, 130, 0.12, 0.4 * far); this.hiss(1100, 1, 0.08, 0.35 * far) }
+        if (!e.armed) this.any(['zap'], { gain: 0.5 })
+        else if (e.kind === 'longshot') { this.far = this.far * 0.9 + 0.1; this.any(['rail'], { gain: 0.9, rate: 1.1 }) }
+        else if (e.kind === 'rusher') this.any(['shotgun0', 'shotgun1'], { gain: 0.8 })
+        else this.any(['rifle0', 'rifle1', 'pistol0'], { gain: 0.6, rate: 1.05 })
         break
-      // Each kind of enemy says what it is about to do in its own voice.
+      // Each kind of enemy gives away what it is about to do.
       case 'windup':
-        if (e.kind === 'longshot' && e.armed) { this.tone('sine', 520, 1900, 1.05, 0.22 * far + 0.06); for (const t of [1.05, 1.15, 1.25]) this.tone('square', 2100, 2100, 0.05, 0.14 * far + 0.05, t) }
-        else if (e.kind === 'rusher') { this.tone('sawtooth', 240, 620, 0.3, 0.3 * far); this.tone('sawtooth', 250, 640, 0.3, 0.2 * far, 0.02) }
-        else if (e.kind === 'doorman') { this.hiss(420, 6, 0.4, 0.6 * far); this.tone('square', 95, 150, 0.36, 0.24 * far) }
-        else if (e.kind === 'clerk') [1, 1.2, 1].forEach((f, i) => this.tone('square', 1500 * f, 1500 * f, 0.05, 0.09 * far, i * 0.08))
-        else if (e.kind === 'notary') [659, 880, 1109].forEach((f, i) => this.tone('sine', f, f, 0.5, 0.2 * far, i * 0.1))
-        else if (e.kind === 'bailiff') { this.tone('sawtooth', 70, 48, 0.7, 0.6 * far); this.hiss(300, 4, 0.6, 0.6 * far) }
-        else if (e.kind === 'skitter') [0, 0.05, 0.1, 0.15].forEach((t) => this.hiss(4200, 12, 0.03, 0.7 * far, t))
-        else if (e.kind === 'burrower') { this.tone('sine', 34, 70, 0.95, 0.9 * far); this.hiss(180, 1, 0.95, 1.1 * far, 0, 'lowpass') }
-        else this.tone('sine', 380, 900, 0.38, 0.28 * far)
+        if (e.kind === 'longshot' && e.armed) { this.far = this.far * 0.8 + 0.2; this.play('charge', { gain: 0.9, rate: 0.9, to: 3, time: 1.05, loop: 1.1 }); for (const at of [1.05, 1.15, 1.25]) this.play('click', { gain: 0.9, at, rate: 1.4 }) }
+        else if (e.kind === 'rusher') this.play('pump', { gain: 1.2, rate: 1.25 })
+        else if (e.kind === 'doorman') { this.play('metal1', { gain: 0.8, rate: 0.75 }); this.play('servo', { gain: 0.7, rate: 0.8 }) }
+        else if (e.kind === 'clerk') this.any(['keys'], { gain: 1 })
+        else if (e.kind === 'notary') this.bells([12, 17, 21], 0.1, 0.35)
+        else if (e.kind === 'bailiff') { this.play('growl', { rate: 0.75 }); this.play('metal1', { gain: 0.6, rate: 0.55, at: 0.1 }) }
+        else if (e.kind === 'skitter') this.any(['chitter'], { gain: 1.1, rate: 1.4 })
+        else if (e.kind === 'burrower') this.play('engine', { gain: 1.3, rate: 0.45, to: 0.9, time: 0.95, loop: 1.1, low: 500 })
+        else this.any(['cock'], { gain: 1, rate: 1.15 })
         break
-      case 'maul': if (e.size > 3) { this.tone('sine', 100, 25, 0.5, 1.2 * far); this.hiss(700, 0.4, 0.5, 1 * far, 0, 'lowpass'); if (e.kind === 'burrower') this.tone('sawtooth', 160, 60, 0.5, 0.5 * far) } else this.hiss(2400, 6, 0.08, 0.7 * far); break
-      case 'omen': if (e.what === 'storm') { this.tone('sawtooth', 60, 240, 3, 0.35); this.tone('sine', 480, 960, 3, 0.12) } else if (e.what === 'phone') { for (let i = 0; i < 12; i++) this.tone('square', i % 2 ? 880 : 1100, i % 2 ? 880 : 1100, 0.05, 0.12, (i % 6) * 0.06 + (i > 5 ? 0.8 : 0)) } else if (e.what === 'edge') { this.tone('sawtooth', 220, 30, 2.4, 0.5); this.hiss(400, 0.4, 2.4, 0.7, 0, 'lowpass') } else if (e.what === 'alarm') [0, 0.3, 0.6, 0.9].forEach((t) => this.tone('square', 880, 660, 0.24, 0.25, t)); else [220, 208, 196, 185].forEach((f, i) => this.tone('triangle', f, f, 0.6, 0.3, i * 0.35)); break
-      case 'zap': this.hiss(3800, 3, 0.18, 0.5 * far); this.tone('sawtooth', 110, 90, 0.2, 0.3 * far); break
-      case 'bolt': if (e.mine) { this.tone('square', 1200, 320, 0.09, 0.2); this.hiss(2600, 1, 0.05, 0.2) } else this.tone('sawtooth', 700, 200, 0.14, 0.3 * (1 / (1 + distance * 0.006))); break
-      case 'skyHit': this.tone('square', 900, 620, 0.06, 0.2); if (e.kill) { this.tone('sine', 120, 28, 0.6, 1); this.hiss(900, 0.4, 0.6, 0.8, 0, 'lowpass') } break
-      case 'aimed': this.tone('square', 1500, 1500, 0.06, 0.12); this.tone('square', 1500, 1500, 0.06, 0.12, 0.12); break
-      case 'hull': this.tone('triangle', 140, 50, 0.22, 0.9); this.hiss(500, 1, 0.16, 0.7); break
-      case 'charged': this.tone('sine', 1320, 1330, 0.12, 0.3); this.tone('sine', 1980, 1990, 0.1, 0.16, 0.02); break
-      case 'boom': this.tone('sine', 130, 26, 0.3 + e.size * 0.07, (0.5 + e.size * 0.2) * far); this.hiss(1000, 0.4, 0.2 + e.size * 0.08, 0.9 * far, 0, 'lowpass'); break
-      case 'meteor': this.tone('sawtooth', 1500, 180, 0.7, 0.28 * far + 0.08); break
-      case 'marked': this.tone('sine', 700, 690, 0.06, 0.14); break
-      case 'cash': [1760, 2349].forEach((f, i) => this.tone('sine', f, f, 0.09, 0.09 * far + 0.03, i * 0.05)); break
-      case 'drop': [523, 659, 784, 988, 1319].slice(0, 1 + e.rarity).forEach((f, i) => this.tone('triangle', f, f, 0.35, 0.22 * far + 0.06, i * 0.09)); if (e.rarity === 4) this.tone('sawtooth', 98, 196, 1.2, 0.3); break
-      case 'took': this.hiss(1500, 4, 0.08, 0.5); this.tone('triangle', 330, 494, 0.14, 0.25, 0.06); break
-      case 'mended': [0, 0.14, 0.28].forEach((t) => this.hiss(2600, 8, 0.05, 0.6, t)); this.tone('triangle', 294, 588, 0.3, 0.3, 0.4); break
-      case 'blocked': this.tone('square', 1250, 900, 0.05, 0.12); this.hiss(3400, 7, 0.09, 0.35); break
-      case 'grab': this.tone('sawtooth', 160, 900, 0.16, 0.35); this.hiss(1400, 3, 0.18, 0.6); this.tone('triangle', 130, 60, 0.2, 0.9, 0.05); this.tone('sine', 880, 1320, 0.12, 0.2, 0.18); break
-      case 'grabMiss': this.tone('square', 180, 140, 0.09, 0.14); break
-      case 'throw': this.hiss(700, 1.5, 0.2, 0.6); this.tone('sine', 300, 120, 0.18, 0.4); break
-      case 'slam': this.tone('sine', 120, 28, 0.45, 1.2 * far + 0.2); this.hiss(900, 0.4, 0.4, 0.9 * far, 0, 'lowpass'); this.hiss(3000, 5, 0.2, 0.4 * far, 0.02); break
-      case 'spent': this.tone('square', 500, 250, 0.12, 0.2); this.hiss(2000, 5, 0.06, 0.4, 0.08); break
-      case 'swap': this.hiss(1700, 5, 0.05, 0.4); this.hiss(1200, 5, 0.05, 0.35, 0.1); break
-      case 'down': this.tone('sawtooth', 300, 70, 0.6, 0.5); [0, 1, 2, 3, 4, 5].forEach((i) => this.tone('sine', 62, 40, 0.16, 0.8, i)); break
-      case 'up': [330, 495, 660].forEach((f, i) => this.tone('triangle', f, f * 1.02, 0.25, 0.35, i * 0.06)); break
-      case 'arrive': this.tone('sawtooth', 900, 90, 0.5, 0.25 * far); this.hiss(500, 0.6, 0.35, 0.5 * far, 0.4); break
-      case 'wave': [196, 196, 294].forEach((f, i) => this.tone('sawtooth', f, f, 0.2, 0.22, i * 0.13)); break
-      case 'settled': [392, 523, 659].forEach((f, i) => this.tone('triangle', f, f, 0.25, 0.28, i * 0.08)); break
-      case 'over': [330, 262, 196].forEach((f, i) => this.tone('triangle', f, f * 0.98, 0.45, 0.3, i * 0.22)); break
-      case 'style': if (e.styles.length) this.tone('sine', 990 + e.styles.length * 180, 1480 + e.styles.length * 180, 0.1, 0.14, 0.12); break
-      case 'hurt': if (e.shield) { this.tone('sine', 700, 220, 0.16, 0.4); this.hiss(3200, 3, 0.1, 0.25) } else { this.tone('triangle', 150, 55, 0.2, 0.8); this.hiss(420, 1, 0.12, 0.6) } break
-      case 'died': this.tone('sawtooth', 260, 40, 0.9, 0.45); break
-      case 'spark': this.hiss(2600, 2, 0.05, 0.25 * far); break
-      case 'reload': this.hiss(1900, 5, 0.05, 0.4); this.hiss(1300, 5, 0.06, 0.4, 0.42); break
-      case 'reloaded': this.hiss(2400, 4, 0.06, 0.5); this.tone('square', 300, 220, 0.04, 0.12); break
+      case 'maul': if (e.size > 3) { this.any(['thud'], { gain: 1.2, rate: 0.85 }); this.boom(1, 0.5); if (e.kind === 'burrower') this.play('growl', { rate: 0.8 }) } else this.any(['flesh0', 'flesh1'], { gain: 0.8, rate: 1.2 }); break
+      case 'omen':
+        if (e.what === 'storm') this.play('engine', { gain: 1.2, rate: 0.5, to: 1.5, time: 3, loop: 4 })
+        else if (e.what === 'phone') for (let i = 0; i < 16; i++) this.play('bell', { gain: 0.14, rate: i % 2 ? 3.6 : 3, at: (i % 8) * 0.06 + (i > 7 ? 1 : 0) }) // two bells and a hammer, as in an old telephone
+        else if (e.what === 'edge') { this.play('engine', { gain: 1.4, rate: 1.3, to: 0.3, time: 2.4, loop: 2.8 }); this.play('growl', { gain: 0.6, rate: 0.5 }) }
+        else if (e.what === 'alarm') for (let i = 0; i < 6; i++) this.play('bell', { gain: 0.4, rate: 1.7, at: i * 0.2 })
+        else this.bells([-7, -8, -9, -10], 0.4, 0.5)
+        break
+      case 'zap': this.any(['zap'], { gain: 0.8 }); break
+      case 'bolt': if (e.mine) { this.far = 1; this.dull = 0; this.any(['cannon'], { gain: 0.7 }) } else { this.far = 1 / (1 + distance * 0.006); this.any(['cannon'], { gain: 0.45, rate: 0.75 }) } break
+      case 'skyHit': this.far = 1; this.any(['metal1'], { gain: 0.6 }); if (e.kill) this.any(['boom0'], { gain: 1 }); break
+      case 'aimed': this.far = 1; this.play('click', { gain: 0.9 }); this.play('click', { gain: 0.9, at: 0.12, rate: 1.2 }); break
+      case 'hull': this.any(['metal1'], { rate: 0.8 }); this.play('thud', { gain: 0.7 }); break
+      case 'charged': this.play('slide', { gain: 0.6, rate: 1.2 }); this.play('bell', { gain: 0.25, rate: note(19) }); break
+      case 'boom': this.boom(e.size, 1.1); break
+      case 'meteor': this.far = this.far * 0.9 + 0.1; this.play('engine', { gain: 1, rate: 2.6, to: 0.8, time: 0.7, loop: 0.8 }); break
+      case 'marked': this.play('click', { gain: 1.6 }); break
+      case 'cash': this.any(['coins'], { gain: 1.1 }); break
+      case 'drop': this.far = this.far * 0.8 + 0.2; this.play('metal0', { gain: 0.5, rate: 0.8 }); this.bells([0, 4, 7, 11, 16].slice(0, 1 + e.rarity), 0.09, 0.4); if (e.rarity === 4) this.play('bell', { gain: 0.6, rate: note(-12) }); break
+      case 'took': this.play('pickup', { gain: 0.8 }); this.play('cock', { gain: 0.5, at: 0.12, rate: 1.2 }); break
+      case 'mended': this.play('ratchet', { gain: 0.9 }); this.play('slide', { gain: 0.8, at: 0.55 }); break
+      case 'grab': this.play('whoosh', { gain: 0.8, rate: 1.2 }); this.play('metal0', { gain: 0.8, at: 0.08 }); this.play('hook', { gain: 0.6, at: 0.1 }); break
+      case 'grabMiss': this.any(['swish'], { gain: 0.6 }); break
+      case 'throw': this.any(['whoosh'], { gain: 1 }); this.play('cloth', { gain: 0.5 }); break
+      case 'slam': this.far = this.far * 0.85 + 0.15; this.play('thud', { gain: 1.2 }); this.any(['metal1'], { gain: 0.6 }); break
+      case 'dry': this.any(['dry'], { gain: 0.8 }); break
+      case 'spent': this.play('dry', { gain: 0.8 }); this.play('metal0', { gain: 0.5, rate: 1.3, at: 0.12 }); break
+      case 'swap': this.any(['draw'], { gain: 0.9 }); break
+      case 'down': this.play('thud', { rate: 0.8 }); for (let i = 0; i < 6; i++) { this.play('heart', { gain: 1.1, at: i }); this.play('heart', { gain: 0.8, at: i + 0.26, rate: 0.9 }) } break
+      case 'up': this.play('cloth', { gain: 0.9 }); this.play('cock', { gain: 0.7, at: 0.1 }); this.bells([0, 7], 0.1, 0.35); break
+      case 'arrive': this.play('engine', { gain: 1.1, rate: 1.8, to: 0.7, time: 0.6, loop: 0.8 }); this.play('thud', { gain: 1, at: 0.45 }); break
+      case 'wave': this.bells([-12, -12, -5], 0.16, 0.6); break
+      case 'settled': this.bells([0, 5, 9], 0.1, 0.45); break
+      case 'over': this.bells([-3, -7, -12], 0.28, 0.55); break
+      case 'style': if (e.styles.length) this.play('bell', { gain: 0.22, rate: note(10 + e.styles.length * 2), at: 0.1 }); break
+      case 'hurt': if (e.shield) this.any(['shield'], { gain: 0.5 }); else { this.any(['flesh0', 'flesh1'], { gain: 1.1, rate: 0.8 }); this.play('thud', { gain: 0.5 }) } break
+      case 'died': this.play('thud', { rate: 0.7 }); this.play('bell', { gain: 0.6, rate: note(-19), at: 0.2 }); break
+      case 'respawn': this.play('rebuild', { gain: 0.9 }); break
+      case 'spark': if (Math.random() < 0.5) this.any(['ric'], { gain: 0.35 }); else this.any(['metal0'], { gain: 0.25, rate: 1.4 }); break
+      case 'reload': this.play('magOut', { gain: 0.9 }); this.play('magIn', { gain: 1, at: 0.42 }); break
+      case 'reloaded': this.play('slide', { gain: 1.3 }); break
       case 'moved':
-        if (e.how === 'jump') this.hiss(600, 1, 0.09, 0.2)
-        if (e.how === 'jump2') { this.hiss(1100, 1, 0.12, 0.35); this.tone('sine', 280, 520, 0.12, 0.2) }
-        if (e.how === 'slide') this.hiss(520, 0.9, 0.5, 0.5)
-        if (e.how === 'dash') { this.hiss(1500, 0.7, 0.2, 0.7); this.tone('sine', 420, 160, 0.15, 0.3) }
-        if (e.how === 'hook') { this.tone('square', 700, 300, 0.05, 0.25); this.hiss(2600, 5, 0.1, 0.5, 0.05); this.tone('sawtooth', 120, 340, 0.4, 0.14, 0.06) }
-        if (e.how === 'hookMiss') this.tone('square', 260, 180, 0.08, 0.14)
+        if (e.how === 'jump') this.any(['cloth'], { gain: 0.6 })
+        if (e.how === 'jump2') { this.any(['whoosh'], { gain: 0.8 }); this.play('engine', { gain: 0.5, rate: 1.4, to: 2.2, time: 0.2, loop: 0.3 }) }
+        if (e.how === 'slide') this.play('engine', { gain: 0.45, rate: 2.4, to: 1.4, time: 0.5, loop: 0.55, low: 2500 })
+        if (e.how === 'dash') this.any(['whoosh'], { gain: 1.2, rate: 0.85 })
+        if (e.how === 'hook') this.play('hook', { gain: 1 })
+        if (e.how === 'hookMiss') this.play('dry', { gain: 1.2, rate: 0.8 })
         break
-      case 'land': this.tone('sine', 110, 45, 0.12, Math.min(0.7, e.speed / 16)); break
-      case 'step': this.hiss(320, 1.2, 0.05, 0.16); break
-      case 'line': { // everyone babbles in their own voice, a syllable at a time
-        const v = VOICE[e.who]; if (!v) break
-        const n = Math.min(14, Math.max(2, Math.round(e.text.length / 6)))
-        for (let i = 0; i < n; i++) { const f = v.f * (1 + (((e.text.charCodeAt((i * 5) % e.text.length) * 7) % 11) - 5) * v.wide), t = i * v.gap; this.tone(v.type, f, f * v.bend, v.gap * 0.8, v.gain, t); if (v.air) this.hiss(f * 5, 3, v.gap * 0.5, v.air, t) }
-        break
-      }
-      case 'memory': [392, 440, 494, 587, 494, 440].forEach((f, i) => this.tone('sine', f, f, 0.7, 0.16, i * 0.34)); break // four up, two down
-      case 'used': this.hiss(1300, 5, 0.07, 0.5); this.tone('triangle', 260, 390, 0.12, 0.25, 0.05); break
-      case 'board': case 'exit': this.hiss(900, 0.8, 0.3, 0.3); this.tone('sine', e.type === 'board' ? 300 : 500, e.type === 'board' ? 500 : 300, 0.2, 0.2); break
-      case 'takeoff': this.tone('sawtooth', 50, 160, 1, 0.3); break
-      case 'touchdown': this.tone('sine', 90, 35, 0.35, 0.8); this.hiss(500, 0.6, 0.5, 0.35); break
-      case 'bump': this.tone('triangle', 120, 40, 0.25, 0.9); break
-      case 'noSpot': this.tone('square', 220, 200, 0.16, 0.15); break
-      case 'goal': [523, 659, 784].forEach((f, i) => this.tone('triangle', f, f, 0.22, 0.26, i * 0.09)); break
-      case 'respawn': this.tone('sine', 220, 440, 0.3, 0.3); break
+      case 'land': this.any(['step0', 'step1'], { gain: Math.min(1.6, 0.5 + e.speed / 12), rate: 0.75 }); if (e.speed > 9) this.play('thud', { gain: Math.min(0.8, e.speed / 28) }); break
+      case 'step': this.any(['step0', 'step1', 'step2', 'step3'], { gain: 1.1 }); break
+      case 'line': { const r = RADIO[e.who]; if (r) for (let i = 0; i < r[1]; i++) this.play('radio', { gain: 0.6, rate: r[0], at: i * 0.09 }); break }
+      case 'memory': this.bells([0, 2, 4, 7, 4, 2], 0.34, 0.4); break // four up, two down
+      case 'used': this.any(['drawer'], { gain: 0.8 }); break
+      case 'board': this.play('hatch', { gain: 0.9 }); break
+      case 'exit': this.play('hatch', { gain: 0.9, rate: 1.15 }); break
+      case 'takeoff': this.play('engine', { gain: 1, rate: 0.6, to: 1.6, time: 1.2, loop: 1.8 }); break
+      case 'touchdown': this.play('thud', { gain: 1.1, rate: 0.8 }); this.play('hatch', { gain: 0.6, at: 0.15 }); break
+      case 'bump': this.any(['metal1'], { rate: 0.7 }); break
+      case 'noSpot': this.play('dry', { gain: 1.4, rate: 0.7 }); break
+      case 'goal': this.bells([5, 9, 12], 0.1, 0.45); break
     }
   }
   /** level 0..1, or 0 when nobody is flying. */
   hum(level: number) {
     if (!this.ctx || !this.engine) return
     const t = this.ctx.currentTime
-    this.engine.g.gain.setTargetAtTime(level > 0 ? 0.05 + level * 0.12 : 0, t, 0.12)
-    this.engine.o.frequency.setTargetAtTime(48 + level * 75, t, 0.12)
-    this.engine.f.frequency.setTargetAtTime(220 + level * 900, t, 0.12)
+    this.engine.g.gain.setTargetAtTime(level > 0 ? 0.22 + level * 0.4 : 0, t, 0.15)
+    this.engine.s.playbackRate.setTargetAtTime(0.7 + level * 0.7, t, 0.15)
+    this.engine.f.frequency.setTargetAtTime(500 + level * 4500, t, 0.15)
   }
 }

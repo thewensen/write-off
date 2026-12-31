@@ -66,6 +66,9 @@ async function boot() {
     game.autoFire = controls.touching && auto.checked; saved.auto = auto.checked ? 'on' : 'off'
     try { localStorage.setItem('write-off/settings', JSON.stringify(saved)) } catch { /* private window */ }
   })
+  /** How far away something is, and how far to the right, for its sound. */
+  const side = v3(), to = v3()
+  const heard = (at: typeof side | null): [number, number] => { if (!at) return [0, 0]; const d = to.copy(at).sub(view.camera.position).length(); return [d, d ? to.dot(side.set(1, 0, 0).applyQuaternion(view.camera.quaternion)) / d : 0] }
   const plain = { ...WORDS }; let keyWords = { ...WORDS }
   // Keys: press a button in the list, then the key you want.
   controls.map = new Keys(saved.keys)
@@ -163,7 +166,7 @@ async function boot() {
           const at = 'at' in e ? e.at : null
           if (e.type === 'over' && e.best) { saved.best = String(game.arena.best); store() }
           if (e.type === 'bench') setTimeout(() => openGuns(true))
-          view.react(e); hud.react(e); sound.react(e, at ? at.distanceTo(view.camera.position) : 0)
+          view.react(e); hud.react(e); sound.react(e, ...heard(at))
         }
         game.events.length = 0
       }
