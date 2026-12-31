@@ -5,7 +5,9 @@ import { PISTOL, SHIP } from '../data/tuning'
 import type { Game, GameEvent } from '../sim/game'
 import type { Grunt } from '../sim/grunt'
 import { GRID, type Planet, type Prop } from '../world/planet'
-import { surface, type Look } from './surface'
+import { PRESETS, type Fx } from './fx'
+import { Post } from './post'
+import { surf, surface, type Look } from './surface'
 
 /** The only file that draws the 3D world. Swap this module to change renderer. */
 const CHUNKS = 8
@@ -174,10 +176,12 @@ export class View {
   private scale = 1; private slow = 0; private quick = 0
   private space = new THREE.Color(0x0b0d1e); private sky = new THREE.Color()
   private fog = new THREE.Fog(0, 100, 900)
+  private post: Post
+  readonly fx: Fx = { ...PRESETS.high }
   readonly sunDir = v3(0.55, 0.65, 0.5).normalize()
 
   constructor(private game: Game, canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.planets = game.bodies.map((b) => new PlanetView(b.planet))
@@ -205,6 +209,14 @@ export class View {
     this.gun.traverse((o) => { o.castShadow = false })
     this.gun.scale.setScalar(0.8)
     this.camera.add(this.gun)
+    this.post = new Post(this.renderer, this.scene, this.camera)
+    this.setFx(phone ? PRESETS.medium : PRESETS.high)
+  }
+
+  setFx(change: Partial<Fx>) {
+    const fx = Object.assign(this.fx, change)
+    surf.uNoise.value = fx.noise; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough
+    this.post.set(fx)
   }
 
   private bit(at: V3, color: number, size: number, vel: V3, life: number, grow = 0, geo: THREE.BufferGeometry = BIT) {
@@ -316,7 +328,7 @@ export class View {
     this.gun.rotation.set(this.kick * 0.34 - r * 0.9, 0.03, r * 0.5)
     this.slide.position.z = -0.1 + this.kick * 0.09
     this.flash -= dt; this.muzzle.visible = this.flash > 0; this.muzzle.rotation.z = Math.random() * 3; this.muzzle.scale.setScalar(0.8 + Math.random() * 0.8)
-    this.renderer.render(this.scene, cam)
+    this.post.render(g.aboard ? 20 : 1.2)
     this.adapt(dt)
   }
 
@@ -330,7 +342,7 @@ export class View {
   resize() {
     const w = innerWidth, h = innerHeight
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * this.scale)
-    this.renderer.setSize(w, h, false)
+    this.renderer.setSize(w, h, false); this.post.resize()
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix()
   }
   /** Global point to screen fractions. z > 0 means behind you. */
