@@ -26,6 +26,8 @@ export interface Thing {
   gun?: Recipe
   /** Anything a model or a rule needs to know. */
   data?: unknown
+  /** Fights on your side, and how hard. */
+  ally?: number
   /** Seconds it has existed. */
   age: number
 }

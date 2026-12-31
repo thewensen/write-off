@@ -46,7 +46,8 @@ export class Talk {
 
   /** Something happened. Say the unused line that fits it best, if there is room for one. */
   bark(on: string, facts: Record<string, string | number | boolean> = {}, chance = 1) {
-    if (this.now || this.queue.length || this.quiet > 0 || (this.rest[on] ?? 0) > this.g.time || this.g.dice() > chance) return false
+    const asked = on === 'chat' // you walked up to somebody: they always answer
+    if (asked ? this.busy : this.now || this.queue.length || this.quiet > 0 || (this.rest[on] ?? 0) > this.g.time || this.g.dice() > chance) return false
     const all = { ...this.g.facts(), ...facts }
     const fits = (b: Bark) => b.on === on && this.g.with(b.who) && Object.entries(b.when ?? {}).every(([k, v]) => (typeof v === 'number' && typeof all[k] === 'number' ? (all[k] as number) >= v : all[k] === v || (v === false && all[k] === undefined)))
     let list = this.barks.filter(fits)
@@ -54,7 +55,7 @@ export class Talk {
     const fresh = list.filter((b) => !this.heard.has(b.text))
     if (!fresh.length) { for (const b of list) this.heard.delete(b.text) } else list = fresh
     const top = Math.max(...list.map((b) => Object.keys(b.when ?? {}).length)), best = list.filter((b) => Object.keys(b.when ?? {}).length === top), b = best[Math.floor(this.g.dice() * best.length)]
-    this.heard.add(b.text); this.rest[on] = this.g.time + 25; this.scene = false; this.queue = [{ who: b.who, text: b.text }]
+    this.heard.add(b.text); this.rest[on] = this.g.time + 25; this.scene = false; if (asked) this.now = null; this.queue = [{ who: b.who, text: b.text }]
     return true
   }
 

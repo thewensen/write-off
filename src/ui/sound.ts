@@ -83,7 +83,7 @@ export class Sound {
         else this.tone('sine', 380, 900, 0.38, 0.28 * far)
         break
       case 'maul': if (e.size > 3) { this.tone('sine', 100, 25, 0.5, 1.2 * far); this.hiss(700, 0.4, 0.5, 1 * far, 0, 'lowpass'); if (e.kind === 'burrower') this.tone('sawtooth', 160, 60, 0.5, 0.5 * far) } else this.hiss(2400, 6, 0.08, 0.7 * far); break
-      case 'omen': if (e.what === 'storm') { this.tone('sawtooth', 60, 240, 3, 0.35); this.tone('sine', 480, 960, 3, 0.12) } else if (e.what === 'alarm') [0, 0.3, 0.6, 0.9].forEach((t) => this.tone('square', 880, 660, 0.24, 0.25, t)); else [220, 208, 196, 185].forEach((f, i) => this.tone('triangle', f, f, 0.6, 0.3, i * 0.35)); break
+      case 'omen': if (e.what === 'storm') { this.tone('sawtooth', 60, 240, 3, 0.35); this.tone('sine', 480, 960, 3, 0.12) } else if (e.what === 'phone') { for (let i = 0; i < 12; i++) this.tone('square', i % 2 ? 880 : 1100, i % 2 ? 880 : 1100, 0.05, 0.12, (i % 6) * 0.06 + (i > 5 ? 0.8 : 0)) } else if (e.what === 'edge') { this.tone('sawtooth', 220, 30, 2.4, 0.5); this.hiss(400, 0.4, 2.4, 0.7, 0, 'lowpass') } else if (e.what === 'alarm') [0, 0.3, 0.6, 0.9].forEach((t) => this.tone('square', 880, 660, 0.24, 0.25, t)); else [220, 208, 196, 185].forEach((f, i) => this.tone('triangle', f, f, 0.6, 0.3, i * 0.35)); break
       case 'zap': this.hiss(3800, 3, 0.18, 0.5 * far); this.tone('sawtooth', 110, 90, 0.2, 0.3 * far); break
       case 'bolt': if (e.mine) { this.tone('square', 1200, 320, 0.09, 0.2); this.hiss(2600, 1, 0.05, 0.2) } else this.tone('sawtooth', 700, 200, 0.14, 0.3 * (1 / (1 + distance * 0.006))); break
       case 'skyHit': this.tone('square', 900, 620, 0.06, 0.2); if (e.kill) { this.tone('sine', 120, 28, 0.6, 1); this.hiss(900, 0.4, 0.6, 0.8, 0, 'lowpass') } break

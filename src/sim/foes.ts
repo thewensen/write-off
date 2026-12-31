@@ -2,6 +2,7 @@ import { clamp, damp, flatten, v3, type V3 } from '../core/math'
 import { range, type Rng } from '../core/rng'
 import { FOE, type FoeId } from '../data/tuning'
 import type { PlanetPhysics } from '../world/physics'
+import { Assessor } from './boss'
 import { Grunt, steer, type Ball, type Shot, type Target } from './grunt'
 
 /** Company drones and creatures. Each has one job in a fight, and none of them thinks like a gang member. */
@@ -167,6 +168,6 @@ export class Burrower extends Grunt {
 }
 
 export function makeFoe(id: number, kind: FoeId, pos: V3, covers: V3[], rng: Rng): Grunt {
-  const C = { clerk: Clerk, notary: Notary, bailiff: Bailiff, skitter: Skitter, burrower: Burrower }[kind as 'clerk'] ?? Grunt
+  const C = { clerk: Clerk, notary: Notary, bailiff: Bailiff, skitter: Skitter, burrower: Burrower, assessor: Assessor }[kind as 'clerk'] ?? Grunt
   return new C(id, kind, pos, covers, rng)
 }

@@ -20,6 +20,8 @@ import { buildGun, buildHands, type GunParts } from '../art/gun'
 import { Kit } from '../art/kit'
 import { buildLitter, buildRocks, buildStack, buildTrees } from '../art/nature'
 import { buildPerson, buildThing, NECK } from '../art/things'
+import { BossView } from './boss'
+import { Assessor } from '../sim/boss'
 import { buildSpace } from '../art/space'
 import { ELEMENTS, RARITIES } from '../data/guns'
 import { build as fit } from '../sim/loot'
@@ -204,7 +206,7 @@ class ThingView {
   readonly root = new THREE.Group()
   private mesh: THREE.Object3D; private head: THREE.Mesh | null = null
   private state: string
-  constructor(readonly t: Thing, center: V3) {
+  constructor(readonly t: Thing, private center: V3) {
     this.state = this.key; this.mesh = this.make(); this.root.add(this.mesh)
     this.root.position.copy(t.pos).add(center); this.root.quaternion.copy(frame(t.up, t.facing))
   }
@@ -236,6 +238,7 @@ class ThingView {
     if (t.look === 'drill') { this.mesh.position.set(0, 0, 0); if (!t.verb) this.mesh.position.x = Math.sin(time * 60) * 0.02 }
     if (t.look === 'panel' && !t.spent) fire(this.root.position.clone().addScaledVector(t.up, 1.35))
     if (t.look === 'memory') { this.mesh.position.y = 1.3 + Math.sin(time * 1.6) * 0.12; this.mesh.rotation.y = time; if (Math.random() < 0.4) dust(this.root.position.clone().addScaledVector(t.up, 0.6 + Math.random() * 1.4), t.up) }
+    if (t.look.startsWith('person:') && !t.id.startsWith('crew-')) { this.root.position.lerp(t.pos.clone().add(this.center), 0.35); this.root.quaternion.slerp(frame(t.up, t.facing), 0.15); const v = typeof t.data === 'number' ? t.data : 0; this.mesh.position.y = v ? Math.abs(Math.sin(time * (v > 6 ? 11 : 6.5))) * (v > 6 ? 0.16 : 0.07) : 0; this.mesh.rotation.x = v > 6 ? -0.22 : 0 }
     if (this.head) { // people look at you, and shift their weight
       const to = this.root.worldToLocal(eye.clone()), d = Math.hypot(to.x, to.z), yaw = d < 14 ? clamp(Math.atan2(-to.x, -to.z), -1.15, 1.15) : Math.sin(time * 0.4) * 0.5
       this.head.rotation.y += (yaw - this.head.rotation.y) * 0.08; this.head.rotation.x = clamp((to.y - 1.6) / Math.max(1, d), -0.3, 0.4) * 0.6 + Math.sin(time * 1.1) * 0.02
@@ -636,7 +639,7 @@ export class View {
     for (const [k, v] of this.grunts) if (!live.has(k)) { this.scene.remove(v.root); this.grunts.delete(k) }
     for (const e of live) {
       let v = this.grunts.get(e)
-      if (!v) { v = SORT[e.kind] === undefined ? new OtherView(e.kind, crew) : new GruntView(e.kind, crew); this.grunts.set(e, v); this.scene.add(v.root) }
+      if (!v) { v = e instanceof Assessor ? new BossView() : SORT[e.kind] === undefined ? new OtherView(e.kind, crew) : new GruntView(e.kind, crew); this.grunts.set(e, v); this.scene.add(v.root) }
       v.update(e, g.center, at.grunt(e), dt)
     }
     g.bullets.forEach((b, i) => {
@@ -737,6 +740,7 @@ export class View {
     for (const e of g.grunts[g.body]) {
       if (!e.alive || e.pos.distanceTo(g.player.pos) > 120) continue
       if (e instanceof Burrower) { if (e.rise > 0) { ring(e.pos, e.up, 3.4, 1 - e.rise, 0xff5a2a); if (dt > 0) this.cloud(e.pos.clone().add(g.center).add(this.any(1.4)), 2, 4, 0.5) } else if (e.out <= 0 && dt > 0 && Math.random() < 0.6) this.cloud(e.pos.clone().add(g.center), 1, 1.8, 0.7, undefined, 1.1, 0.7) }
+      if (e instanceof Assessor) { if (e.stomp > 0) ring(e.pos, e.up, 9, 1 - e.stomp, 0xff5a2a); for (const m of e.marks) { const u2 = m.at.clone().normalize(); ring(m.at, u2, 4.2, 1 - Math.min(1, m.t), 0xff3a2a); ring(m.at, u2, 4.2 * Math.max(0.05, 1 - m.t / 1.4), 0.6, 0xffd23a) } if (e.phase > 1 && dt > 0 && Math.random() < 0.4) this.cloud(e.chest().add(g.center).addScaledVector(e.up, 2), 1, 1, 0.6, 0x3a3230, 1.6, 0.6) }
       if (e instanceof Bailiff && e.stomping > 0) ring(e.pos, e.up, 6.5, 1 - e.stomping, 0xff5a2a)
       if (e instanceof Notary && e.real) for (const t of e.wards) if (w < 6) this.span((this.vows[w] ??= (() => { const m = new THREE.Mesh(BIT, new THREE.MeshBasicMaterial({ color: 0x7fd8ff, transparent: true, opacity: 0.7 })); this.scene.add(m); return m })()), e.pos.clone().addScaledVector(e.up, 2.05).add(g.center), t.chest().add(g.center), 0.035 + 0.015 * Math.sin(this.time * 9)), w++
       if (e.shield > 0 && e.real && Math.random() < 0.5) this.dust.add(e.chest().add(g.center).add(this.any(0.6)), v3(), { color: 0x7fd8ff, size: 0.16, to: 0.03, life: 0.35, glow: 1, power: 1.8 })

@@ -9,6 +9,7 @@ import { PlanetPhysics } from '../world/physics'
 import { Planet } from '../world/planet'
 import { Arena } from './arena'
 import { Burrower, Skitter, makeFoe } from './foes'
+import { Assessor } from './boss'
 import { coverSpots, type Grunt, type Shot, type Target } from './grunt'
 import { PRESSES, noInput, type Input } from './input'
 import { Player, carry, issue, type Loot, type Moved } from './player'
@@ -46,7 +47,7 @@ export type GameEvent =
   | { type: 'maul'; at: V3; size: number; kind: FoeId }
   | { type: 'grab'; at: V3; id: number; what: Loot['what'] } | { type: 'grabMiss' } | { type: 'throw' } | { type: 'slam'; at: V3 } | { type: 'spent' }
   | { type: 'arrive'; at: V3 } | { type: 'wave'; n: number } | { type: 'settled' } | { type: 'over'; best: boolean } | { type: 'style'; styles: Style[]; points: number }
-  | { type: 'omen'; what: 'storm' | 'night' | 'alarm' }
+  | { type: 'omen'; what: 'storm' | 'night' | 'alarm' | 'phone' | 'edge' }
   | { type: 'bolt'; at: V3; mine: boolean } | { type: 'skyHit'; at: V3; kill: boolean } | { type: 'aimed'; at: V3 } | { type: 'hull'; left: number } | { type: 'zap'; at: V3; size: number }
   | { type: 'board' } | { type: 'exit' } | { type: 'touchdown' } | { type: 'takeoff' } | { type: 'noSpot' } | { type: 'bump' }
   | { type: 'goal' } | { type: 'line'; who: Who; text: string } | { type: 'used'; look: string; at: V3 } | { type: 'memory'; text: string }
@@ -183,10 +184,13 @@ export class Game {
   dice = makeRng('dice')
   /** What is true right now, for picking a fitting line. */
   facts(): Record<string, string | number | boolean> {
-    const p = this.player
-    return { mission: this.story.mission?.id ?? '', step: this.story.n, planet: this.phys.planet.def.id, rule: this.phys.planet.def.rule ?? '', gun: p.gun.look?.type ?? 'stolen', low: p.health < 25, down: p.down > 0, aboard: this.aboard, air: !p.grounded, kills: this.kills, fighting: this.fighting, fp: this.talk.mood.fp, od: this.talk.mood.od, dez: this.talk.mood.dez }
+    const p = this.player, done = [...this.talk.flags].filter((f) => f.startsWith('done-'))
+    return { chapter: done.length, after: done.at(-1)?.slice(5) ?? '', contracts: this.contracts, mission: this.story.mission?.id ?? '', step: this.story.n, planet: this.phys.planet.def.id, rule: this.phys.planet.def.rule ?? '', gun: p.gun.look?.type ?? 'stolen', low: p.health < 25, down: p.down > 0, aboard: this.aboard, air: !p.grounded, kills: this.kills, fighting: this.fighting, fp: this.talk.mood.fp, od: this.talk.mood.od, dez: this.talk.mood.dez }
   }
-  with(w: Who) { return this.crew.has(w) }
+  /** Pell only starts calling once you have his ship. */
+  with(w: Who) { return w === 'pell' ? this.talk.flags.has('done-total-loss') : this.crew.has(w) }
+  /** How rare the last gun you took was. */
+  got = 0
   get fighting() { return this.grunts[this.body].some((g) => g.real && g.awake && g.pos.distanceTo(this.player.pos) < 60) }
 
   // For missions
@@ -276,7 +280,7 @@ export class Game {
     this.enemies(dt)
     this.moveBullets(dt)
     if (this.edge && !this.aboard && this.body === this.job && (this.bite -= dt) < 0 && p.pos.distanceTo(this.edge.at) > this.edge.r) { this.bite = 0.4; this.hurtPlayer(9, p.pos.clone().add(p.pos).sub(this.edge.at).add(this.center)) }
-    if (this.edge) for (const g of this.foes) if (g.pos.distanceTo(this.edge.at) > this.edge.r + 1) { g.health = 0; g.waits = 0; g.gone = 1.2 }
+    if (this.edge) for (const g of this.foes) if (!(g instanceof Assessor) && g.pos.distanceTo(this.edge.at) > this.edge.r + 1) { g.health = 0; g.waits = 0; g.gone = 1.2 }
     this.moveThrown(dt)
     this.guns.tick(dt)
     this.rules.tick(dt)
@@ -336,9 +340,9 @@ export class Game {
   damage(g: Grunt, n: number, dir: V3, at: V3, crit = false, how?: Style, el?: Element, quiet = false) {
     if (!g.real) return
     if (!g.awake && !quiet) n *= SURPRISE // it was not expecting you
-    const E = el && ELEMENTS[el], plated = g.plate && !crit && !how
-    n *= (plated ? Math.min(1, FOE.plate * (E?.armor ?? 1)) : 1) * (g.mood === 'scramble' ? FOE.scrambleHurt : 1)
-    if (g.plate && el === 'corrode' && (g.tough -= n / 90) <= 0) { g.plates--; g.tough = 1 }
+    const E = el && ELEMENTS[el], big = g instanceof Assessor, plated = big ? g.phase === 1 : g.plate && !crit && !how
+    n *= (plated && !big ? Math.min(1, FOE.plate * (E?.armor ?? 1)) : 1) * (g.mood === 'scramble' ? FOE.scrambleHurt : 1)
+    if (g.plate && !big && el === 'corrode' && (g.tough -= n / 90) <= 0) { g.plates--; g.tough = 1 }
     if (g.shield > 0) { // somebody is vouching for it
       const s = Math.min(g.shield, n * (E?.shield ?? 1)); g.shield -= s
       this.events.push({ type: 'blocked', at }); n -= s / (E?.shield ?? 1)
@@ -347,7 +351,7 @@ export class Game {
     if (E) n *= E.flesh
     if (el === 'burn' && !quiet) { g.burning = BURN.time; g.burn = Math.max(g.burn * 0.6, (n * BURN.part) / BURN.time) }
     n = Math.max(1, Math.round(n))
-    g.hurt(n)
+    g.hurt(n); if (big) n = Math.max(1, Math.round(n * g.part()))
     const push = this.shotBy.has(g) ? 0.5 : 1.6
     this.shotBy.add(g)
     g.vel.addScaledVector(dir, g.alive ? push : 7)
@@ -386,7 +390,7 @@ export class Game {
     return t
   }
   /** Pick a gun up: into an empty hand if you have one, or in place of the one you hold. */
-  take(gun: Recipe) {
+  take(gun: Recipe) { this.got = gun.rarity;
     const p = this.player
     if (p.guns.length < 3) { p.guns.push(carry(gun)); p.slot = p.guns.length - 1 } else { const old = p.guns[p.slot].made!; p.guns[p.slot] = carry(gun); this.stash(old) }
     p.reloading = 0; p.raising = 0.3; this.guns.charge = this.guns.heat = 0
@@ -428,7 +432,7 @@ export class Game {
     for (const g of [...this.foes, ...this.bodiesDown()]) {
       if (!g.has) continue
       const body = this.holdOf(g), to = body.clone().sub(eye), a = aim.angleTo(to), d = to.length()
-      if (d <= REPO.range && a < off + (g.alive ? 0.35 : 0.8) / Math.max(1, d) && this.phys.sees(eye, body)) { best = g; off = a }
+      if (d <= REPO.range + (g instanceof Assessor ? 4 : 0) && a < off + (g.alive ? 0.35 : 0.8) / Math.max(1, d) && this.phys.sees(eye, body)) { best = g; off = a }
     }
     return best
   }
@@ -436,7 +440,7 @@ export class Game {
   /** The dead who would get up again if you left them their things. */
   bodiesDown() { return this.grunts[this.body].filter((g) => !g.alive && g.waits > 0) }
   /** Where you take hold of somebody. */
-  holdOf(g: Grunt) { return g.alive ? g.chest() : g.pos.clone().addScaledVector(g.up, 0.45) }
+  holdOf(g: Grunt) { return g.alive ? g instanceof Assessor ? g.pos.clone().addScaledVector(g.up, 1.7) : g.chest() : g.pos.clone().addScaledVector(g.up, 0.45) }
 
   /** Repossess: take what they are using. Pressed again, throw it. */
   private grab() {
@@ -455,7 +459,7 @@ export class Game {
     const g = p.repoRest > 0 ? null : this.grabTarget()
     if (!g) { this.events.push({ type: 'grabMiss' }); return }
     const dead = !g.alive, what = g.rob()!, at = this.holdOf(g).add(this.center)
-    g.waits = 0; p.repoRest = REPO.rest * (dead ? 0.35 : 1); p.reloading = 0; p.raising = 0.12
+    g.waits = 0; p.repoRest = REPO.rest * (dead ? 0.35 : g instanceof Assessor ? 0.4 : 1); p.reloading = 0; p.raising = 0.12
     p.loot = { what, gun: what === 'gun' ? issue(g.def.gun) : undefined, left: REPO.hold, spent: false }
     p.shield = Math.max(p.shield, Math.min(PLAYER.shield + REPO.plateShield, p.shield + (what === 'plate' ? REPO.plateShield : REPO.shield)))
     g.vel.addScaledVector(p.aim(), -4)
@@ -540,7 +544,7 @@ export class Game {
   private get beasts() { return this.grunts[this.body].some((g) => g.team === 'beast' && g.real) }
   /** Teeth and feet. */
   private maul(g: Grunt, s: Shot) {
-    const p = this.player, r = s.melee!, at = g.pos
+    const p = this.player, r = s.melee!, at = s.at ?? g.pos
     this.events.push({ type: 'maul', at: at.clone().add(this.center), size: r, kind: g.kind })
     if (!this.aboard && p.pos.distanceTo(at) < r && !(s.jumpable && p.pos.length() - this.phys.planet.ground(p.up) > 0.7) && p.dashing <= 0) { this.hurtPlayer(s.damage * g.hits, g.chest().add(this.center)); if (r > 3) p.vel.addScaledVector(p.up, 6) }
     this.shotBy.clear()

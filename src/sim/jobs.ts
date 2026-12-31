@@ -210,17 +210,17 @@ function place(g: Game, t: Thing) {
   }
   g.talk.play([pick({ say: 'A barrier', act: put('barrier') }, { say: 'A mine', act: put('mine') }, { say: 'A turret', act: put('turret') })], true)
 }
-function gadgets(g: Game, dt: number) {
+export function gadgets(g: Game, dt: number) {
   for (const t of g.things) {
     if (t.body !== g.body || t.gone) continue
     if (t.look === 'mine') { if (g.foes.some((e) => e.pos.distanceTo(t.pos) < 2.8 && e.kind !== 'clerk')) { t.gone = true; g.guns.boom(t.pos.clone().addScaledVector(t.up, 0.5), 5.5, 260 * Math.pow(1.1, g.level - 1)) } }
-    if (t.look === 'turret') {
+    if (t.look === 'turret' || t.ally) {
       const d = (t.data as { t: number } | undefined) ?? { t: 0 }; t.data = d
       if ((d.t -= dt) > 0) continue
       const eye = t.pos.clone().addScaledVector(t.up, 1.3), e = g.foes.filter((e) => e.pos.distanceTo(t.pos) < 24 && g.phys.sees(eye, e.chest())).sort((a: Grunt, b: Grunt) => a.pos.distanceTo(t.pos) - b.pos.distanceTo(t.pos))[0]
       if (!e) continue
       d.t = 0.28; const dir = e.chest().sub(eye); t.facing.copy(flatten(dir.clone(), t.up).normalize())
-      g.events.push({ type: 'shot', from: eye.clone().add(g.center), to: e.chest().add(g.center), solid: false, first: false }); g.shotBy.add(e); g.damage(e, 7 * Math.pow(1.1, g.level - 1), dir.normalize(), e.chest().add(g.center), false, undefined, undefined, true)
+      g.events.push({ type: 'shot', from: eye.clone().add(g.center), to: e.chest().add(g.center), solid: false, first: false }); g.shotBy.add(e); g.damage(e, (t.ally ?? 7) * Math.pow(1.1, g.level - 1), dir.normalize(), e.chest().add(g.center), false, undefined, undefined, true)
     }
   }
 }

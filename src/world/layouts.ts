@@ -6,7 +6,7 @@ import { CLAIM_PLACES, LANDMARKS, YARDS } from './places'
 /** What a layout may use: the site, its dice, ground directions in metres right and back, and `put`. */
 export interface Lay { s: Site; rng: Rng; at: (x: number, z: number) => V3; put: (kind: Prop['kind'], dir: V3, half: V3, yaw?: number, tint?: number, sink?: number) => void }
 /** Colours a plain panel can have, by number. The number is the prop's tint. */
-export const PANELS = [0x2f6fb0, 0xe6d9b8, 0x8d6a4a, 0xb63c28, 0x7f8a90, 0x3b8a88, 0xeaa92a, 0x3a3d42, 0xf4f0e6, 0x4f8a4a, 0xdf8f98, 0x9a5a44]
+export const PANELS = [0x2f6fb0, 0xe6d9b8, 0x8d6a4a, 0xb63c28, 0x7f8a90, 0x3b8a88, 0xeaa92a, 0x3a3d42, 0xf4f0e6, 0x4f8a4a, 0xdf8f98, 0x9a5a44, 0x79a9d8]
 
 /** Every kind of place, and how it is built. */
 export const LAYOUT: Record<string, (l: Lay) => void> = {

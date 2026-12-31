@@ -6,6 +6,7 @@ import { clamp, v3, type V3 } from '../core/math'
 import type { Game, GameEvent } from '../sim/game'
 import { CHARGE, ELEMENTS, MAKERS, RAMP } from '../data/guns'
 import { card } from './guns'
+import { Assessor } from '../sim/boss'
 import { RULES } from '../data/rules'
 import type { View } from '../render/view'
 
@@ -52,7 +53,7 @@ export class Hud {
     if (e.type === 'took') this.say(`${e.gun.name}. ${MAKERS[e.gun.maker].does}`, 3)
     if (e.type === 'sold') this.say(`Backpack full. Sold one for ${e.n} coins.`)
     if (e.type === 'returned') this.say('They get it back.')
-    if (e.type === 'omen') this.shout({ storm: 'Storm. Get out of the water', night: 'Night is coming', alarm: 'Alarm' }[e.what], 2.2)
+    if (e.type === 'omen') this.shout({ storm: 'Storm. Get out of the water', night: 'Night is coming', alarm: 'Alarm', phone: 'A telephone is ringing', edge: 'The planet is being deleted' }[e.what], 2.2)
     if (e.type === 'hull') this.hurt = 0.5
     if (e.type === 'noSpot') this.say('Nowhere flat to land here. Try a bit further on.')
     if (e.type === 'memory') { this.memory = 5.5; $('memory').textContent = e.text; $('memory').hidden = false }
@@ -93,6 +94,12 @@ export class Hud {
     this.feed = this.feed.filter((f) => { f.t += dt; f.el.style.opacity = String(clamp((2.6 - f.t) * 2, 0, 1)); if (f.t > 2.6) f.el.remove(); return f.t <= 2.6 })
   }
 
+  /** Somebody with a name has a bar of their own. */
+  private boss() {
+    const { g } = this, b = g.foes.filter((e) => e.named && e.awake).sort((x, y) => y.most - x.most)[0]; $('boss').hidden = !b || g.aboard
+    if (!b) return
+    const big = b instanceof Assessor; this.text('bossName', b.named + (big ? [': armor on. Take it off', ': stay alive', ': finish it'][b.phase - 1] : '')); $('bossBar').style.width = `${Math.max(0, b.health / b.most) * 100}%`; this.text('bossPlates', big && b.plates ? `Plates ${b.plates}` : big && b.phase === 2 ? `${Math.ceil(b.storm)} s` : '')
+  }
   private seen: unknown; private seenOld: unknown; private coins = -1
   /** The gun at your feet, your money, and the ring round the crosshair for guns that charge or lose their temper. */
   private loot(_dt: number) {
@@ -179,7 +186,7 @@ export class Hud {
       const alt = g.phys.planet.altitude(v3().subVectors(s.pos, g.center))
       this.two('fly', `${Math.round(s.vel.length())} m/s   ${Math.round(Math.max(0, alt - 1.5))} m up`, s.state === 'parked' ? WORDS.parked : s.state === 'landing' ? 'Landing' : s.canLand(g.phys) ? WORDS.canLand : WORDS.flying)
     }
-    this.speech(dt); this.loot(dt)
+    this.speech(dt); this.loot(dt); this.boss()
     this.flashT -= dt
     const near = g.nearThing()
     const tip = near?.gun && !WORDS.use ? '' : this.flashT > 0 && !near?.gun ? this.flash : near && WORDS.use ? `${WORDS.use}  ${near.verb}` : near ? '' : g.nearShip() && !p.dead ? WORDS.near : ''

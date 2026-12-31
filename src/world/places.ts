@@ -2,7 +2,7 @@ import { v3 } from '../core/math'
 import type { Lay } from './layouts'
 
 /** Colours by number, see PANELS in layouts.ts. */
-export const C = { blue: 0, cream: 1, wood: 2, red: 3, steel: 4, teal: 5, yellow: 6, dark: 7, white: 8, green: 9, pink: 10, brick: 11 } as const
+export const C = { blue: 0, cream: 1, wood: 2, red: 3, steel: 4, teal: 5, yellow: 6, dark: 7, white: 8, green: 9, pink: 10, brick: 11, sky: 12 } as const
 type Box = (x: number, z: number, w: number, h: number, d: number, c: number, lift?: number, yaw?: number) => void
 /** Full sizes in metres, standing `lift` metres above the ground. */
 const boxes = ({ at, put }: Lay): Box => (x, z, w, h, d, c, lift = 0, yaw = 0) => put('panel', at(x, z), v3(w / 2, h / 2, d / 2), yaw, c, lift ? -lift : 0.06)
@@ -54,4 +54,14 @@ export const YARDS: Record<string, (l: Lay) => void> = {
   yard(l) { cover(l, [[-13, -9, 0.9], [13, -10, -0.8], [-16, 6], [15, 8, 1.8], [0, 17], [1, -18, 0.1], [-6, 14, 0.6], [8, -15, 0.3], [-20, -2, 1.5]]); l.put('tower', l.at(18, -2), v3(1.6, 4.8, 1.6), 0.4, 0.3); l.put('hut', l.at(-17, -16), v3(3.6, 2.2, 3.2), 0.7, 0.5) },
   /** Six houses: something to loot while it lasts. */
   street(l) { house(l, -13, -10, 8, 6.5, C.blue, C.cream); house(l, 1, -13, 8, 6.5, C.cream, C.red); house(l, 14, -9, 8, 6.5, C.pink, C.white); house(l, -12, 11, 8, 6.5, C.yellow, C.dark); house(l, 3, 13, 8, 6.5, C.teal, C.cream); const b = boxes(l); for (const x of [-7, 8]) { b(x, 1, 0.2, 4.2, 0.2, C.dark); b(x, 0.6, 0.6, 0.35, 1, C.yellow, 4.1) } cover(l, [[0, 0, 0.2], [-16, 1, 1.4], [15, 3, 1.6]]) },
+  /** Odalys lives here: half a roof, a crane and everything she might need. */
+  workshop(l) { const b = boxes(l); house(l, 0, 6, 13, 9, C.brick, C.dark, 3.6); b(-9, 2, 0.5, 8, 0.5, C.yellow); b(-6, 2, 7, 0.4, 0.4, C.yellow, 7.8); b(-3.4, 2, 0.08, 4, 0.08, C.dark, 3.8); b(-3.4, 2, 1.6, 1, 1.6, C.red, 2.9); for (const [x, z, c] of [[8, 4, C.red], [8, 5.4, C.steel], [9.5, 4.6, C.teal]]) b(x, z, 1.1, 1.3, 1.1, c); b(4.2, -1.6, 1.8, 0.85, 0.8, C.wood); b(4.4, 9.4, 3, 2.1, 0.7, C.wood); cover(l, [[-7, -9, 0.3], [6, -8, -0.4], [0, -14, 0.1], [13, -1, 1.4], [-14, -4, 1.2]]) },
+  /** A company impound: clamps, a fence and one ship too many. */
+  impound(l) { const b = boxes(l); for (let i = 0; i < 9; i++) { b(-20 + i * 5, 24, 4.6, 2.2, 0.2, C.steel); b(-20 + i * 5, 24.1, 0.3, 2.9, 0.3, C.yellow) } for (const s of [-1, 1]) { b(s * 22, 8, 3, 6.5, 3, C.dark); b(s * 22, 8, 3.8, 0.4, 3.8, C.yellow, 6.5); b(s * 9, 8, 0.5, 1.2, 9, C.yellow) } l.put('hut', l.at(-15, -8), v3(3.4, 2.2, 3), 0.5, 0.3); cover(l, [[-6, -8, 0.3], [6, -9, -0.3], [0, -15, 0.1], [14, -4, 1.3], [-12, -18, 0.5], [12, -18, -0.5], [-13, 14, 1.4], [14, 15, 1.7], [0, -24]]) },
+  /** The street where she lived. Nothing here is broken. That is what is wrong with it. */
+  town(l) { house(l, -14, -10, 8, 6.5, C.cream, C.red); house(l, -14, 6, 8, 6.5, C.pink, C.white); house(l, 14, -9, 8, 6.5, C.yellow, C.brick); house(l, 14, 8, 8, 6.5, C.teal, C.cream); const b = boxes(l); b(0, 0, 5, 0.05, 44, C.steel, 0.0); for (const [x, z] of [[-4, -14], [4, -2], [-4, 11]]) { b(x, z, 0.2, 4.2, 0.2, C.dark); b(x, z, 0.6, 0.35, 0.6, C.yellow, 4.1) } for (const s of [-1, 1]) for (let i = 0; i < 5; i++) b(s * 7, -18 + i * 9, 0.3, 1, 5, C.white); b(-6, 1, 0.5, 1.2, 0.5, C.red); b(9, 0, 1.8, 0.9, 3.4, C.blue); b(9, 0.2, 1.6, 0.7, 1.8, C.cream, 0.9) },
+  /** The kitchen. You have seen it before. */
+  kitchen(l) { const b = boxes(l); b(0, 1, 11, 0.14, 9.5, C.wood); b(0, 5.7, 11, 3.2, 0.22, C.sky); b(-5.5, 1, 0.22, 3.2, 9.5, C.sky); b(5.5, 3.2, 0.22, 3.2, 5, C.sky); b(5.5, -3, 0.22, 3.2, 1.4, C.sky); b(-3.6, -3.7, 3.8, 3.2, 0.22, C.sky); b(4, -3.7, 3, 3.2, 0.22, C.sky); b(0, 1, 11.8, 0.24, 10.3, C.cream, 3.2); b(-1.5, 5.1, 7, 0.95, 0.9, C.white); b(-1.5, 5.1, 7.2, 0.08, 1, C.wood, 0.95); b(-1.5, 5.4, 7, 0.8, 0.5, C.sky, 2.1); b(3.4, 5, 1.1, 1.1, 0.95, C.dark); b(3.4, 5, 0.5, 0.25, 0.3, C.steel, 1.1); b(-4.9, 0, 0.8, 1.9, 1, C.white); b(5.36, 2.6, 0.06, 1.9, 0.5, C.cream, 0.3); for (let i = 0; i < 5; i++) b(5.32, 2.6, 0.06, 0.03, 0.4, C.red, 0.8 + i * 0.24); b(-9, 8, 0.4, 2.6, 0.4, C.wood); b(-9, 8, 3.4, 2, 3.4, C.green, 2.4); for (const s of [-1, 1]) for (let i = 0; i < 4; i++) b(s * 9, -9 + i * 3, 0.25, 0.9, 2.8, C.white) },
+  /** Somewhere flat to be assessed. */
+  ring(l) { ring(8, 27, (x, z, a, i) => l.put(i % 2 ? 'stack' : 'tower', l.at(x, z), i % 2 ? v3(2.4, 4.2, 2.4) : v3(1.6, 4.6, 1.6), -a, (i * 0.23) % 1)); ring(6, 15, (x, z, a, i) => l.put('wall', l.at(x, z), v3(2.3, 1.05, 0.45), -a + 1.57 + (i % 2) * 0.5, (i * 0.31) % 1), 0.4); l.put('slab', l.at(-9, 3), v3(3, 1.2, 2.2), 0.4, 0.3); l.put('slab', l.at(10, -4), v3(3, 1.2, 2.2), 1.2, 0.7) },
 }

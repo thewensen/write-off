@@ -115,6 +115,7 @@ export class Bot {
     const d = to.distanceTo(p.pos)
     if (g.nearThing()?.id === s.use && s.use) { i.interact = true; return i }
     if ((away || s.ship === 'board') && g.nearShip()) { i.interact = true; return i }
+    const it = g.nearThing(); if (it?.verb && !it.gun && goal && it.pos.distanceTo(goal) < 0.6) { i.interact = true; return i }
     if (s.reach && d < s.reach * 0.6) return i
     return this.free(this.walkTo(to, d > 6))
   }

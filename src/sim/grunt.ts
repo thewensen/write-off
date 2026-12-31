@@ -5,7 +5,7 @@ import { walk, type PlanetPhysics, type Walker } from '../world/physics'
 
 export type Mood = 'idle' | 'advance' | 'shoot' | 'toCover' | 'hide' | 'home' | 'scramble'
 export interface Target { pos: V3; eye: V3; vel: V3; alive: boolean; down: boolean }
-export interface Shot { dir: V3; speed: number; damage: number; /** Not a bullet: hits everything this near. */ melee?: number; /** Misses anybody in the air. */ jumpable?: boolean; /** What it does to other enemies. */ mauls?: number }
+export interface Shot { dir: V3; speed: number; damage: number; /** Not a bullet: hits everything this near. */ melee?: number; /** Where, if not at its feet. */ at?: V3; /** Misses anybody in the air. */ jumpable?: boolean; /** What it does to other enemies. */ mauls?: number }
 export interface Ball { c: V3; r: number; crit: boolean }
 
 /** Turn a wanted direction into one that goes round props. Shared with the test bot. */
