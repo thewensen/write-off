@@ -207,7 +207,7 @@ class PlanetView {
 
   update(cam: V3) {
     const l = v3().subVectors(cam, this.root.position), r = l.length(), close = r < this.planet.def.radius + 900
-    this.halo.visible = r > this.planet.def.radius + 260
+    const haze = smooth(260, 600, r - this.planet.def.radius); this.halo.visible = haze > 0; (this.halo.material as THREE.MeshBasicMaterial).opacity = 0.22 * haze // takes over from the glow of the sky
     if (!close) { this.near.visible = false; this.far.visible = true; return }
     if (!this.built) { this.built = true; this.todo = [...this.planet.sites.map((s) => () => this.camp(s)), () => this.wilds()] }
     do this.todo.shift()?.(); while (this.todo.length && r < this.planet.def.radius + 90)
@@ -340,7 +340,7 @@ export class View {
     Object.assign(this.sun.shadow.camera, { left: -REACH, right: REACH, top: REACH, bottom: -REACH, near: 60, far: 340 })
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.05
     this.sky = new Sky(this.renderer, this.sunDir)
-    this.scene.add(this.sky.mesh, ...this.planets.map((p) => p.root), this.hemi, this.sun, this.sun.target, this.ship.g, this.camera)
+    this.scene.add(this.sky.mesh, this.sky.tops, ...this.planets.map((p) => p.root), this.hemi, this.sun, this.sun.target, this.ship.g, this.camera)
 
     const rng = makeRng('stars'), pts: number[] = []
     for (let i = 0; i < 1800; i++) { const d = v3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize().multiplyScalar(9000); pts.push(d.x, d.y, d.z) }

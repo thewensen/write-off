@@ -44,7 +44,7 @@ try {
       camp: () => { // A grunt a few steps away with nothing in between, and the huts behind.
         for (const e of g.grunts[0]) for (let a = 0; a < 6.3; a += 0.4) { const d = e.pos.clone().normalize(), t = v3().subVectors(camp.dir, d).normalize().applyAxisAngle(d, a), s = stand(0, d.clone().addScaledVector(t, -4.5 / 600), 1.7, t); if (g.bodies[0].sees(s.pos, e.chest()) && g.bodies[0].ray(s.pos, t, 40) > 9) { e.facing.copy(t).negate(); s.grunt = true; return s } }
         return stand(0, camp.dir, 1.7, toCamp) },
-  yard: () => { const s = stand(0, camp.dir.clone().addScaledVector(toCamp, -0.32), 1.7, toCamp); g.grunts[0].forEach((e, i) => { const f = v3(0, 0, -1).applyQuaternion(s.quat), r = v3(1, 0, 0).applyQuaternion(s.quat), up = s.pos.clone().normalize(), d = up.clone().multiplyScalar(600).addScaledVector(f, 5 + i * 2.4).addScaledVector(r, [-2.2, 0.4, 3.4, -5][i]).normalize(); e.pos.copy(d).multiplyScalar(planet(0).ground(d)); e.up.copy(d); e.facing.copy(f).negate(); e.vel.copy(f).multiplyScalar(i % 2 ? -3 : 0) }); return s },
+      yard: () => { const s = stand(0, camp.dir.clone().addScaledVector(toCamp, -0.32), 1.7, toCamp); g.grunts[0].forEach((e, i) => { const f = v3(0, 0, -1).applyQuaternion(s.quat), r = v3(1, 0, 0).applyQuaternion(s.quat), up = s.pos.clone().normalize(), d = up.clone().multiplyScalar(600).addScaledVector(f, 5 + i * 2.4).addScaledVector(r, [-2.2, 0.4, 3.4, -5][i]).normalize(); e.pos.copy(d).multiplyScalar(planet(0).ground(d)); e.up.copy(d); e.facing.copy(f).negate(); e.vel.copy(f).multiplyScalar(i % 2 ? -3 : 0) }); return s },
       memorial: () => { const p = planet(0), m = p.site('far'), t = v3(1, 0.3, 0.2).cross(m.dir).normalize(); return stand(0, m.dir.clone().addScaledVector(t, -24 / 600), 1.7, t, 0.22) },
       rays: () => { // The sun half hidden behind a treetop.
         const tr = near(0, 'tree', pad.dir.clone().multiplyScalar(600)), d = tr.pos.clone().normalize(), s = sun(), e = Math.tan(Math.asin(s.dot(d))); s.addScaledVector(d, -s.dot(d)).normalize()
@@ -65,6 +65,8 @@ try {
       },
       ship: () => ({ fly: true, dash: 5, ...stand(0, camp.dir.clone().addScaledVector(toCamp, 1), 60, toCamp, -0.25) }),
       second: () => stand(1, planet(1).site('camp').dir.clone().addScaledVector(planet(1).site('pad').dir.clone().sub(planet(1).site('camp').dir), 0.35), 1.7, planet(1).site('camp').dir.clone().sub(planet(1).site('pad').dir)),
+      // Leaving: climbing away from planet 2 at some height, then looking back down on it.
+      ...Object.fromEntries([31, 133, 186, 255, 326, 526].flatMap((h) => [['up' + h, 0.75], ['back' + h, -0.9]].map(([n, tilt]) => [n, () => { const p = planet(1), up = sun().normalize().addScaledVector(v3(0.6, -0.4, 0.5), 1).normalize(), t = v3(1, 0.3, 0.2); return { fly: true, dash: 1, ...stand(1, up, h, t, tilt) } }]))),
       space: () => { const p = planet(0).center.clone().addScaledVector(v3(0.3, 0.5, 1).normalize(), 1900); return { body: 0, fly: true, pos: p, quat: look(p, v3(0, 200, 0), v3(0, 1, 0)) } },
     }
     const parked = { p: g.ship.pos.clone(), q: g.ship.quat.clone() }
