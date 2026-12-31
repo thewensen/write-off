@@ -20,7 +20,7 @@ class PlanetView {
   private halo: THREE.Mesh
   constructor(readonly planet: Planet) {
     this.root.position.copy(planet.center)
-    const land = surface({ skin: 'earth', size: 3.2, grain: 0.55, ground: true, extra: { vertexColors: true } })
+    const land = surface({ skin: 'earth', size: 3.2, grain: 0.55, bump: 0.8, ground: true, extra: { vertexColors: true } })
     const size = GRID / CHUNKS
     for (let f = 0; f < 6; f++) for (let cy = 0; cy < CHUNKS; cy++) for (let cx = 0; cx < CHUNKS; cx++) {
       const geo = this.patch([f], cx * size, cy * size, size, 1), dir = v3()
@@ -29,7 +29,7 @@ class PlanetView {
       mesh.receiveShadow = true
       this.near.add(mesh); this.chunks.push({ mesh, dir })
     }
-    this.far = new THREE.Mesh(this.patch([0, 1, 2, 3, 4, 5], 0, 0, GRID, 4), surface({ skin: 'earth', size: 90, grain: 0.7, ground: true, extra: { vertexColors: true, fog: false } }))
+    this.far = new THREE.Mesh(this.patch([0, 1, 2, 3, 4, 5], 0, 0, GRID, 4), surface({ skin: 'earth', size: 90, grain: 0.7, bump: 0.8, ground: true, extra: { vertexColors: true, fog: false } }))
     this.halo = new THREE.Mesh(new THREE.SphereGeometry(planet.def.radius * 1.09, 48, 32), new THREE.MeshBasicMaterial({ color: planet.def.colors.sky, transparent: true, opacity: 0.22, side: THREE.BackSide, depthWrite: false, fog: false }))
     this.near.add(...this.props())
     this.root.add(this.near, this.far, this.halo)
@@ -78,9 +78,9 @@ class PlanetView {
     const paint: Record<string, number> = { crate: 0xd98032, wall: 0x8f9ba3, hut: 0xe4dcc8, tower: 0xc4473a, pad: 0x5d6970, plinth: 0xf3efe4 }
     make(['crate', 'wall', 'hut', 'tower', 'pad', 'plinth'], cube, (p) => paint[p.kind], full)
     make(['hut'], cube, () => 0x9c3f35, (p, m) => m.compose(p.pos.clone().add(v3(0, p.half.y + 0.12, 0).applyQuaternion(p.quat)), p.quat, v3(p.half.x * 2.25, 0.35, p.half.z * 2.25)))
-    make(['rock'], new THREE.DodecahedronGeometry(1), () => c.rock, (p, m) => m.compose(p.pos, p.quat, v3(p.half.x, p.half.x, p.half.x)), { skin: 'earth', size: 3, grain: 0.9 })
-    make(['tree'], cube, () => 0x6b4a35, full, { skin: 'earth', size: 0.9, grain: 1 })
-    make(['tree'], new THREE.ConeGeometry(1, 2, 6), () => c.leaf, (p, m) => m.compose(p.pos.clone().add(v3(0, p.half.y + 1.1, 0).applyQuaternion(p.quat)), p.quat, v3(1.5 + p.tint, 1.5 + p.half.y * 0.45, 1.5 + p.tint)), { skin: 'earth', size: 1.6, grain: 1 })
+    make(['rock'], new THREE.DodecahedronGeometry(1), () => c.rock, (p, m) => m.compose(p.pos, p.quat, v3(p.half.x, p.half.x, p.half.x)), { skin: 'earth', size: 3, grain: 0.9, bump: 1.3 })
+    make(['tree'], cube, () => 0x6b4a35, full, { skin: 'earth', size: 0.9, grain: 1, bump: 1 })
+    make(['tree'], new THREE.ConeGeometry(1, 2, 6), () => c.leaf, (p, m) => m.compose(p.pos.clone().add(v3(0, p.half.y + 1.1, 0).applyQuaternion(p.quat)), p.quat, v3(1.5 + p.tint, 1.5 + p.half.y * 0.45, 1.5 + p.tint)), { skin: 'earth', size: 1.6, grain: 1, bump: 1.4 })
     return out
   }
 
@@ -105,7 +105,7 @@ class GruntView {
   private walk = 0
   private glow: THREE.Mesh
   constructor() {
-    const coat = flat(0xc93f2e, { size: 1.1 }), skin = flat(0xf0c08a, { skin: 'earth', size: 0.8, grain: 0.3 }), dark = flat(0x35302f, { size: 1.1 })
+    const coat = flat(0xc93f2e, { size: 1.1 }), skin = flat(0xf0c08a, { skin: 'earth', size: 0.8, grain: 0.3, bump: 0.2 }), dark = flat(0x35302f, { size: 1.1 })
     this.mats = [coat, skin, dark]
     const torso = box(0.72, 0.72, 0.42, coat, 0, 1.12, 0), head = box(0.4, 0.42, 0.4, skin, 0, 1.68, 0)
     const visor = box(0.44, 0.13, 0.1, new THREE.MeshBasicMaterial({ color: 0xffe14a }), 0, 1.7, -0.19)

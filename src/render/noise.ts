@@ -27,7 +27,13 @@ function fbm(seed: string, cells: number, octaves: number): Field {
 function bake(height: Field): THREE.DataTexture {
   const h = new Float32Array(SIZE * SIZE), data = new Uint8Array(SIZE * SIZE * 4)
   for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) h[y * SIZE + x] = height(x / SIZE, y / SIZE)
-  for (let i = 0; i < h.length; i++) { data[i * 4] = Math.min(1, Math.max(0, h[i])) * 255; data[i * 4 + 1] = data[i * 4 + 2] = 128; data[i * 4 + 3] = 128 }
+  // Red is the height. Green and blue are its slope in x and y: the normal map, worked out from the same height.
+  const at = (x: number, y: number) => h[((y + SIZE) % SIZE) * SIZE + ((x + SIZE) % SIZE)]
+  const byte = (v: number) => Math.min(1, Math.max(0, v)) * 255
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    const i = (y * SIZE + x) * 4
+    data[i] = byte(at(x, y)); data[i + 1] = byte(0.5 + (at(x + 1, y) - at(x - 1, y)) * 2.5); data[i + 2] = byte(0.5 + (at(x, y + 1) - at(x, y - 1)) * 2.5); data[i + 3] = 128
+  }
   const t = new THREE.DataTexture(data, SIZE, SIZE) // plain data, so no colour space
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter
   t.generateMipmaps = true; t.anisotropy = 2; t.needsUpdate = true
