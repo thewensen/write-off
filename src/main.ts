@@ -45,7 +45,7 @@ async function boot() {
   view.quality(+level.value, own)
   level.addEventListener('input', () => { for (const k of boxes.keys()) delete own[k]; view.quality(+level.value, own); saved.gfx = level.value; saved.fx = '{}'; store() })
 
-  play.disabled = false; play.textContent = 'Play'
+  play.disabled = false; play.textContent = 'Play'; $('arena').hidden = false
   const auto = $<HTMLInputElement>('auto')
   auto.checked = saved.auto !== 'off'
   auto.addEventListener('change', () => {
@@ -65,10 +65,17 @@ async function boot() {
   useTouch(phone)
   document.addEventListener('touchstart', () => { touched = performance.now(); if (!controls.touching) useTouch(true) }, { capture: true, passive: true })
   if (!document.documentElement.requestFullscreen) $('full').hidden = true
-  play.onclick = () => {
+  const go = (arena: boolean | null) => {
+    if (arena) game.arena.start(); else if (arena === false) game.arena.leave()
     useTouch(phone || performance.now() - touched < 2000)
     sound.start(); $('menu').hidden = true; $('hud').hidden = false; controls.play()
+    fresh = false; $('arena').textContent = game.arena.on ? 'Leave the arena' : 'Arena'
+    if (arena !== null) { read(); mark() }
   }
+  let fresh = true
+  play.onclick = () => go(fresh ? false : null)
+  $('arena').onclick = () => go(!game.arena.on)
+  game.arena.best = +(saved.best ?? 0) || 0
   $('full').onclick = () => { document.documentElement.requestFullscreen?.().catch(() => { $('note').hidden = false; $('note').textContent = 'This page is not allowed to go full screen here.' }) }
   controls.onPause = () => { $('menu').hidden = false; play.textContent = 'Carry on'; $('blurb').textContent = 'Paused. The paperwork can wait.' }
   const toggleStats = () => { $('stats').hidden = !$('stats').hidden }
@@ -101,8 +108,10 @@ async function boot() {
         read()
         if (aboard !== game.aboard || game.events.some((e) => e.type === 'respawn')) mark()
         left -= TICK
+        sound.gun = game.player.held.id === 'rail' ? 'rail' : game.player.gun.look?.type ?? (game.player.held.id === 'scatter' ? 'shotgun' : 'rifle')
         for (const e of game.events) {
           const at = 'at' in e ? e.at : null
+          if (e.type === 'over' && e.best) { saved.best = String(game.arena.best); store() }
           view.react(e); hud.react(e); sound.react(e, at ? at.distanceTo(view.camera.position) : 0)
         }
         game.events.length = 0
@@ -116,7 +125,13 @@ async function boot() {
       grunt: (g) => v3().lerpVectors(was.get(g) ?? g.pos, g.pos, a), bullet: (i) => { const b = game.bullets[i]; return v3().lerpVectors(was.get(b) ?? b.pos, b.pos, a) },
     }, dt, flatten(game.player.vel.clone(), game.player.up).length())
     hud.draw(dt)
-    if (controls.touching) controls.touch.show({ aboard: game.aboard, use: game.aboard ? (game.ship.state === 'parked' ? 'Get out' : game.ship.canLand(game.phys) ? 'Land' : '') : game.nearShip() && !game.player.dead ? 'Board' : '' })
+    if (controls.touching) {
+      const p = game.player, wait = (t: number, s: string) => (t > 0 ? Math.ceil(t) : s), over = game.arena.over
+      controls.touch.show({
+        aboard: game.aboard, use: over ? 'Again' : game.aboard ? (game.ship.state === 'parked' ? 'Get out' : game.ship.canLand(game.phys) ? 'Land' : '') : game.nearShip() && !p.dead && !p.down ? 'Board' : '',
+        dash: p.grounded || p.sliding ? 'Slide' : 'Dash', grab: p.loot ? 'Throw' : wait(p.repoRest, 'Take'), hook: wait(p.hookRest, 'Hook'), target: !!p.loot || (p.repoRest <= 0 && !game.aboard && !!game.grabTarget()),
+      })
+    }
     sound.hum(controls.playing && game.aboard && game.ship.state !== 'parked' ? 0.15 + Math.min(0.85, game.ship.vel.length() / 420) : 0)
     if (controls.playing && controls.capture === 'no' && !stats.warned) { stats.warned = true; hud.say('Mouse capture is blocked here. Hold the mouse near an edge to keep turning.', 7) }
     return pos

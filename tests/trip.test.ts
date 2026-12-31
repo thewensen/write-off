@@ -2,7 +2,6 @@ import { Quaternion } from 'three'
 import { beforeAll, expect, test } from 'vitest'
 import { v3 } from '../src/core/math'
 import { GUIDE } from '../src/data/guide'
-import { GRUNT } from '../src/data/tuning'
 import { Bot } from '../src/sim/bot'
 import { Game } from '../src/sim/game'
 import { noInput, type Input } from '../src/sim/input'
@@ -117,7 +116,7 @@ test('a key pressed during a hit pause is not lost', () => {
   g.pause = 0.05; g.events.length = 0
   g.tick({ ...noInput(), jump: true })
   for (let i = 0; i < 10; i++) g.tick(noInput())
-  expect(g.events.some((e) => e.type === 'jump')).toBe(true)
+  expect(g.events.some((e) => e.type === 'moved' && e.how === 'jump')).toBe(true)
 })
 
 test('aim help bends a near miss onto an enemy, and only when it is on', () => {
@@ -133,7 +132,7 @@ test('aim help bends a near miss onto an enemy, and only when it is on', () => {
     const to = e.chest().sub(p.eye()).normalize()
     p.place(p.pos.clone(), to); p.pitch = Math.asin(to.dot(p.up)); p.look(off, 0)
     for (let i = 0; i < 2; i++) g.tick({ ...noInput(), fire: true })
-    return GRUNT.health - e.health
+    return e.def.health - e.health
   }
   expect(damage(false, 0)).toBeGreaterThan(0)
   expect(damage(false, 0.05)).toBe(0)
@@ -155,9 +154,9 @@ test('auto shoot fires only with an enemy on the crosshair, in view and in range
     expect(found).toBe(true)
     const to = e.chest().sub(p.eye()).normalize()
     p.place(p.pos.clone(), to); p.pitch = Math.asin(to.dot(p.up)); p.look(off, 0)
-    const ammo = p.ammo
+    const ammo = p.held.ammo
     for (let i = 0; i < 4; i++) g.tick(noInput())
-    return ammo - p.ammo
+    return ammo - p.held.ammo
   }
   expect(shots(true, 0)).toBeGreaterThan(0)
   expect(shots(true, 0, 3)).toBeGreaterThan(0) // point blank, where the body is wider than the aim cone

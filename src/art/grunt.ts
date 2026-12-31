@@ -95,16 +95,6 @@ export function buildGrunt(sort: number, look: Crew): GruntParts {
   // Shoulder armour
   if (sort === 1) { t.paint(0x3a3638, { rough: 0.85 }).lathe([[0.04, -0.03], [0.075, -0.034], [0.09, -0.016], [0.09, 0.016], [0.075, 0.034], [0.04, 0.03]], 14, { at: [0.222, 0.425, 0.012], rot: [0.1, 0, -1.0] }) } else {
     t.paint(sort ? crew.trim : STEEL, metal).group({ at: [0.21, 0.448, 0.012], rot: [0, 0, -0.62] }, () => { t.loft([[-0.03, 0.082, 0.09], [0.0, 0.08, 0.087], [0.026, 0.06, 0.068], [0.038, 0.03, 0.036]], 12, { square: 2.8 }).loft([[-0.03, 0.074, 0.082, 0.03], [-0.052, 0.076, 0.084, 0.034], [-0.03, 0.08, 0.088, 0.03]], 12, { square: 2.8 }); t.paint(GUNDARK, metal); for (const [x, z] of [[-0.045, 0.05], [-0.045, -0.05], [0.045, 0.05], [0.045, -0.05]]) t.ball(0.008, 0.006, 0.008, { at: [x, 0.018, z], detail: 0 }) }) }
-  // The gun: a plain old carbine with a kettle for a magazine, and tape
-  t.group({ at: [0.076, 0.262, -0.3], rot: [-0.03, 0, 0] }, () => {
-    t.paint(GUN, metal).box(0.04, 0.062, 0.25, { at: [0, 0, 0.02], cut: 0.008 }).box(0.034, 0.042, 0.2, { at: [0, 0.006, -0.19], cut: 0.008 })
-    t.paint(crew.trim, metal).box(0.043, 0.024, 0.12, { at: [0, 0.02, 0.03], cut: 0.005 })
-    t.paint(GUNDARK, metal).cyl(0.011, 0.011, 0.16, 10, { at: [0, 0.01, -0.36], rot: [1.57, 0, 0] }).cyl(0.018, 0.016, 0.05, 10, { at: [0, 0.01, -0.43], rot: [1.57, 0, 0] }).box(0.006, 0.026, 0.012, { at: [0, 0.036, -0.28], cut: 0.002 }).box(0.018, 0.02, 0.014, { at: [0, 0.042, 0.1], cut: 0.003 }).box(0.018, 0.012, 0.18, { at: [0, 0.035, -0.04], cut: 0.003 })
-    t.box(0.028, 0.075, 0.036, { at: [0.0, -0.06, 0.1], rot: [0.35, 0, 0], cut: 0.008 }).tube([[0, -0.03, 0.05], [0, -0.06, 0.055], [0, -0.056, 0.085]], 0.004, 5)
-    t.paint(0x7c5334, { skin: 'wood', rough: 0.7 }).box(0.032, 0.05, 0.17, { at: [0.004, -0.018, 0.22], rot: [0.12, 0.03, 0], cut: 0.01, top: [0.9, 1] }).box(0.034, 0.105, 0.028, { at: [0.008, -0.034, 0.305], rot: [0.05, 0, 0], cut: 0.01 }).box(0.037, 0.03, 0.13, { at: [0, -0.018, -0.16], cut: 0.008 })
-    t.paint(crew.coat, metal).cyl(0.05, 0.05, 0.042, 14, { at: [0, -0.07, 0], rot: [0, 0, 1.57], cut: 0.01 }).paint(PAPER, { skin: 'cloth' }).box(0.037, 0.048, 0.03, { at: [0, 0.006, -0.25], cut: 0.006 })
-  })
-
   // Legs: hip to knee, knee to sole
   const a = k('thigh')
   a.paint(crew.cloth, leather).tube([[0, 0.06, 0.0], [0.002, -0.06, 0.0], [0.004, -0.2, -0.006], [0.002, -0.34, -0.004], [0, -0.45, 0]], [0.088, 0.09, 0.08, 0.066, 0.06], 12)
@@ -118,4 +108,56 @@ export function buildGrunt(sort: number, look: Crew): GruntParts {
   s.paint(0x1f1b1e, { rough: 0.9 }).loft([[-0.49, 0.053, 0.143, 0, -0.058], [-0.485, 0.056, 0.146, 0, -0.058], [-0.468, 0.055, 0.145, 0, -0.058], [-0.463, 0.051, 0.139, 0, -0.058]], 14, { square: 2.6 })
   s.paint(crew.trim, metal); for (const y of [-0.27, -0.35]) s.loft([[y - 0.009, 0.058, 0.064, 0, 0.004], [y, 0.062, 0.067, 0, 0.004], [y + 0.009, 0.0605, 0.065, 0, 0.004]], 12)
   return { head: h.done(), torso: t.done(), thigh: a.done(), shin: s.done() }
+}
+
+/** What each sort carries. It rests in the hands at HELD, and points along -z. */
+export const HELD: [number, number, number] = [0.076, 0.262, -0.3]
+export function buildArm(sort: number, look: Crew): THREE.BufferGeometry {
+  const k = new Kit(`arm-${sort}`), metal = { metal: 0.25, rough: 0.45 } as const, wood = { skin: 'wood', rough: 0.7 } as const
+  if (sort === 1) { // short, fat and loud
+    k.paint(GUN, metal).box(0.05, 0.07, 0.2, { at: [0, 0, 0.03], cut: 0.01 })
+    k.paint(look.coats[0], metal); for (const x of [-1, 1]) k.cyl(0.028, 0.024, 0.3, 10, { at: [x * 0.027, 0.012, -0.2], rot: [1.57, 0, 0] })
+    k.paint(GUNDARK, metal).lathe([[0.03, 0], [0.034, 0.02], [0.05, 0.075], [0.046, 0.08], [0.026, 0.03]], 12, { at: [-0.027, 0.012, -0.33], rot: [-1.57, 0, 0] }).lathe([[0.03, 0], [0.034, 0.02], [0.05, 0.075], [0.046, 0.08], [0.026, 0.03]], 12, { at: [0.027, 0.012, -0.33], rot: [-1.57, 0, 0] })
+    k.paint(look.trim, metal).box(0.12, 0.018, 0.03, { at: [0, 0.03, -0.12], cut: 0.004 }).box(0.12, 0.018, 0.03, { at: [0, 0.03, -0.26], cut: 0.004 })
+    k.paint(0x7c5334, wood).box(0.05, 0.036, 0.12, { at: [0, -0.03, -0.16], cut: 0.012 }).box(0.032, 0.09, 0.04, { at: [0, -0.065, 0.1], rot: [0.4, 0, 0], cut: 0.01 }).box(0.034, 0.05, 0.12, { at: [0.004, -0.02, 0.18], rot: [0.2, 0, 0], cut: 0.01 })
+    k.paint(PAPER, { skin: 'cloth' }).box(0.056, 0.076, 0.03, { at: [0, 0, -0.02], cut: 0.008 })
+    return k.done()
+  }
+  if (sort === 2) { // as long as a complaint
+    k.paint(GUN, metal).box(0.036, 0.056, 0.26, { at: [0, 0, 0.02], cut: 0.008 }).cyl(0.012, 0.011, 0.72, 10, { at: [0, 0.01, -0.46], rot: [1.57, 0, 0] })
+    k.paint(GUNDARK, metal).box(0.034, 0.032, 0.07, { at: [0, 0.01, -0.84], cut: 0.006 }).tube([[0, -0.01, -0.42], [-0.07, -0.13, -0.47]], 0.007, 6).tube([[0, -0.01, -0.42], [0.07, -0.13, -0.47]], 0.007, 6)
+    k.paint(look.trim, metal).cyl(0.026, 0.026, 0.19, 12, { at: [0, 0.07, 0.0], rot: [1.57, 0, 0] }).lathe([[0.026, 0], [0.036, 0.03], [0.036, 0.055], [0.03, 0.055]], 12, { at: [0, 0.07, -0.09], rot: [-1.57, 0, 0] }).paint(0xff4a30, { glow: 0.9 }).cyl(0.03, 0.03, 0.006, 12, { at: [0, 0.07, -0.14], rot: [1.57, 0, 0] }).paint(GUNDARK, metal).box(0.016, 0.03, 0.02, { at: [0, 0.038, -0.05], cut: 0.003 }).box(0.016, 0.03, 0.02, { at: [0, 0.038, 0.05], cut: 0.003 })
+    k.paint(0x7c5334, wood).box(0.036, 0.04, 0.24, { at: [0, -0.016, -0.2], cut: 0.01 }).box(0.032, 0.055, 0.2, { at: [0.004, -0.02, 0.23], rot: [0.12, 0, 0], cut: 0.01 }).box(0.036, 0.11, 0.028, { at: [0.006, -0.03, 0.33], cut: 0.01 }).box(0.03, 0.08, 0.036, { at: [0, -0.06, 0.1], rot: [0.4, 0, 0], cut: 0.008 })
+    k.paint(PAPER, { skin: 'cloth' }).box(0.044, 0.05, 0.05, { at: [0, -0.002, -0.33], cut: 0.008 }).box(0.03, 0.03, 0.03, { at: [0, 0.01, -0.6], cut: 0.006 })
+    return k.done()
+  }
+  k.paint(GUN, metal).box(0.04, 0.062, 0.25, { at: [0, 0, 0.02], cut: 0.008 }).box(0.034, 0.042, 0.2, { at: [0, 0.006, -0.19], cut: 0.008 })
+  k.paint(look.trim, metal).box(0.043, 0.024, 0.12, { at: [0, 0.02, 0.03], cut: 0.005 })
+  k.paint(GUNDARK, metal).cyl(0.011, 0.011, 0.16, 10, { at: [0, 0.01, -0.36], rot: [1.57, 0, 0] }).cyl(0.018, 0.016, 0.05, 10, { at: [0, 0.01, -0.43], rot: [1.57, 0, 0] }).box(0.006, 0.026, 0.012, { at: [0, 0.036, -0.28], cut: 0.002 }).box(0.018, 0.02, 0.014, { at: [0, 0.042, 0.1], cut: 0.003 }).box(0.018, 0.012, 0.18, { at: [0, 0.035, -0.04], cut: 0.003 })
+  k.box(0.028, 0.075, 0.036, { at: [0.0, -0.06, 0.1], rot: [0.35, 0, 0], cut: 0.008 }).tube([[0, -0.03, 0.05], [0, -0.06, 0.055], [0, -0.056, 0.085]], 0.004, 5)
+  k.paint(0x7c5334, { skin: 'wood', rough: 0.7 }).box(0.032, 0.05, 0.17, { at: [0.004, -0.018, 0.22], rot: [0.12, 0.03, 0], cut: 0.01, top: [0.9, 1] }).box(0.034, 0.105, 0.028, { at: [0.008, -0.034, 0.305], rot: [0.05, 0, 0], cut: 0.01 }).box(0.037, 0.03, 0.13, { at: [0, -0.018, -0.16], cut: 0.008 })
+  k.paint(look.coats[0], metal).cyl(0.05, 0.05, 0.042, 14, { at: [0, -0.07, 0], rot: [0, 0, 1.57], cut: 0.01 }).paint(PAPER, { skin: 'cloth' }).box(0.037, 0.048, 0.03, { at: [0, 0.006, -0.25], cut: 0.006 })
+  return k.done()
+}
+
+/** An actual door, with the handle, the letterbox and the notice still on it. It is held in front, handle on the back. */
+export function buildDoor(look: Crew): THREE.BufferGeometry {
+  const k = new Kit('door'), metal = { metal: 0.25, rough: 0.45 } as const
+  k.paint(look.coats[1], { rough: 0.6 }).box(0.94, 1.72, 0.07, { cut: 0.02 })
+  k.paint(STEEL, metal); for (const s of [-1, 1]) k.box(0.06, 1.78, 0.1, { at: [s * 0.45, 0, 0], cut: 0.015 }).box(0.98, 0.08, 0.1, { at: [0, s * 0.85, 0], cut: 0.015 })
+  k.box(0.9, 0.3, 0.03, { at: [0, -0.62, -0.045], cut: 0.01 }).box(0.9, 0.09, 0.03, { at: [0, 0.12, -0.045], cut: 0.01 })
+  k.paint(0x8fd0d8, { rough: 0.2, glow: 0.12 }).box(0.5, 0.16, 0.09, { at: [0, 0.6, 0], cut: 0.01 }).paint(GUNDARK, metal).repeat(4, (i) => k.box(0.02, 0.2, 0.11, { at: [-0.18 + i * 0.12, 0.6, 0], cut: 0.004 })).box(0.56, 0.03, 0.12, { at: [0, 0.69, 0], cut: 0.006 }).box(0.56, 0.03, 0.12, { at: [0, 0.51, 0], cut: 0.006 })
+  k.paint(look.trim, metal).box(0.26, 0.07, 0.03, { at: [0, -0.12, -0.05], cut: 0.008 }).ball(0.045, 0.045, 0.04, { at: [0.34, -0.12, -0.075], detail: 1 }).tube([[-0.2, 0.15, 0.06], [-0.2, 0.12, 0.13], [-0.2, -0.12, 0.13], [-0.2, -0.15, 0.06]], 0.018, 7)
+  k.paint(PAPER, { rough: 0.95 }).box(0.34, 0.24, 0.012, { at: [-0.05, 0.32, -0.045], rot: [0, 0, 0.06], cut: 0.002 }).paint(0xc22820).box(0.26, 0.05, 0.006, { at: [-0.05, 0.36, -0.054], rot: [0, 0, 0.06], cut: 0.001 }).paint(0x2a2226).repeat(3, (i) => k.box(0.24 - i * 0.04, 0.014, 0.006, { at: [-0.06, 0.305 - i * 0.03, -0.054], rot: [0, 0, 0.06], cut: 0.001 }))
+  k.paint(GUNDARK, metal); for (const [x, y] of [[-0.3, -0.3], [0.2, 0.0], [0.1, -0.45], [-0.15, 0.78]]) k.lathe([[0.03, 0], [0.034, 0.012], [0.012, 0.004]], 7, { at: [x, y, -0.037], rot: [-1.57, 0, 0] })
+  return k.done()
+}
+/** A breastplate cut from a filing cabinet. You can see the drawer label, and the handle you will pull it off by. */
+export function buildPlate(look: Crew): THREE.BufferGeometry {
+  const k = new Kit('plate'), metal = { metal: 0.3, rough: 0.4 } as const
+  k.paint(0xaab4ba, metal).box(0.4, 0.44, 0.05, { cut: 0.02, top: [1.12, 1] }).box(0.36, 0.17, 0.03, { at: [0, 0.1, -0.03], cut: 0.01 }).box(0.36, 0.17, 0.03, { at: [0, -0.1, -0.03], cut: 0.01 })
+  k.paint(GUNDARK, metal); for (const y of [0.1, -0.1]) k.tube([[-0.06, y - 0.03, -0.04], [-0.06, y - 0.03, -0.075], [0.06, y - 0.03, -0.075], [0.06, y - 0.03, -0.04]], 0.009, 6)
+  k.paint(PAPER, { rough: 0.95 }); for (const y of [0.1, -0.1]) k.box(0.1, 0.045, 0.01, { at: [0, y + 0.035, -0.047], cut: 0.002 })
+  k.paint(look.trim, metal); for (const s of [-1, 1]) k.box(0.05, 0.1, 0.07, { at: [s * 0.17, 0.24, 0.0], cut: 0.012 }).box(0.06, 0.05, 0.07, { at: [s * 0.18, -0.2, 0], cut: 0.012 })
+  return k.done()
 }

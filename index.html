@@ -30,6 +30,15 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 #way::before{content:"";display:block;width:12px;height:12px;margin:0 auto 3px;background:var(--gold);transform:rotate(45deg);box-shadow:0 0 4px #000}
 #hurt{inset:0;opacity:0;box-shadow:inset 0 0 130px 30px var(--red)}
 #from{left:50%;top:50%;width:0;height:0;opacity:0}#from::before{content:"";position:absolute;left:-26px;top:-128px;border:26px solid transparent;border-top:0;border-bottom:16px solid var(--red)}
+#banner{left:0;right:0;top:20%;text-align:center;font-size:clamp(28px,6vw,54px);line-height:1.1;color:var(--gold);text-shadow:3px 3px 0 #1d2430;transform:rotate(-1.5deg)}
+#feed{left:50%;top:58%;margin-left:70px;font-size:15px;line-height:1.5}#feed b{color:var(--gold)}
+#take{width:56px;height:76px;margin:-38px 0 0 -28px;border:3px solid var(--gold);border-top-color:transparent;border-bottom-color:transparent;border-radius:8px}#take span{position:absolute;top:100%;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:13px;color:var(--gold)}
+#loot{left:50%;bottom:64px;transform:translateX(-50%);width:min(280px,60vw);text-align:center;font-size:14px}#lootBar{background:var(--gold)}
+#moves{left:50%;bottom:20px;transform:translateX(-50%);display:flex;gap:20px;font-size:14px;white-space:nowrap}#moves b{font-weight:600}#moves .wait{opacity:.5}
+kbd{font:700 12px ui-monospace,monospace;background:#0009;border:1px solid #fff8;border-radius:4px;padding:1px 6px}
+#down{left:50%;top:30%;transform:translateX(-50%);width:min(320px,80vw);text-align:center;font-size:18px}#down b{display:block;font-size:64px;line-height:1;color:var(--gold)}#downBar{background:var(--red)}
+#over{inset:0;display:grid;place-items:center;background:#1d2430cc;font-size:34px;text-align:center;padding:20px}#over small{display:block;font-size:17px;margin-top:10px}
+.num.weak{font-size:15px;color:#cfd8dc}
 #dead{inset:0;display:grid;place-items:center;background:#1d2430cc;font-size:30px;text-align:center}
 .num{font-size:20px;font-weight:800;transform:translate(-50%,-50%)}.num.crit{font-size:29px;color:#ffe14a}
 #stats{right:16px;top:14px;font:13px/1.5 ui-monospace,monospace;text-align:right;white-space:pre}
@@ -51,8 +60,11 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 #touch button{position:absolute;padding:0;border-radius:50%;background:#1d243088;color:#fff;border:2px solid #ffffffaa;font-size:14px;width:64px;height:64px;touch-action:none}
 #touch button.on{background:var(--gold);color:#1d2430}
 #touch [data-b=fire]{width:88px;height:88px;right:16px;bottom:44px;font-size:18px;background:#e2452faa}
-#touch [data-b=jump]{right:116px;bottom:22px}#touch [data-b=reload]{right:112px;bottom:98px;width:58px;height:58px}
-#touch [data-b=use]{right:20px;bottom:146px;width:80px;height:56px;border-radius:28px;background:var(--gold);color:#1d2430;font-size:16px}
+#touch [data-b=jump]{right:114px;bottom:18px}#touch [data-b=dash]{right:112px;bottom:92px}
+#touch [data-b=grab]{right:22px;bottom:142px;width:72px;height:72px;font-size:16px}#touch [data-b=hook]{right:104px;bottom:166px;width:58px;height:58px}
+#touch [data-b=swap]{right:188px;bottom:22px;width:50px;height:50px;font-size:13px}#touch [data-b=reload]{right:186px;bottom:82px;width:50px;height:50px;font-size:12px}
+#touch .wait{opacity:.55;font-size:20px!important}#touch .ready{background:var(--gold);color:#1d2430;border-color:#fff}
+#touch [data-b=use]{right:18px;bottom:226px;width:80px;height:56px;border-radius:28px;background:var(--gold);color:#1d2430;font-size:16px}
 #touch [data-b=pause]{right:12px;top:12px;width:44px;height:44px;font-size:15px;letter-spacing:2px}
 #stick{position:absolute;left:84px;bottom:-24px;width:0;height:0;pointer-events:none}
 #stick::before{content:"";position:absolute;width:112px;height:112px;left:-56px;top:-56px;border-radius:50%;background:#1d243055;border:2px solid #ffffff77}
@@ -62,6 +74,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 .touch #life{top:66px;bottom:auto;left:14px;width:130px;font-size:13px}.touch #life .bar{height:9px;margin:2px 0 4px}
 .touch #ammo{right:66px;top:12px;bottom:auto;font-size:32px}.touch #ammo small{display:none}
 .touch #fly{bottom:auto;top:92px;left:14px;transform:none;text-align:left;font-size:17px}
+.touch #loot{bottom:auto;top:124px;left:14px;transform:none;width:150px;text-align:left;font-size:13px}.touch #feed{top:44%;margin-left:0;transform:translateX(-50%);text-align:center;font-size:14px}
 .touch #stats{top:66px}.touch #tip{top:30%;width:max-content;max-width:86vw}
 .touch .keys,body:not(.touch) .thumbs{display:none!important}
 @media(orientation:landscape) and (max-height:460px){h1{font-size:40px}#menu{padding:12px 20px}#menu dl,#menu p{margin:8px 0}.set{margin-top:10px}}
@@ -77,13 +90,19 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
   <div id="way"></div>
   <div id="cross"><i></i><i></i><i></i><i></i></div><div id="mark"><b></b><b></b><b></b><b></b></div>
   <div id="goal"></div>
-  <div id="life">Shield<div class="bar"><span id="shield"></span></div>Health<div class="bar"><span id="health"></span></div></div>
+  <div id="life"><span id="shieldWord">Shield</span><div class="bar"><span id="shield"></span></div>Health<div class="bar"><span id="health"></span></div></div>
   <div id="ammo"></div><div id="fly"></div><div id="tip"></div><div id="stats" hidden></div>
+  <div id="banner" hidden></div><div id="feed"></div>
+  <div id="take" hidden><span id="takeWord"></span></div>
+  <div id="loot" hidden><span id="lootName"></span><div class="bar"><span id="lootBar"></span></div></div>
+  <div id="moves" class="keys"><span><kbd>Q</kbd> <b id="m-grab"></b></span><span><kbd>F</kbd> <b id="m-hook"></b></span><span><kbd>C</kbd> <b>Slide, dash</b></span></div>
+  <div id="down" hidden><b id="downNum"></b>Get a kill to stand back up<div class="bar"><span id="downBar"></span></div></div>
+  <div id="over" hidden><div id="overText"></div></div>
   <div id="dead" hidden><div>Claim denied.<br>Returning you to your ship.</div></div>
 </div>
 <div id="touch">
   <div id="stick"><i></i></div>
-  <button data-b="fire">Fire</button><button data-b="jump">Jump</button><button data-b="reload">Reload</button><button data-b="use" hidden></button><button data-b="pause" aria-label="Pause">II</button>
+  <button data-b="fire">Fire</button><button data-b="jump">Jump</button><button data-b="reload">Reload</button><button data-b="dash">Slide</button><button data-b="grab">Take</button><button data-b="hook">Hook</button><button data-b="swap">Gun</button><button data-b="use" hidden></button><button data-b="pause" aria-label="Pause">II</button>
 </div>
 <div id="menu"><div>
   <h1>Write-Off</h1>
@@ -91,15 +110,18 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
   <dl class="keys">
     <dt>W A S D</dt><dd>Move</dd><dt>Mouse</dt><dd>Look, steer the ship</dd>
     <dt>Shift</dt><dd>Sprint, boost</dd><dt>Click</dt><dd>Shoot</dd>
-    <dt>Space</dt><dd>Jump, fly up</dd><dt>R</dt><dd>Reload</dd>
-    <dt>E</dt><dd>Board, land, get out</dd><dt>S, C</dt><dd>Brake, fly down</dd>
+    <dt>Space</dt><dd>Jump, again in the air. Fly up</dd><dt>R</dt><dd>Reload</dd>
+    <dt>Q</dt><dd>Repossess: take their gun, door or plate. Again to throw it</dd><dt>F, right click</dt><dd>Grapple</dd>
+    <dt>C</dt><dd>Slide, or dash in the air. Fly down</dd><dt>1 2 3, wheel</dt><dd>Change gun</dd>
+    <dt>E</dt><dd>Board, land, get out</dd><dt>S</dt><dd>Brake</dd>
     <dt>Esc</dt><dd>Pause</dd><dt>P</dt><dd>Show performance</dd>
   </dl>
   <dl class="thumbs">
     <dt>Left thumb</dt><dd>Move. Push all the way up to sprint</dd><dt>Right thumb</dt><dd>Drag to look and steer the ship</dd>
-    <dt>Shooting</dt><dd>Automatic when an enemy is on the crosshair. Fire also works</dd><dt>In the ship</dt><dd>Stick up for speed, down to brake</dd>
+    <dt>Shooting</dt><dd>Automatic when an enemy is on the crosshair. Fire also works</dd><dt>Take</dt><dd>Rip away their gun, door or plate. Tap again to throw it</dd>
+    <dt>Slide</dt><dd>Becomes Dash in the air. Jump works twice</dd><dt>Hook</dt><dd>Pulls you to whatever you look at</dd><dt>In the ship</dt><dd>Stick up for speed, down to brake</dd>
   </dl>
-  <button id="play" disabled>Printing planets…</button> <button id="full" class="plain">Full screen</button> <button id="perf" class="plain">Show fps</button>
+  <button id="play" disabled>Printing planets…</button> <button id="arena" hidden>Arena</button> <button id="full" class="plain">Full screen</button> <button id="perf" class="plain">Show fps</button>
   <div class="set">
     <label for="sens">Look speed <input id="sens" type="range" min="0.2" max="3" step="0.05" value="1"></label>
     <label for="fov">Field of view <input id="fov" type="range" min="65" max="105" step="1" value="80"></label>
@@ -110,7 +132,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
   <div class="set"><label for="gfx">Graphics <select id="gfx"><option value="0">Automatic</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label></div>
   <details><summary>Choose effects one by one</summary><div class="set" id="fx"></div></details>
   <p id="note" hidden></p>
-  <p id="build">Build 6, hand-inked art, <span class="keys">keyboard and mouse</span><span class="thumbs">touch controls</span></p>
+  <p id="build">Build 7, the arena, <span class="keys">keyboard and mouse</span><span class="thumbs">touch controls</span></p>
 </div></div>
 <script type="module" src="/src/main.ts"></script>
 </body>

@@ -2,25 +2,33 @@ import { Quaternion } from 'three'
 import { flatten, v3, type V3 } from '../core/math'
 import { makeRng, range } from '../core/rng'
 import { PLANETS } from '../data/planets'
-import { ASSIST, GRUNT, PAUSE, PISTOL, PLAYER, SHIP } from '../data/tuning'
+import { ASSIST, FOE, PAUSE, PLAYER, REPO, SHIP, type FoeId, type GunDef } from '../data/tuning'
+import type { Style } from '../data/arena'
 import { GUIDE } from '../data/guide'
 import { PlanetPhysics } from '../world/physics'
 import { Planet } from '../world/planet'
+import { Arena } from './arena'
 import { Grunt, coverSpots } from './grunt'
-import type { Input } from './input'
-import { Player } from './player'
+import { PRESSES, noInput, type Input } from './input'
+import { Player, issue, type Loot, type Moved } from './player'
 import { Ship } from './ship'
 
 export const TICK = 1 / 60
-export interface Bullet { pos: V3; vel: V3; life: number }
+export interface Bullet { pos: V3; vel: V3; life: number; damage: number; kind: FoeId }
+/** Something you threw. */
+export interface Thrown { pos: V3; vel: V3; life: number; loot: Loot }
 /** Things that happened this tick, for the picture and the sound to react to. Positions are global. */
 export type GameEvent =
-  | { type: 'shot'; from: V3; to: V3; solid: boolean }
-  | { type: 'hit'; at: V3; damage: number; crit: boolean; kill: boolean; id: number }
-  | { type: 'enemyShot'; at: V3 } | { type: 'windup'; at: V3 }
+  | { type: 'shot'; from: V3; to: V3; solid: boolean; first: boolean }
+  | { type: 'hit'; at: V3; damage: number; crit: boolean; kill: boolean; id: number; weak: boolean }
+  | { type: 'blocked'; at: V3 }
+  | { type: 'enemyShot'; at: V3; kind: FoeId; armed: boolean; first: boolean } | { type: 'windup'; at: V3; kind: FoeId; armed: boolean }
   | { type: 'hurt'; from: V3; shield: boolean } | { type: 'died' } | { type: 'respawn' }
-  | { type: 'spark'; at: V3 } | { type: 'dry' } | { type: 'reload' } | { type: 'reloaded' }
-  | { type: 'jump' } | { type: 'land'; speed: number } | { type: 'step' }
+  | { type: 'down' } | { type: 'up' }
+  | { type: 'spark'; at: V3 } | { type: 'dry' } | { type: 'reload' } | { type: 'reloaded' } | { type: 'swap' }
+  | { type: 'moved'; how: Moved } | { type: 'land'; speed: number } | { type: 'step' }
+  | { type: 'grab'; at: V3; id: number; what: Loot['what'] } | { type: 'grabMiss' } | { type: 'throw' } | { type: 'slam'; at: V3 } | { type: 'spent' }
+  | { type: 'arrive'; at: V3 } | { type: 'wave'; n: number } | { type: 'settled' } | { type: 'over'; best: boolean } | { type: 'style'; styles: Style[]; points: number }
   | { type: 'board' } | { type: 'exit' } | { type: 'touchdown' } | { type: 'takeoff' } | { type: 'noSpot' } | { type: 'bump' }
   | { type: 'goal' }
 
@@ -30,7 +38,9 @@ export class Game {
   readonly player = new Player()
   readonly ship = new Ship()
   readonly grunts: Grunt[][]
+  readonly arena: Arena
   bullets: Bullet[] = []
+  thrown: Thrown[] = []
   events: GameEvent[] = []
   body = 0
   aboard = false
@@ -44,12 +54,14 @@ export class Game {
   autoFire = false
   private rng = makeRng('combat')
   private stride = 0
-  private late = { jump: false, reload: false, interact: false }
+  private late = noInput()
+  private shotBy = new Set<Grunt>()
 
   constructor() {
     this.bodies = PLANETS.map((d) => new PlanetPhysics(new Planet(d)))
     this.grunts = this.bodies.map(() => [])
     this.bodies.forEach((_, b) => this.populate(b))
+    this.arena = new Arena(this)
     const p = this.bodies[0].planet, pad = p.site('pad'), camp = p.site('camp')
     const toCamp = flatten(camp.dir.clone().sub(pad.dir), pad.dir).normalize()
     this.ship.park(this.bodies[0], pad.dir.clone().multiplyScalar(p.def.radius), toCamp)
@@ -67,7 +79,7 @@ export class Game {
     for (let i = 0; this.grunts[b].length < camp.grunts && i < 200; i++) {
       const a = rng() * 6.28, r = range(rng, 3, camp.radius * 0.7), { pos, up } = phys.planet.onSite(camp, Math.cos(a) * r, Math.sin(a) * r)
       if (phys.nearest(pos.clone().addScaledVector(up, 0.9)) < 0.8 || this.grunts[b].some((g) => g.pos.distanceTo(pos) < 5)) continue
-      this.grunts[b].push(new Grunt(b * 100 + i, pos, covers, makeRng(phys.planet.def.seed + i)))
+      this.grunts[b].push(new Grunt(b * 100 + i, CAMP[this.grunts[b].length % CAMP.length], pos, covers, makeRng(phys.planet.def.seed + i)))
     }
   }
 
@@ -89,46 +101,59 @@ export class Game {
     const dt = TICK
     // A key pressed during a hit pause still counts when time moves again.
     const l = this.late
-    if (this.pause > 0) { this.pause -= dt; l.jump ||= inp.jump; l.reload ||= inp.reload; l.interact ||= inp.interact; return }
-    inp = { ...inp, jump: inp.jump || l.jump, reload: inp.reload || l.reload, interact: inp.interact || l.interact }
-    l.jump = l.reload = l.interact = false
+    inp = { ...inp, swap: inp.swap || l.swap }
+    for (const k of PRESSES) inp[k] ||= l[k]
+    if (this.pause > 0) { this.pause -= dt; this.late = inp; return }
+    this.late = noInput()
     this.time += dt
     const p = this.player
-    if (p.dead > 0) { if ((p.dead -= dt) <= 0) this.respawn() }
+    if (p.dead > 0) { if (this.arena.on) p.dead = 1; else if ((p.dead -= dt) <= 0) this.respawn() }
     else if (this.aboard) this.fly(inp, dt)
     else this.onFoot(inp, dt)
     this.enemies(dt)
     this.moveBullets(dt)
-    if (this.goal < GUIDE.length && GUIDE[this.goal].done(this)) { this.goal++; this.events.push({ type: 'goal' }) }
+    this.moveThrown(dt)
+    if (this.arena.on) this.arena.tick(inp, dt)
+    else if (this.goal < GUIDE.length && GUIDE[this.goal].done(this)) { this.goal++; this.events.push({ type: 'goal' }) }
   }
 
   private onFoot(inp: Input, dt: number) {
-    const p = this.player
+    const p = this.player, live = p.loot && !p.loot.spent
     p.timers(dt)
+    if (live && p.loot?.spent) this.events.push({ type: 'spent' })
+    if (p.down > 0 && (p.down -= dt) <= 0) { p.down = 0; p.dead = PLAYER.respawn; p.loot = null; this.events.push({ type: 'died' }); return }
     if (this.autoFire && !inp.fire && this.onCrosshair()) inp.fire = true
-    if (p.move(inp, this.phys, this.phys.planet.def.gravity, dt)) this.events.push({ type: 'jump' })
+    for (const how of p.move(inp, this.phys, this.phys.planet.def.gravity, dt)) this.events.push({ type: 'moved', how })
     if (p.landed > 3) this.events.push({ type: 'land', speed: p.landed })
-    if (p.grounded) {
+    if (p.grounded && !p.sliding && !p.down) {
       this.stride += flatten(p.vel.clone(), p.up).length() * dt
       if (this.stride > 2.5) { this.stride = 0; this.events.push({ type: 'step' }) }
     }
-    if (inp.interact && this.nearShip()) {
-      this.aboard = true; p.reloading = 0
+    if (inp.interact && this.nearShip() && !p.down) {
+      this.aboard = true; p.reloading = 0; p.loot = null
       this.events.push({ type: 'board' })
       return
     }
+    if (inp.swap && !p.stolen) {
+      const to = inp.swap < 0 ? (p.slot + 1) % p.guns.length : inp.swap - 1
+      if (to !== p.slot && to < p.guns.length) { p.slot = to; p.reloading = 0; p.raising = 0.22; p.bloom = 0; this.events.push({ type: 'swap' }) }
+    }
+    if (inp.grab) this.grab()
     this.gun(inp, dt)
   }
+
+  /** How far a gun is worth firing without being told to. */
+  private get reach() { return Math.min(ASSIST.range, this.player.gun.fade[1] * 1.05) }
+  private get foes() { return this.grunts[this.body].filter((g) => g.real) }
 
   /** The enemy nearest the crosshair, if it is close to it and in view. */
   assistTarget(): V3 | null {
     if (!this.assist || this.aboard || this.player.dead > 0) return null
-    const eye = this.player.eye(), aim = this.player.aim()
+    const eye = this.player.eye(), aim = this.player.aim(), far = this.reach
     let best: V3 | null = null, off = ASSIST.cone
-    for (const g of this.grunts[this.body]) {
-      if (!g.alive) continue
+    for (const g of this.foes) {
       const to = g.chest().sub(eye), d = to.length()
-      if (d > ASSIST.range) continue
+      if (d > far || g.blocks(to.clone().divideScalar(d))) continue
       const a = aim.angleTo(to)
       if (a < off && this.phys.sees(eye, g.chest())) { off = a; best = to.divideScalar(d) }
     }
@@ -136,79 +161,164 @@ export class Game {
   }
 
   private gun(inp: Input, dt: number) {
-    const p = this.player
+    const p = this.player, h = p.held, d = h.def
     if (p.reloading > 0) {
-      if ((p.reloading -= dt) <= 0) { p.ammo = PISTOL.mag; this.events.push({ type: 'reloaded' }) }
+      if (p.stolen) { p.reloading = 0; return }
+      if ((p.reloading -= dt) <= 0) { h.ammo = d.mag; this.events.push({ type: 'reloaded' }) }
       return
     }
-    if ((inp.reload && p.ammo < PISTOL.mag) || (p.ammo === 0 && p.cooldown <= 0)) { p.reloading = PISTOL.reload; this.events.push({ type: 'reload' }); return }
-    if (!inp.fire || p.cooldown > 0) return
-    p.cooldown = 1 / PISTOL.rate; p.ammo--
-    const dir = p.aim(), eye = p.eye(), s = PISTOL.spread + p.bloom
-    const help = this.assistTarget()
+    if (!p.stolen && ((inp.reload && h.ammo < d.mag) || (h.ammo === 0 && p.cooldown <= 0))) { p.reloading = d.reload; this.events.push({ type: 'reload' }); return }
+    if (!inp.fire || p.cooldown > 0 || p.raising > 0) return
+    p.cooldown = 1 / d.rate; h.ammo--
+    const aim = p.aim(), eye = p.eye(), help = this.assistTarget()
     // A shot already on target is left alone, so heads can still be aimed for.
-    if (help && !this.onFoe(eye, dir)) dir.lerp(help, ASSIST.bend).normalize()
-    const right = v3().crossVectors(p.facing, p.up), a = this.rng() * 6.28, r = Math.sqrt(this.rng()) * s
-    dir.addScaledVector(right, Math.cos(a) * r).addScaledVector(p.up, Math.sin(a) * r).normalize()
-    p.bloom = Math.min(PISTOL.bloomMax, p.bloom + PISTOL.bloom)
-    p.pitch = Math.min(1.5, p.pitch + PISTOL.kick); p.recoil += PISTOL.kick
-    p.look(range(this.rng, -0.3, 0.3) * PISTOL.kick, 0)
-
-    const wall = this.phys.ray(eye, dir, PISTOL.range)
-    let best = wall, foe: Grunt | null = null, crit = false
-    for (const g of this.grunts[this.body]) {
-      if (!g.alive) continue
-      const h = raySphere(eye, dir, g.head(), 0.27)
-      const b = Math.min(raySphere(eye, dir, g.chest(), 0.46), raySphere(eye, dir, g.chest().addScaledVector(g.up, -0.5 + g.crouch * 0.2), 0.42), raySphere(eye, dir, g.pos.clone().addScaledVector(g.up, 0.3), 0.32))
-      const d = Math.min(h, b)
-      if (d < best) { best = d; foe = g; crit = h <= b + 0.12 }
+    if (help && !this.onFoe(eye, aim)) aim.lerp(help, ASSIST.bend).normalize()
+    const right = v3().crossVectors(p.facing, p.up), s = d.spread + p.bloom
+    this.shotBy.clear()
+    for (let i = 0; i < d.pellets; i++) {
+      const a = this.rng() * 6.28, r = Math.sqrt(this.rng()) * s
+      this.fire(eye, aim.clone().addScaledVector(right, Math.cos(a) * r).addScaledVector(p.up, Math.sin(a) * r).normalize(), d, i === 0)
     }
-    const end = v3().copy(eye).addScaledVector(dir, Math.min(best, PISTOL.range)).add(this.center)
-    this.events.push({ type: 'shot', from: eye.clone().add(this.center), to: end, solid: !foe && best < Infinity })
-    for (const g of this.grunts[this.body]) if (g.pos.distanceTo(p.pos) < GRUNT.hear * 0.6) g.awake = true
-    if (!foe) return
-    const damage = Math.round(PISTOL.damage * (crit ? PISTOL.crit : 1))
-    foe.hurt(damage)
-    foe.vel.addScaledVector(dir, foe.alive ? 1.6 : 7)
-    const kill = !foe.alive
-    if (kill) this.kills++
-    this.pause = kill ? PAUSE.kill : crit ? PAUSE.crit : PAUSE.hit
-    this.events.push({ type: 'hit', at: end.clone(), damage, crit, kill, id: foe.id })
-    if (kill) this.grunts[this.body].forEach((g) => (g.awake = true))
+    p.bloom = Math.min(d.bloomMax, p.bloom + d.bloom)
+    p.pitch = Math.min(1.5, p.pitch + d.kick); p.recoil += d.kick
+    p.look(range(this.rng, -0.3, 0.3) * d.kick, 0)
+    for (const g of this.grunts[this.body]) if (g.pos.distanceTo(p.pos) < FOE.hear * 0.6) g.awake = true
+  }
+
+  /** One line of fire. */
+  private fire(eye: V3, dir: V3, gun: GunDef, first: boolean) {
+    const wall = Math.min(this.phys.ray(eye, dir, gun.range), gun.range), solid = wall < gun.range
+    const line = this.foes.map((g) => ({ g, ...this.meets(eye, dir, g) })).filter((h) => h.d < wall).sort((a, b) => a.d - b.d)
+    let end = wall, stopped = false
+    const at = (d: number) => v3().copy(eye).addScaledVector(dir, d).add(this.center)
+    for (const { g, d, crit } of line) {
+      if (g.blocks(dir) && !gun.through) { end = Math.max(0, d - 0.3); stopped = true; this.events.push({ type: 'blocked', at: at(end) }); g.flinch = Math.max(g.flinch, 0.3); break }
+      const far = d <= gun.fade[0] ? 1 : Math.max(0.33, 1 - (0.67 * (d - gun.fade[0])) / (gun.fade[1] - gun.fade[0]))
+      this.damage(g, gun.damage * far * (crit ? gun.crit : 1), dir, at(d), crit)
+      if (!gun.through) { end = d; stopped = true; break }
+    }
+    this.events.push({ type: 'shot', from: eye.clone().add(this.center), to: at(end), solid: solid && !stopped, first })
+  }
+
+  /** Every way of hurting an enemy ends here. */
+  damage(g: Grunt, n: number, dir: V3, at: V3, crit = false, how?: Style) {
+    if (!g.real) return
+    const plated = g.plate && !crit && !how
+    n = Math.max(1, Math.round(n * (plated ? FOE.plate : 1) * (g.mood === 'scramble' ? FOE.scrambleHurt : 1)))
+    g.hurt(n)
+    const push = this.shotBy.has(g) ? 0.5 : 1.6
+    this.shotBy.add(g)
+    g.vel.addScaledVector(dir, g.alive ? push : 7)
+    const kill = !g.alive
+    this.pause = Math.max(this.pause, kill ? PAUSE.kill : how === 'thrown' ? PAUSE.slam : crit ? PAUSE.crit : PAUSE.hit)
+    this.events.push({ type: 'hit', at, damage: n, crit, kill, id: g.id, weak: plated })
+    if (!kill) return
+    const p = this.player, styles: Style[] = how ? [how] : p.stolen ? ['stolen'] : []
+    this.kills++
+    if (crit) styles.push('head')
+    if (p.hook) styles.push('hook'); else if (p.sliding) styles.push('slide'); else if (!p.grounded) styles.push('air')
+    if (g.pos.distanceTo(p.pos) < 3.2 && !how) styles.push('close')
+    if (p.down > 0) { styles.push('down'); p.down = 0; p.health = PLAYER.health * PLAYER.standHealth; p.sinceHurt = 99; this.events.push({ type: 'up' }) }
+    else p.health = Math.min(PLAYER.health, p.health + PLAYER.killHeal)
+    this.arena.scored(styles)
+    this.grunts[this.body].forEach((o) => (o.awake = true))
+  }
+
+  /** Where a line meets an enemy, and whether it is the head. */
+  private meets(eye: V3, dir: V3, g: Grunt) {
+    const h = raySphere(eye, dir, g.head(), 0.27)
+    const b = Math.min(raySphere(eye, dir, g.chest(), 0.46), raySphere(eye, dir, g.chest().addScaledVector(g.up, -0.5 + g.crouch * 0.2), 0.42), raySphere(eye, dir, g.pos.clone().addScaledVector(g.up, 0.3), 0.32))
+    return { d: Math.min(h, b), crit: h <= b + 0.12 && h < Infinity }
+  }
+
+  /** Who the tether would take from right now. */
+  grabTarget(): Grunt | null {
+    const p = this.player, eye = p.eye(), aim = p.aim()
+    let best: Grunt | null = null, off = REPO.cone
+    for (const g of this.foes) {
+      if (!g.has) continue
+      const to = g.chest().sub(eye), a = aim.angleTo(to), d = to.length()
+      if (d <= REPO.range && a < off + 0.35 / Math.max(1, d) && this.phys.sees(eye, g.chest())) { best = g; off = a }
+    }
+    return best
+  }
+
+  /** Repossess: take what they are using. Pressed again, throw it. */
+  private grab() {
+    const p = this.player
+    if (p.loot) {
+      const dir = p.aim(), eye = p.eye()
+      // Throws are generous: the nearest person to the crosshair is what you meant.
+      let to: V3 | null = null, off = 0.24
+      for (const g of this.foes) { const t = g.chest().sub(eye), a = dir.angleTo(t), d = t.length(); if (a < off && d < 40 && this.phys.sees(eye, g.chest())) { off = a; to = t.addScaledVector(p.up, d * 0.012).normalize() } }
+      this.thrown.push({ pos: eye.addScaledVector(dir, 0.5), vel: (to ?? dir).clone().multiplyScalar(REPO.throwSpeed), life: 2.5, loot: p.loot })
+      p.loot = null; p.raising = 0.25
+      this.events.push({ type: 'throw' })
+      return
+    }
+    const g = p.repoRest > 0 ? null : this.grabTarget()
+    if (!g) { this.events.push({ type: 'grabMiss' }); return }
+    const what = g.rob()!, at = g.chest().add(this.center)
+    p.repoRest = REPO.rest; p.reloading = 0; p.raising = 0.12
+    p.loot = { what, gun: what === 'gun' ? issue(g.def.gun) : undefined, left: REPO.hold, spent: false }
+    p.shield = Math.max(p.shield, Math.min(PLAYER.shield + REPO.plateShield, p.shield + (what === 'plate' ? REPO.plateShield : REPO.shield)))
+    g.vel.addScaledVector(p.aim(), -4)
+    this.pause = Math.max(this.pause, PAUSE.grab)
+    this.events.push({ type: 'grab', at, id: g.id, what })
+  }
+
+  private moveThrown(dt: number) {
+    this.thrown = this.thrown.filter((t) => {
+      const len = t.vel.length() * dt, dir = t.vel.clone().normalize()
+      let d = this.phys.ray(t.pos, dir, len), foe: Grunt | null = null
+      for (const g of this.foes) { const x = Math.min(raySphere(t.pos, dir, g.chest(), 0.75), raySphere(t.pos, dir, g.head(), 0.5)); if (x < Math.min(d, len)) { d = x; foe = g } }
+      if (d <= len) {
+        const at = t.pos.clone().addScaledVector(dir, d), k = t.loot.what === 'gun' ? 1 : 1.25
+        this.events.push({ type: 'slam', at: at.clone().add(this.center) })
+        this.shotBy.clear()
+        // It goes through a door like a door.
+        if (foe?.door) { foe.rob(); this.damage(foe, REPO.throwDamage * 0.4 * k, dir, at.clone().add(this.center), false, 'thrown') } else if (foe) this.damage(foe, REPO.throwDamage * k, dir, at.clone().add(this.center), false, 'thrown')
+        for (const g of this.foes) if (g !== foe && g.chest().distanceTo(at) < REPO.blast) this.damage(g, REPO.throwDamage * 0.4 * k, g.chest().sub(at).normalize(), g.chest().add(this.center), false, 'thrown')
+        this.pause = Math.max(this.pause, foe ? PAUSE.slam : 0)
+        return false
+      }
+      t.pos.addScaledVector(dir, len); t.vel.addScaledVector(this.player.up, -9 * dt)
+      return (t.life -= dt) > 0
+    })
   }
 
   /** An enemy is under the crosshair, or near enough for aim help to land the shot, with nothing in the way. */
   onCrosshair() {
-    const eye = this.player.eye(), aim = this.player.aim()
+    const eye = this.player.eye(), aim = this.player.aim(), far = this.reach
     if (this.assistTarget()) return true
-    return this.grunts[this.body].some((g) => g.alive && g.pos.distanceTo(eye) < ASSIST.range && this.onFoe(eye, aim, [g]) && this.phys.sees(eye, g.chest()))
+    return this.foes.some((g) => g.pos.distanceTo(eye) < far && (this.player.gun.through || !g.blocks(aim)) && this.onFoe(eye, aim, [g]) && this.phys.sees(eye, g.chest()))
   }
 
-  private onFoe(eye: V3, dir: V3, among = this.grunts[this.body]) {
-    return among.some((g) => g.alive && Math.min(raySphere(eye, dir, g.head(), 0.27), raySphere(eye, dir, g.chest(), 0.46)) < Infinity)
+  private onFoe(eye: V3, dir: V3, among = this.foes) {
+    return among.some((g) => Math.min(raySphere(eye, dir, g.head(), 0.27), raySphere(eye, dir, g.chest(), 0.46)) < Infinity)
   }
 
   private enemies(dt: number) {
     const p = this.player, phys = this.phys, gravity = phys.planet.def.gravity
     const pos = this.aboard ? v3().subVectors(this.ship.pos, this.center) : p.pos
-    const target = { pos, eye: this.aboard ? pos.clone() : p.eye(), alive: !p.dead && !this.aboard }
+    const target = { pos, eye: this.aboard ? pos.clone() : p.eye(), vel: p.vel, alive: !p.dead && !this.aboard, down: p.down > 0 }
     const all = this.grunts[this.body]
     for (const g of all) {
       if (!g.alive) { g.gone += dt; continue }
       if (g.pos.distanceTo(pos) > 260) continue // too far to matter
-      const w = g.windup
-      const shot = g.think(phys, gravity, target, all, dt)
-      if (w <= 0 && g.windup > 0) this.events.push({ type: 'windup', at: g.head().add(this.center) })
-      if (shot) {
-        const at = g.head().addScaledVector(g.up, -0.25).addScaledVector(shot, 0.7)
-        this.bullets.push({ pos: at, vel: shot.clone().multiplyScalar(GRUNT.bulletSpeed), life: 3 })
-        this.events.push({ type: 'enemyShot', at: at.clone().add(this.center) })
-      }
+      if (g.arrive > 0) { g.arrive -= dt; continue }
+      const w = g.windup, shots = g.think(phys, gravity, target, all, dt)
+      if (w <= 0 && g.windup > 0) this.events.push({ type: 'windup', at: g.head().add(this.center), kind: g.kind, armed: g.armed })
+      shots.forEach((s, i) => {
+        const at = g.head().addScaledVector(g.up, -0.25).addScaledVector(s.dir, 0.7)
+        this.bullets.push({ pos: at, vel: s.dir.multiplyScalar(s.speed), life: 3, damage: s.damage, kind: g.kind })
+        this.events.push({ type: 'enemyShot', at: at.clone().add(this.center), kind: g.kind, armed: g.armed, first: i === 0 })
+      })
       if (g.awake) for (const o of all) if (!o.awake && o.pos.distanceTo(g.pos) < 14) o.awake = true
     }
     // A cleared camp fills up again once you are well away and the guide has moved on.
     const b = this.body, camp = phys.planet.site('camp')
-    if (this.goal >= GUIDE.length && all.every((g) => !g.alive) && camp.dir.clone().multiplyScalar(phys.planet.def.radius).distanceTo(pos) > 160) this.populate(b)
+    if (!this.arena.on && this.goal >= GUIDE.length && all.every((g) => !g.alive) && camp.dir.clone().multiplyScalar(phys.planet.def.radius).distanceTo(pos) > 160) this.populate(b)
   }
 
   private moveBullets(dt: number) {
@@ -216,13 +326,13 @@ export class Game {
     this.bullets = this.bullets.filter((b) => {
       const len = b.vel.length() * dt, dir = b.vel.clone().normalize()
       if (!this.aboard && !p.dead) {
-        const c = p.pos.clone().addScaledVector(p.up, 0.95)
-        const d = Math.min(raySphere(b.pos, dir, c.clone().addScaledVector(p.up, 0.45), 0.42), raySphere(b.pos, dir, c.addScaledVector(p.up, -0.45), 0.42))
+        const c = p.pos.clone().addScaledVector(p.up, p.eyeH * 0.58), half = p.eyeH * 0.28
+        const d = Math.min(raySphere(b.pos, dir, c.clone().addScaledVector(p.up, half), 0.42), raySphere(b.pos, dir, c.addScaledVector(p.up, -half), 0.42))
         if (d < len) {
-          const shield = p.shield > 0
-          const died = p.hurt(GRUNT.bulletDamage)
-          this.events.push({ type: 'hurt', from: b.pos.clone().sub(b.vel).add(this.center), shield })
-          if (died) { p.dead = PLAYER.respawn; this.events.push({ type: 'died' }) }
+          // A dash goes straight past bullets, and a stolen door stops what comes from the front.
+          if (p.dashing > 0) return true
+          if (p.loot?.what === 'door' && !p.loot.spent && -dir.dot(p.facing) > 0.35) { this.events.push({ type: 'blocked', at: b.pos.clone().add(this.center) }); return false }
+          this.hurtPlayer(b.damage, b.pos.clone().sub(b.vel).add(this.center))
           return false
         }
       }
@@ -231,6 +341,14 @@ export class Game {
       b.pos.addScaledVector(dir, len)
       return (b.life -= dt) > 0
     })
+  }
+
+  hurtPlayer(n: number, from: V3) {
+    const p = this.player
+    if (p.dead > 0 || p.down > 0) return
+    const shield = p.shield > 0
+    this.events.push({ type: 'hurt', from, shield })
+    if (p.hurt(n)) { p.health = 0; p.down = PLAYER.down; p.hook = null; p.sliding = false; p.dashing = 0; this.events.push({ type: 'down' }) }
   }
 
   private fly(inp: Input, dt: number) {
@@ -262,7 +380,7 @@ export class Game {
   }
 
   private respawn() {
-    this.player.heal(); this.bullets = []
+    this.player.heal(); this.bullets = []; this.thrown = []
     this.exit()
     this.grunts[this.body].forEach((g) => { g.awake = false })
     this.events.push({ type: 'respawn' })
@@ -278,6 +396,9 @@ export class Game {
     } else { this.player.eye(pos).add(this.center); this.player.view(quat) }
   }
 }
+
+/** Who lives in a camp, in order of arrival. */
+const CAMP: FoeId[] = ['rusher', 'longshot', 'doorman', 'rusher', 'rusher']
 
 function raySphere(o: V3, d: V3, c: V3, r: number): number {
   const m = v3().subVectors(o, c), b = m.dot(d), q = m.lengthSq() - r * r

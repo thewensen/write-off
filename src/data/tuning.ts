@@ -1,19 +1,69 @@
 /** Every number worth arguing about, in one place. */
 export const PLAYER = {
-  height: 1.8, eye: 1.62, radius: 0.38, walk: 6.2, sprint: 10, accel: 70, airAccel: 22,
-  jumpSpeed: 7.9, coyote: 0.12, jumpBuffer: 0.13,
-  health: 60, shield: 50, shieldDelay: 3.2, shieldRate: 28, respawn: 1.6,
+  height: 1.8, eye: 1.62, radius: 0.38, walk: 6.4, sprint: 10, accel: 70, airAccel: 24,
+  jumpSpeed: 7.9, airJump: 7.6, coyote: 0.12, jumpBuffer: 0.13,
+  health: 60, shield: 50, shieldDelay: 2.8, shieldRate: 28, respawn: 1.6,
+  /** Seconds to get a kill once you are down, and how you stand up. */
+  down: 6, downWalk: 1.8, downEye: 0.6, standHealth: 0.5,
+  /** Health back for every kill: going forward heals, hiding does not. */
+  killHeal: 7,
 }
-export const PISTOL = {
-  name: 'Standard Issue', damage: 20, crit: 2.2, rate: 5.6, mag: 12, reload: 1.15, range: 260,
-  spread: 0.004, bloom: 0.012, bloomMax: 0.045, bloomDecay: 0.12, kick: 0.017,
+export const SLIDE = { speed: 13, drag: 6.5, end: 5.5, eye: 0.82, steer: 1.5, rest: 0.25 }
+export const DASH = { speed: 21, time: 0.15, after: 12.5 }
+export const HOOK = { range: 34, speed: 23, pull: 85, near: 2.3, time: 1.5, rest: 3, hop: 5.5, cone: [0, 0.07, 0.14] }
+/** Repossess: take what they are using, use it, throw it. */
+export const REPO = { range: 12, cone: 0.3, rest: 8, hold: 6, spare: 5, throwSpeed: 36, throwDamage: 170, blast: 2.6, plateShield: 40, shield: 12 }
+
+export type GunId = 'pistol' | 'shotgun' | 'rifle' | 'scatter' | 'rail' | 'carbine'
+export type GunType = 'pistol' | 'shotgun' | 'rifle' | 'launcher'
+/** What a gun looks like: its type, who made it, and which of the interchangeable parts it has. */
+export interface GunLook { type: GunType; maker: number; barrel: number; grip: number; sight: number; mag: number }
+export interface GunDef {
+  name: string; look?: GunLook; damage: number; pellets: number; crit: number; rate: number; mag: number; reload: number
+  range: number
+  /** Full damage up to the first distance, a third from the second on. */
+  fade: [number, number]
+  spread: number; bloom: number; bloomMax: number; bloomDecay: number; kick: number; shake: number
+  /** Shots go through enemies. */
+  through?: boolean
 }
-export const GRUNT = {
-  health: 90, radius: 0.42, height: 1.85, speed: 5.6, run: 7.4,
-  see: 48, hear: 80, leash: 150, near: 12, far: 24,
-  burst: 4, shotGap: 0.16, windup: 0.45, bulletSpeed: 42, bulletDamage: 9.5, spread: 0.032,
-  coverMin: 1.0, coverMax: 2.2,
+export const GUNS: Record<GunId, GunDef> = {
+  pistol: { name: 'Standard Issue', look: { type: 'pistol', maker: 0, barrel: 0, grip: 0, sight: 0, mag: 0 }, damage: 22, pellets: 1, crit: 2.3, rate: 5.6, mag: 12, reload: 1.05, range: 260, fade: [40, 120], spread: 0.004, bloom: 0.012, bloomMax: 0.045, bloomDecay: 0.12, kick: 0.017, shake: 0.16 },
+  shotgun: { name: 'Exit Interview', look: { type: 'shotgun', maker: 0, barrel: 0, grip: 0, sight: 0, mag: 0 }, damage: 12, pellets: 9, crit: 1.5, rate: 1.35, mag: 5, reload: 1.5, range: 60, fade: [7, 20], spread: 0.062, bloom: 0.01, bloomMax: 0.02, bloomDecay: 0.1, kick: 0.055, shake: 0.55 },
+  rifle: { name: 'Long Division', look: { type: 'rifle', maker: 0, barrel: 0, grip: 0, sight: 0, mag: 0 }, damage: 13, pellets: 1, crit: 1.8, rate: 10, mag: 28, reload: 1.55, range: 260, fade: [45, 120], spread: 0.007, bloom: 0.0045, bloomMax: 0.034, bloomDecay: 0.09, kick: 0.0085, shake: 0.1 },
+  // Only ever borrowed.
+  scatter: { name: 'Stolen scattergun', damage: 17, pellets: 8, crit: 1.5, rate: 3.2, mag: 99, reload: 1, range: 60, fade: [8, 22], spread: 0.075, bloom: 0, bloomMax: 0, bloomDecay: 1, kick: 0.035, shake: 0.4 },
+  rail: { name: 'Stolen long gun', damage: 190, pellets: 1, crit: 1.5, rate: 1.5, mag: 99, reload: 1, range: 400, fade: [400, 500], spread: 0, bloom: 0, bloomMax: 0, bloomDecay: 1, kick: 0.05, shake: 0.6, through: true },
+  carbine: { name: 'Stolen carbine', damage: 25, pellets: 1, crit: 2, rate: 11, mag: 99, reload: 1, range: 200, fade: [40, 100], spread: 0.01, bloom: 0.003, bloomMax: 0.02, bloomDecay: 0.1, kick: 0.008, shake: 0.12 },
 }
+export const SLOTS: GunId[] = ['pistol', 'shotgun', 'rifle']
+
+export type FoeId = 'rusher' | 'doorman' | 'longshot'
+export interface FoeDef {
+  name: string; health: number; speed: number; run: number; turn: number
+  /** Where it likes to fight from. */
+  near: number; far: number
+  burst: number; pellets: number; shotGap: number; windup: number; rest: number
+  bulletSpeed: number; bulletDamage: number; spread: number; gun: GunId
+}
+/** Three jobs in a fight: make you move, block your shots, and punish open ground. */
+export const FOES: Record<FoeId, FoeDef> = {
+  rusher: { name: 'Rusher', health: 125, speed: 6.6, run: 8.4, turn: 9, near: 3.5, far: 9, burst: 1, pellets: 5, shotGap: 0.2, windup: 0.42, rest: 0.75, bulletSpeed: 30, bulletDamage: 5.5, spread: 0.085, gun: 'scatter' },
+  doorman: { name: 'Doorman', health: 200, speed: 3.6, run: 4.6, turn: 1.7, near: 6, far: 17, burst: 4, pellets: 1, shotGap: 0.17, windup: 0.5, rest: 1.3, bulletSpeed: 40, bulletDamage: 6.5, spread: 0.034, gun: 'carbine' },
+  longshot: { name: 'Long Shot', health: 115, speed: 5.2, run: 7.2, turn: 6, near: 18, far: 44, burst: 1, pellets: 1, shotGap: 0.3, windup: 1.35, rest: 1.6, bulletSpeed: 170, bulletDamage: 38, spread: 0, gun: 'rail' },
+}
+/** After losing its gun an enemy has nothing but a small one. */
+export const SIDEARM = { burst: 2, pellets: 1, shotGap: 0.24, windup: 0.5, rest: 1.4, bulletSpeed: 34, bulletDamage: 4, spread: 0.05 }
+export const FOE = {
+  see: 48, hear: 80, leash: 150, coverMin: 0.9, coverMax: 1.9, radius: 0.42,
+  /** Seconds of panic after being robbed, and how much more it hurts then. */
+  scramble: 2.6, scrambleHurt: 1.5,
+  /** The last part of a long shot's aim no longer follows you: that is when to dash. */
+  lock: 0.3, lead: 0.32,
+  /** Body shots on a plated enemy do this much. */
+  plate: 0.35,
+}
+export const ARENA = { most: 6, rest: 3.2, heal: 25, spawnAt: 33, warn: 0.8 }
 export const SHIP = {
   radius: 3.2, board: 7.5, cruiseLow: 62, cruiseHigh: 330, boost: 1.7, accel: 1.5, strafe: 26,
   turn: 1.9, landFrom: 140, hover: 14,
@@ -21,4 +71,4 @@ export const SHIP = {
 /** Help for thumbs only: shots within `cone` radians of an enemy bend to it, and looking slows down there. */
 export const ASSIST = { cone: 0.06, bend: 0.85, slow: 0.5, range: 60 }
 /** Hit pause in seconds. */
-export const PAUSE = { hit: 0.028, crit: 0.055, kill: 0.085 }
+export const PAUSE = { hit: 0.022, crit: 0.05, kill: 0.08, grab: 0.07, slam: 0.11 }

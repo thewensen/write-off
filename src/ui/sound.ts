@@ -2,6 +2,8 @@ import type { GameEvent } from '../sim/game'
 /** All sound is made here from oscillators and noise. No audio files. */
 export class Sound {
   volume = 0.7
+  /** What the player holds, so shots sound right. */
+  gun = 'pistol'
   private ctx: AudioContext | null = null
   private out!: GainNode
   private noise!: AudioBuffer
@@ -39,21 +41,63 @@ export class Sound {
     if (!this.ctx) return
     const far = 1 / (1 + distance * 0.045)
     switch (e.type) {
-      case 'shot': this.hiss(1500, 0.5, 0.16, 0.8, 0, 'lowpass'); this.tone('triangle', 210, 48, 0.13, 0.9); this.hiss(5200, 1, 0.035, 0.4); break
+      case 'shot': {
+        if (!e.first) break
+        const k = this.gun
+        if (k === 'shotgun') { this.hiss(1100, 0.4, 0.3, 1.1, 0, 'lowpass'); this.tone('triangle', 150, 34, 0.22, 1.1); this.hiss(4200, 1, 0.05, 0.5); this.hiss(1500, 4, 0.06, 0.35, 0.34); this.hiss(1900, 4, 0.06, 0.35, 0.46) }
+        else if (k === 'rail') { this.tone('sawtooth', 1400, 60, 0.35, 0.7); this.hiss(2500, 0.6, 0.35, 0.8, 0, 'lowpass'); this.tone('sine', 90, 30, 0.4, 1) }
+        else if (k === 'rifle') { this.hiss(2100, 0.5, 0.09, 0.62, 0, 'lowpass'); this.tone('triangle', 260, 70, 0.07, 0.6); this.hiss(6200, 1, 0.025, 0.3) }
+        else if (k === 'launcher') { this.tone('sine', 190, 50, 0.25, 1); this.hiss(700, 0.6, 0.25, 0.7, 0, 'lowpass') }
+        else { this.hiss(1500, 0.5, 0.16, 0.8, 0, 'lowpass'); this.tone('triangle', 210, 48, 0.13, 0.9); this.hiss(5200, 1, 0.035, 0.4) }
+        break
+      }
       case 'hit':
         this.tone('square', e.crit ? 1500 : 880, e.crit ? 1900 : 700, 0.05, 0.16)
         if (e.crit) this.tone('sine', 2300, 2900, 0.1, 0.2, 0.02)
         this.hiss(700, 1, 0.07, 0.45)
         if (e.kill) { this.tone('triangle', 520, 90, 0.28, 0.5, 0.03); this.tone('sine', 660, 990, 0.12, 0.22, 0.08) }
         break
-      case 'enemyShot': this.tone('sawtooth', 420, 130, 0.12, 0.4 * far); this.hiss(1100, 1, 0.08, 0.35 * far); break
-      case 'windup': this.tone('sine', 380, 900, 0.38, 0.28 * far); break
+      case 'enemyShot':
+        if (!e.first) break
+        if (!e.armed) { this.tone('square', 700, 300, 0.07, 0.2 * far); break }
+        if (e.kind === 'longshot') { this.tone('sawtooth', 1100, 70, 0.4, 0.75 * far + 0.1); this.hiss(1800, 0.5, 0.45, 0.6 * far) }
+        else if (e.kind === 'rusher') { this.hiss(900, 0.5, 0.2, 0.75 * far, 0, 'lowpass'); this.tone('triangle', 170, 50, 0.15, 0.7 * far) }
+        else { this.tone('sawtooth', 420, 130, 0.12, 0.4 * far); this.hiss(1100, 1, 0.08, 0.35 * far) }
+        break
+      // Each kind of enemy says what it is about to do in its own voice.
+      case 'windup':
+        if (e.kind === 'longshot' && e.armed) { this.tone('sine', 520, 1900, 1.05, 0.22 * far + 0.06); for (const t of [1.05, 1.15, 1.25]) this.tone('square', 2100, 2100, 0.05, 0.14 * far + 0.05, t) }
+        else if (e.kind === 'rusher') { this.tone('sawtooth', 240, 620, 0.3, 0.3 * far); this.tone('sawtooth', 250, 640, 0.3, 0.2 * far, 0.02) }
+        else if (e.kind === 'doorman') { this.hiss(420, 6, 0.4, 0.6 * far); this.tone('square', 95, 150, 0.36, 0.24 * far) }
+        else this.tone('sine', 380, 900, 0.38, 0.28 * far)
+        break
+      case 'blocked': this.tone('square', 1250, 900, 0.05, 0.12); this.hiss(3400, 7, 0.09, 0.35); break
+      case 'grab': this.tone('sawtooth', 160, 900, 0.16, 0.35); this.hiss(1400, 3, 0.18, 0.6); this.tone('triangle', 130, 60, 0.2, 0.9, 0.05); this.tone('sine', 880, 1320, 0.12, 0.2, 0.18); break
+      case 'grabMiss': this.tone('square', 180, 140, 0.09, 0.14); break
+      case 'throw': this.hiss(700, 1.5, 0.2, 0.6); this.tone('sine', 300, 120, 0.18, 0.4); break
+      case 'slam': this.tone('sine', 120, 28, 0.45, 1.2 * far + 0.2); this.hiss(900, 0.4, 0.4, 0.9 * far, 0, 'lowpass'); this.hiss(3000, 5, 0.2, 0.4 * far, 0.02); break
+      case 'spent': this.tone('square', 500, 250, 0.12, 0.2); this.hiss(2000, 5, 0.06, 0.4, 0.08); break
+      case 'swap': this.hiss(1700, 5, 0.05, 0.4); this.hiss(1200, 5, 0.05, 0.35, 0.1); break
+      case 'down': this.tone('sawtooth', 300, 70, 0.6, 0.5); [0, 1, 2, 3, 4, 5].forEach((i) => this.tone('sine', 62, 40, 0.16, 0.8, i)); break
+      case 'up': [330, 495, 660].forEach((f, i) => this.tone('triangle', f, f * 1.02, 0.25, 0.35, i * 0.06)); break
+      case 'arrive': this.tone('sawtooth', 900, 90, 0.5, 0.25 * far); this.hiss(500, 0.6, 0.35, 0.5 * far, 0.4); break
+      case 'wave': [196, 196, 294].forEach((f, i) => this.tone('sawtooth', f, f, 0.2, 0.22, i * 0.13)); break
+      case 'settled': [392, 523, 659].forEach((f, i) => this.tone('triangle', f, f, 0.25, 0.28, i * 0.08)); break
+      case 'over': [330, 262, 196].forEach((f, i) => this.tone('triangle', f, f * 0.98, 0.45, 0.3, i * 0.22)); break
+      case 'style': if (e.styles.length) this.tone('sine', 990 + e.styles.length * 180, 1480 + e.styles.length * 180, 0.1, 0.14, 0.12); break
       case 'hurt': if (e.shield) { this.tone('sine', 700, 220, 0.16, 0.4); this.hiss(3200, 3, 0.1, 0.25) } else { this.tone('triangle', 150, 55, 0.2, 0.8); this.hiss(420, 1, 0.12, 0.6) } break
       case 'died': this.tone('sawtooth', 260, 40, 0.9, 0.45); break
       case 'spark': this.hiss(2600, 2, 0.05, 0.25 * far); break
       case 'reload': this.hiss(1900, 5, 0.05, 0.4); this.hiss(1300, 5, 0.06, 0.4, 0.42); break
       case 'reloaded': this.hiss(2400, 4, 0.06, 0.5); this.tone('square', 300, 220, 0.04, 0.12); break
-      case 'jump': this.hiss(600, 1, 0.09, 0.2); break
+      case 'moved':
+        if (e.how === 'jump') this.hiss(600, 1, 0.09, 0.2)
+        if (e.how === 'jump2') { this.hiss(1100, 1, 0.12, 0.35); this.tone('sine', 280, 520, 0.12, 0.2) }
+        if (e.how === 'slide') this.hiss(520, 0.9, 0.5, 0.5)
+        if (e.how === 'dash') { this.hiss(1500, 0.7, 0.2, 0.7); this.tone('sine', 420, 160, 0.15, 0.3) }
+        if (e.how === 'hook') { this.tone('square', 700, 300, 0.05, 0.25); this.hiss(2600, 5, 0.1, 0.5, 0.05); this.tone('sawtooth', 120, 340, 0.4, 0.14, 0.06) }
+        if (e.how === 'hookMiss') this.tone('square', 260, 180, 0.08, 0.14)
+        break
       case 'land': this.tone('sine', 110, 45, 0.12, Math.min(0.7, e.speed / 16)); break
       case 'step': this.hiss(320, 1.2, 0.05, 0.16); break
       case 'board': case 'exit': this.hiss(900, 0.8, 0.3, 0.3); this.tone('sine', e.type === 'board' ? 300 : 500, e.type === 'board' ? 500 : 300, 0.2, 0.2); break

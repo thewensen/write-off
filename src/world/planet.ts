@@ -14,7 +14,7 @@ const FACES = [
 const TAN = Float64Array.from({ length: GRID + 1 }, (_, i) => Math.tan((i / GRID - 0.5) * Q))
 
 export interface Prop {
-  kind: 'crate' | 'wall' | 'hut' | 'tower' | 'rock' | 'stack' | 'tree' | 'pad' | 'plinth'
+  kind: 'slab' | 'crate' | 'wall' | 'hut' | 'tower' | 'rock' | 'stack' | 'tree' | 'pad' | 'plinth'
   /** Centre, relative to the planet's centre. */
   pos: V3
   quat: Quaternion
@@ -144,6 +144,16 @@ export class Planet {
       if (s.kind === 'landmark') {
         this.put('plinth', s.dir, v3(4, 5, 4), 0.3, 0.6)
         for (let i = 0; i < 6; i++) this.put('wall', at(Math.cos(i * 1.047) * 13, Math.sin(i * 1.047) * 13), v3(1.4, 2.2, 0.5), -i * 1.047 + 1.57, 0.5)
+      }
+      if (s.kind === 'arena') {
+        // Levels to jump between, towers to swing from, and nowhere that is safe from every side.
+        this.put('slab', s.dir, v3(4, 0.75, 4), 0.785, 0.2)
+        for (let i = 0; i < 4; i++) {
+          const a = i * 1.5708, r = 15.5, t = (n: number) => (i * 0.27 + n) % 1
+          this.put('slab', at(Math.cos(a) * r, Math.sin(a) * r), v3(3, 1.45, 2.2), -a + 1.57, t(0.4))
+          this.put(i % 2 ? 'tower' : 'crate', at(Math.cos(a + 0.785) * 21, Math.sin(a + 0.785) * 21), i % 2 ? v3(1.6, 4.6, 1.6) : v3(1.2, 1.35, 1.2), -a, t(0.1))
+          for (const [b, q, w] of [[0.42, 9.5, 1.9], [0.95, 13, 2.3], [1.2, 24, 2.6], [0.3, 23, 2.1]]) this.put('wall', at(Math.cos(a + b) * q, Math.sin(a + b) * q), v3(w, 0.95, 0.4), -(a + b) + 1.57, t(b))
+        }
       }
       if (s.kind === 'camp') {
         this.put('hut', at(-13, -12), v3(4.5, 2.4, 3.4), 0.5, 0.3)

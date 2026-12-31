@@ -1,8 +1,9 @@
 import * as THREE from 'three'
 import { clamp, damp, lerp, smooth, v3, Y, type V3 } from '../core/math'
 import { makeRng } from '../core/rng'
-import { PISTOL, SHIP } from '../data/tuning'
-import type { Game, GameEvent } from '../sim/game'
+import { SHIP, type FoeId, type GunId } from '../data/tuning'
+import type { Game, GameEvent, Thrown } from '../sim/game'
+import type { Held, Loot } from '../sim/player'
 import type { Grunt } from '../sim/grunt'
 import { GRID, type Planet, type Prop } from '../world/planet'
 import { LEVELS, PRESETS, type Fx } from './fx'
@@ -12,8 +13,8 @@ import { Post } from './post'
 import { Sky } from './sky'
 import { ground, ink, inked, outline, surf } from './surface'
 import { build, built } from '../art/camp'
-import { buildGrunt, CREWS, JOINTS, type GruntParts } from '../art/grunt'
-import { buildGun } from '../art/gun'
+import { buildArm, buildDoor, buildGrunt, buildPlate, CREWS, HELD, JOINTS, type GruntParts } from '../art/grunt'
+import { buildGun, buildHands, type GunParts } from '../art/gun'
 import { Kit } from '../art/kit'
 import { buildLitter, buildRocks, buildStack, buildTrees } from '../art/nature'
 import { buildShip, ENGINES } from '../art/ship'
@@ -178,6 +179,14 @@ class PlanetView {
   }
 }
 
+/** Which body each kind of enemy has. The outline says what it does. */
+const SORT: Record<FoeId, number> = { doorman: 0, rusher: 1, longshot: 2 }
+/** Shapes that are built the first time they are needed. */
+const shelf = new Map<string, THREE.BufferGeometry>()
+const shape = (k: string, make: () => THREE.BufferGeometry) => { if (!shelf.has(k)) shelf.set(k, make()); return shelf.get(k)! }
+const arm = (sort: number, crew: number) => shape(`arm-${sort}-${crew}`, () => buildArm(sort, CREWS[crew % CREWS.length]))
+const door = (crew: number) => shape(`door-${crew}`, () => buildDoor(CREWS[crew % CREWS.length])), plate = (crew: number) => shape(`plate-${crew}`, () => buildPlate(CREWS[crew % CREWS.length]))
+const STOLEN: Partial<Record<GunId, number>> = { carbine: 0, scatter: 1, rail: 2 }
 const crowd = new Map<string, GruntParts>()
 const partsOf = (sort: number, crew: number) => { const k = `${sort}-${crew}`; if (!crowd.has(k)) crowd.set(k, buildGrunt(sort, CREWS[crew % CREWS.length])); return crowd.get(k)! }
 const THIGH = JOINTS.knee, SHIN = JOINTS.hip - JOINTS.knee
@@ -192,15 +201,21 @@ class GruntView {
   private age = Math.random() * 9
   /** Set to 1 when it fires. */
   kick = 0
-  constructor(sort: number, crew: number) {
+  private gun: THREE.Mesh; private door: THREE.Mesh | null = null; private plate: THREE.Mesh | null = null
+  private swing = 0; private pop = 0
+  constructor(kind: FoeId, crew: number) {
+    const sort = SORT[kind]
     const p = partsOf(sort, crew), part = (g: THREE.BufferGeometry) => ink(new THREE.Mesh(g, this.skin))
     this.torso = part(p.torso); this.head = part(p.head); this.head.position.y = JOINTS.neck; this.torso.add(this.head)
     this.glow = new THREE.Mesh(new THREE.OctahedronGeometry(0.15), new THREE.MeshBasicMaterial({ color: 0xffa21f })); this.glow.position.set(0.076, 0.28, -0.78); this.torso.add(this.glow)
     this.legs = [-1, 1].map((x) => { const thigh = part(p.thigh), shin = part(p.shin); thigh.position.x = x * JOINTS.side; thigh.rotation.set(0, x * -0.3, x * 0.11, 'YXZ'); shin.position.y = -THIGH; thigh.add(shin); this.root.add(thigh); return { thigh, shin } })
+    this.gun = part(arm(sort, crew)); this.gun.position.set(...HELD); this.gun.rotation.x = -0.03; this.torso.add(this.gun)
+    if (kind === 'doorman') { this.door = part(door(crew)); this.root.add(this.door) }
+    this.plate = part(plate(crew)); this.plate.position.set(0, 0.26, -0.165); this.torso.add(this.plate)
     this.root.add(this.torso)
   }
   update(g: Grunt, center: V3, pos: V3, dt: number) {
-    this.root.visible = g.gone < 1.4
+    this.root.visible = g.gone < 1.4 && g.arrive <= 0
     if (!this.root.visible) return
     this.root.position.copy(pos).add(center)
     const back = v3().copy(g.facing).negate(), x = v3().crossVectors(g.up, back)
@@ -219,6 +234,13 @@ class GruntView {
     this.torso.position.y = hip + 0.02 + breath
     this.torso.rotation.set(-0.06 - go * 0.17 - c * 0.3 + g.flinch * 0.4 + this.kick * 0.13, -0.32 + Math.sin(this.walk) * 0.1 * go, Math.cos(this.walk) * 0.04 * go)
     this.head.rotation.set(0.04 + go * 0.13 + c * 0.25 - g.flinch * 0.3, 0.32 + Math.sin(this.age * 0.7) * 0.22 * (g.awake ? 0.25 : 1.6), Math.sin(this.age * 1.3) * 0.05)
+    this.gun.visible = g.armed; this.plate!.visible = g.plate
+    this.pop = Math.min(1, this.pop + dt * 4)
+    if (this.door) {
+      this.swing += ((g.open || !g.alive ? 1 : 0) - this.swing) * damp(16, dt); this.door.visible = g.door
+      this.door.position.set(-0.12 - this.swing * 0.5, 0.94 - c * 0.12 + Math.sin(this.walk * 2) * 0.02 * go, -0.7 + this.swing * 0.35); this.door.rotation.set(g.flinch * 0.12, this.swing * 1.25, -0.03)
+    }
+    if (g.mood === 'scramble') { this.torso.rotation.z += Math.sin(this.age * 17) * 0.16; this.torso.rotation.x -= 0.22; this.head.rotation.y += Math.sin(this.age * 13) * 0.5 }
     this.glow.visible = g.alive && g.windup > 0
     this.glow.scale.setScalar(1.8 - g.windup * 2); this.glow.rotation.z = this.age * 9
     this.skin.userData.own.uFlash.value = g.flinch > 0.55 ? 0.9 : 0
@@ -228,7 +250,7 @@ class GruntView {
       this.torso.rotation.z = fall * 0.5; this.head.rotation.x = 0.7 * fall
       this.legs.forEach((l, i) => { l.thigh.rotation.x = fall * (i ? 1.1 : 0.4); l.shin.rotation.x = -fall * (i ? 1.4 : 0.5) })
       this.root.scale.setScalar(g.gone > 1 ? Math.max(0.01, 1 - (g.gone - 1) * 2.5) : 1)
-    } else this.root.scale.setScalar(1)
+    } else this.root.scale.setScalar(0.4 + 0.6 * smooth(0, 1, this.pop))
   }
 }
 
@@ -257,7 +279,15 @@ export class View {
   private sun = new THREE.DirectionalLight(0xffe2b8, 3.4)
   private stars: THREE.Points
   private gun = new THREE.Group()
-  private slide: THREE.Mesh; private mag: THREE.Mesh; private left: THREE.Mesh
+  private arms: Record<string, { g: THREE.Group; parts: GunParts | null; slide?: THREE.Mesh; mag?: THREE.Mesh }> = {}
+  private left: THREE.Mesh
+  /** What you took, in your other hand. */
+  private off = new THREE.Group(); private offWhat: Loot | null = null
+  private rope: THREE.Mesh; private claw: THREE.Mesh
+  private lasers: THREE.Mesh[] = []
+  private fling = new Map<Thrown, THREE.Mesh>()
+  private tug: { from: V3; t: number; mesh: THREE.Mesh } | null = null
+  private raise = 0; private lean = 0; private rush = 0
   private muzzle: THREE.Mesh
   private bits: Bit[] = []
   private bulletPool: THREE.Mesh[] = []
@@ -296,20 +326,43 @@ export class View {
     this.stars.frustumCulled = false
     this.scene.add(this.stars)
 
-    const g = buildGun(), hold = (geo: THREE.BufferGeometry, x = 0, y = 0, z = 0) => { const o = ink(new THREE.Mesh(geo, stuff), false); o.receiveShadow = true; o.position.set(x, y, z); this.gun.add(o); return o }
-    hold(g.frame); hold(g.right); this.slide = hold(g.slide, 0, 0.05, SLIDE); this.mag = hold(g.mag); this.left = hold(g.left)
+    const h = buildHands(), hold = (geo: THREE.BufferGeometry) => { const o = ink(new THREE.Mesh(geo, stuff), false); o.receiveShadow = true; this.gun.add(o); return o }
+    hold(h.right); this.left = hold(h.left)
+    const beam = (color: number) => { const m = new THREE.Mesh(BIT, new THREE.MeshBasicMaterial({ color })); m.visible = false; this.scene.add(m); return m }
+    this.rope = beam(0xf7b92b); this.claw = beam(0x2a2a30); this.lasers = Array.from({ length: 5 }, () => beam(0xff2a1a))
+    this.camera.add(this.off)
     this.muzzle = new THREE.Mesh(new THREE.OctahedronGeometry(0.11), new THREE.MeshBasicMaterial({ color: 0xffe9a0, fog: false }))
-    this.muzzle.position.set(0, 0.048, -0.27); this.muzzle.scale.setScalar(0.5)
+    this.muzzle.scale.setScalar(0.5)
     this.gun.add(this.muzzle)
     this.camera.add(this.gun)
     this.scene.add(this.dust.points, this.dust.motes)
     // Your own gun is not in reflections.
-    this.gun.traverse((o) => o.layers.set(1)); this.dust.motes.layers.set(1); this.camera.layers.enable(1)
+    this.gun.traverse((o) => o.layers.set(1)); this.arm(game.player.held); this.dust.motes.layers.set(1); this.camera.layers.enable(1)
     this.mirror = new Mirror(this.renderer, this.scene)
     this.post = new Post(this.renderer, this.scene, this.camera)
     this.phone = phone
     this.quality(0)
   }
+
+  /** The model for a gun, ready in the hand. */
+  private arm(h: Held) {
+    const sort = STOLEN[h.id], key = sort === undefined ? JSON.stringify(h.def.look) : `stolen-${sort}-${this.game.body}`
+    if (!this.arms[key]) {
+      const g = new THREE.Group(), add = (geo: THREE.BufferGeometry, at: readonly number[]) => { const o = ink(new THREE.Mesh(geo, stuff), false); o.receiveShadow = true; o.position.set(at[0], at[1], at[2]); g.add(o); return o }
+      if (sort !== undefined) { add(arm(sort, this.game.body), [0, 0.065, -0.1]); this.arms[key] = { g, parts: null } } else {
+        const parts = buildGun(h.def.look!); add(parts.frame, [0, 0, 0])
+        this.arms[key] = { g, parts, slide: add(parts.slide, parts.slideAt), mag: add(parts.mag, parts.magAt) }
+      }
+      g.traverse((o) => o.layers.set(1)); this.gun.add(g)
+    }
+    for (const k in this.arms) this.arms[k].g.visible = k === key
+    return this.arms[key]
+  }
+  private lootMesh(l: Loot, crew: number) {
+    return ink(new THREE.Mesh(l.what === 'door' ? door(crew) : l.what === 'plate' ? plate(crew) : arm(STOLEN[l.gun!.id] ?? 0, crew), stuff))
+  }
+  /** Stretch a box between two points. */
+  private span(m: THREE.Mesh, a: V3, b: V3, w: number) { m.visible = true; m.position.copy(a).add(b).multiplyScalar(0.5); m.scale.set(w, w, a.distanceTo(b)); m.lookAt(b) }
 
   private phone = false; private level = 2; private auto = true
   /** Effects switched on or off by hand, over whatever the level says. */
@@ -363,17 +416,35 @@ export class View {
   react(e: GameEvent) {
     switch (e.type) {
       case 'shot': {
-        this.kick = 1; this.flash = 0.045; this.shake += 0.16
+        const gun = this.game.player.gun
+        if (e.first) { this.kick = Math.min(1.8, 0.75 + gun.shake * 1.7); this.flash = 0.045; this.shake += gun.shake }
         const from = this.muzzle.getWorldPosition(v3()), d = v3().subVectors(e.to, from), len = d.length()
         const t = this.bit(from.clone().addScaledVector(d, 0.5), 0xfff0b8, 1, v3(), 0.06)
-        if (t) { t.mesh.scale.set(0.025, 0.025, len); t.mesh.lookAt(e.to) }
+        const w = gun.through ? 0.09 : gun.pellets > 1 ? 0.014 : 0.025
+        if (t) { t.mesh.scale.set(w, w, len); t.mesh.lookAt(e.to); if (gun.through) t.life = t.full = 0.16 }
         if (e.solid) { this.burst(e.to, 0xffc070, 5, 5, 0.05, 3); this.cloud(e.to, 4, 2, 0.3, 0xcdb89a, 0.7) }
+        if (!e.first) break
         this.dust.add(from, d.multiplyScalar(2 / len), { color: 0xffb040, size: 0.5, to: 0.15, life: 0.07, glow: 1, power: 2.5 })
         this.cloud(from, 1, 0.5, 0.1, 0xd8d4cc, 0.5, 0.18)
         break
       }
-      case 'hit': this.shake += e.kill ? 0.5 : e.crit ? 0.32 : 0.14; this.burst(e.at, e.crit ? 0xffe14a : 0xff5a3c, e.kill ? 22 : e.crit ? 11 : 6, e.kill ? 9 : 6, e.kill ? 0.13 : 0.08, e.kill ? 9 : 2); if (e.kill) this.cloud(e.at, 8, 3, 0.7, 0x8a3b30, 0.8, 0.45); break
-      case 'enemyShot': { let who: GruntView | null = null, near = 9; for (const v of this.grunts.values()) { const d = v.root.position.distanceTo(e.at); if (d < near) { near = d; who = v } } if (who) who.kick = 1 } this.dust.add(e.at, v3(), { color: 0xffa030, size: 1.3, to: 0.4, life: 0.12, glow: 1, power: 3 }); break
+      case 'hit': this.shake += e.kill ? 0.5 : e.crit ? 0.32 : 0.14; this.burst(e.at, e.crit ? 0xffe14a : 0xff5a3c, e.kill ? 22 : e.crit ? 11 : 6, e.kill ? 9 : 6, e.kill ? 0.13 : 0.08, e.kill ? 9 : 2); if (e.weak) this.burst(e.at, 0xcfd8dc, 5, 6, 0.06, 2); if (e.kill) this.cloud(e.at, 8, 3, 0.7, 0x8a3b30, 0.8, 0.45); break
+      case 'blocked': this.burst(e.at, 0xfff0b0, 7, 8, 0.05); this.shake += 0.08; break
+      case 'moved': {
+        const p = this.game.player, at = this.feet(), back = p.vel.clone().normalize().negate()
+        if (e.how === 'jump2') { this.cloud(at, 7, 2.5, 0.3, 0xf2ead8, 0.5, 0.6); this.dip = -0.4 }
+        if (e.how === 'dash') { this.rush = 1; this.shake += 0.25; for (let i = 0; i < 14; i++) this.dust.add(at.clone().addScaledVector(this.up, 0.2 + Math.random() * 1.3).add(this.any(0.4)), back.clone().multiplyScalar(-6), { color: 0xfff3d0, size: 0.16, to: 0.02, life: 0.28, glow: 1, power: 1.4 }) }
+        if (e.how === 'slide') { this.rush = 0.6; this.cloud(at, 8, 3, 0.4) }
+        if (e.how === 'hook') { this.rush = 0.8; this.shake += 0.2; this.burst(p.hook!.clone().add(this.game.center), 0xffe9a0, 9, 6, 0.06, 3) }
+        break
+      }
+      case 'grab': { const crew = this.game.body, l = this.game.player.loot!, mesh = this.lootMesh(l, crew); this.scene.add(mesh); if (this.tug) this.scene.remove(this.tug.mesh); this.tug = { from: e.at.clone(), t: 0, mesh }; this.shake += 0.6; this.burst(e.at, 0xffd23a, 14, 8, 0.09, 6); break }
+      case 'throw': this.kick = 1.3; this.shake += 0.25; break
+      case 'slam': this.shake += 1; this.burst(e.at, 0xffb040, 26, 11, 0.12, 12); this.cloud(e.at, 9, 4, 0.8); break
+      case 'down': this.shake += 1.3; break
+      case 'up': this.rush = 1; this.shake += 0.6; break
+      case 'arrive': for (let i = 0; i < 34; i++) this.dust.add(e.at.clone().addScaledVector(this.up, Math.random() * 14), v3().copy(this.up).multiplyScalar(-9 - Math.random() * 6), { color: 0xff8a3a, size: 0.5, to: 0.1, life: 0.5 + Math.random() * 0.4, glow: 1, power: 1.6 }); this.cloud(e.at, 6, 3, 0.6, undefined, 1.1); break
+      case 'enemyShot': { if (!e.first) break; let who: GruntView | null = null, near = 9; for (const v of this.grunts.values()) { const d = v.root.position.distanceTo(e.at); if (d < near) { near = d; who = v } } if (who) who.kick = 1 } this.dust.add(e.at, v3(), { color: 0xffa030, size: e.kind === 'longshot' && e.armed ? 2.6 : 1.3, to: 0.4, life: 0.12, glow: 1, power: 3 }); break
       case 'spark': this.burst(e.at, 0xff9a3a, 6, 5, 0.06); this.cloud(e.at, 2, 1.5, 0.25, 0xcdb89a, 0.6); break
       case 'hurt': this.shake += e.shield ? 0.35 : 0.65; break
       case 'land': this.dip = Math.min(1, e.speed / 14); this.cloud(this.feet(), Math.min(10, 2 + e.speed * 0.6), 2.2, 0.35); break
@@ -420,13 +491,16 @@ export class View {
       const k = smooth(0, 1, this.blend)
       cam.position.lerpVectors(this.from.pos, pos, k); cam.quaternion.slerpQuaternions(this.from.quat, quat, k)
     }
+    const me = g.player, foot = !g.aboard
+    this.rush *= Math.exp(-5 * dt); this.lean += ((foot && me.down > 0 ? 0.24 : foot && me.sliding ? -0.055 : 0) - this.lean) * damp(9, dt)
+    cam.rotateZ(this.lean)
     const s = this.shake * this.shakeScale * 0.022
     cam.rotateX((Math.random() - 0.5) * s); cam.rotateY((Math.random() - 0.5) * s); cam.rotateZ((Math.random() - 0.5) * s * 1.6)
     const boost = g.aboard ? smooth(80, SHIP.cruiseHigh * SHIP.boost, g.ship.vel.length()) * 22 : 0
     // Tall screens need a taller view, or you would be looking through a slot.
     const tall = (2 * Math.atan(Math.tan(0.5) / cam.aspect) * 180) / Math.PI
-    const fov = Math.min(112, Math.max(this.baseFov, Math.min(98, tall)) + boost * (cam.aspect < 1 ? 0.6 : 1))
-    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = lerp(cam.fov, fov, damp(6, dt)); cam.updateProjectionMatrix() }
+    const fov = Math.min(112, Math.max(this.baseFov, Math.min(98, tall)) + boost * (cam.aspect < 1 ? 0.6 : 1) + (foot ? this.rush * 9 + (me.hook ? 6 : 0) + (me.sliding ? 4 : 0) : 0))
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = lerp(cam.fov, fov, damp(foot ? 14 : 6, dt)); cam.updateProjectionMatrix() }
     const near = g.aboard && this.blend >= 1 ? 0.8 : 0.08
     if (cam.near !== near) { cam.near = near; cam.updateProjectionMatrix() }
 
@@ -461,12 +535,12 @@ export class View {
     for (const [k, v] of this.grunts) if (!live.has(k)) { this.scene.remove(v.root); this.grunts.delete(k) }
     for (const e of live) {
       let v = this.grunts.get(e)
-      if (!v) { v = new GruntView(e.id % 3, g.body); this.grunts.set(e, v); this.scene.add(v.root) }
+      if (!v) { v = new GruntView(e.kind, g.body); this.grunts.set(e, v); this.scene.add(v.root) }
       v.update(e, g.center, at.grunt(e), dt)
     }
     g.bullets.forEach((b, i) => {
       const m = (this.bulletPool[i] ??= (() => { const m = new THREE.Mesh(BIT, this.bulletMat); this.scene.add(m); return m })())
-      m.visible = true; m.position.copy(at.bullet(i)).add(g.center); m.scale.set(0.13, 0.13, 0.75); m.lookAt(v3().copy(m.position).add(b.vel))
+      const long = b.kind === 'longshot' && b.damage > 20; m.visible = true; m.position.copy(at.bullet(i)).add(g.center); m.scale.set(long ? 0.09 : 0.13, long ? 0.09 : 0.13, long ? 5 : b.kind === 'rusher' ? 0.35 : 0.75); m.lookAt(v3().copy(m.position).add(b.vel))
       if (dt > 0) this.dust.add(m.position, v3(), { color: 0xff7a1a, size: 0.5, to: 0.1, life: 0.13, glow: 1, power: 1.6 })
     })
     for (let i = g.bullets.length; i < this.bulletPool.length; i++) this.bulletPool[i].visible = false
@@ -479,19 +553,44 @@ export class View {
       return true
     })
 
+    this.warnings(g, up); this.flung(g, dt)
+
     // The gun in your hand.
-    const p = g.player
+    const p = g.player, held = p.held, d = held.def, a = this.arm(held), long = !a.parts || a.parts.long, loot = p.loot && !p.stolen ? p.loot : null
     this.gun.visible = !g.aboard && !p.dead && this.blend > 0.6
-    this.bob += moving * dt * 1.05
-    const r = p.reloading > 0 ? Math.sin((1 - p.reloading / PISTOL.reload) * Math.PI) : 0, sway = p.grounded ? clamp(moving / 10, 0, 1) : 0.1
-    this.gun.position.set(0.135 * clamp(cam.aspect, 0.6, 1) + Math.sin(this.bob) * 0.009 * sway, -0.135 + Math.abs(Math.cos(this.bob)) * 0.01 * sway - r * 0.05 - this.dip * 0.045, -0.37 + this.kick * 0.055)
-    this.gun.rotation.set(this.kick * 0.26 + r * 0.45, 0.04 + r * 0.3, r * -0.35)
-    this.slide.position.z = SLIDE + this.kick * 0.04
-    // The other hand steadies the gun, and fetches the new magazine.
-    const swap = p.reloading > 0 ? smooth(0.1, 0.4, 1 - p.reloading / PISTOL.reload) * smooth(0.92, 0.62, 1 - p.reloading / PISTOL.reload) : 0
-    this.mag.position.set(-swap * 0.02, -0.055 - swap * 0.17, 0.012 + swap * 0.05)
-    this.left.position.set(-swap * 0.03, -swap * 0.19, swap * 0.05); this.left.rotation.set(0, 0, swap * 0.25)
-    this.flash -= dt; this.muzzle.visible = this.flash > 0; this.muzzle.rotation.z = Math.random() * 3; this.muzzle.scale.setScalar(0.4 + Math.random() * 0.4)
+    this.bob += moving * dt * (p.sliding ? 0 : 1.05); this.raise += ((p.raising > 0 ? 1 : 0) - this.raise) * damp(18, dt)
+    const r = p.reloading > 0 ? Math.sin((1 - p.reloading / d.reload) * Math.PI) : 0, sway = p.grounded && !p.sliding ? clamp(moving / 10, 0, 1) : 0.1, k = Math.min(1.8, this.kick)
+    this.gun.position.set((long ? 0.12 : 0.135) * clamp(cam.aspect, 0.6, 1) + Math.sin(this.bob) * 0.009 * sway, (long ? -0.15 : -0.135) + Math.abs(Math.cos(this.bob)) * 0.01 * sway - r * 0.05 - this.dip * 0.045 - this.raise * 0.2, (long ? -0.33 : -0.37) + k * 0.055)
+    if (long && cam.aspect < 1) { this.gun.position.x += 0.012; this.gun.position.y -= 0.035; this.gun.position.z -= 0.09 }
+    if (!a.parts) this.gun.position.z -= 0.1
+    this.gun.rotation.set(k * (long ? 0.12 : 0.26) + r * 0.45 - this.raise * 0.7, 0.04 + r * 0.3, r * -0.35 + (p.sliding ? 0.22 : 0))
+    const swap = p.reloading > 0 ? smooth(0.1, 0.4, 1 - p.reloading / d.reload) * smooth(0.92, 0.62, 1 - p.reloading / d.reload) : 0
+    if (a.parts) {
+      const [sx, sy, sz] = a.parts.slideAt, [mx, my, mz] = a.parts.magAt, shot = d.look!.type === 'shotgun', cycle = shot ? Math.sin(clamp((1 / d.rate - Math.max(0, p.cooldown)) * d.rate * 1.6 - 0.35, 0, 1) * Math.PI) * 0.075 : k * 0.04
+      a.slide!.position.set(sx, sy, sz + cycle)
+      a.mag!.position.set(mx - swap * 0.02, my - swap * 0.17, mz + swap * 0.05)
+      this.muzzle.position.set(...a.parts.muzzle)
+    } else this.muzzle.position.set(0, 0.075, held.id === 'rail' ? -1 : -0.55)
+    // The other hand steadies the gun, fetches the magazine, or holds what you took.
+    const [lx, ly, lz] = a.parts?.left ?? [0.004, 0.02, -0.24]
+    this.left.visible = !loot
+    this.left.position.set(lx - swap * 0.03, ly - swap * 0.19, lz + swap * 0.05); this.left.rotation.set(0, 0, swap * 0.25)
+    if (loot !== this.offWhat) { this.offWhat = loot; this.off.clear(); if (loot) { const m = this.lootMesh(loot, g.body); m.traverse((o) => o.layers.set(1)); this.off.add(m) } }
+    this.off.visible = !!loot && this.gun.visible && !this.tug
+    if (loot) {
+      const x = clamp(cam.aspect, 0.5, 1.2), wob = Math.sin(this.bob) * 0.012 * sway, give = loot.spent ? 0.09 : 0, late = loot.left < 1.5 ? Math.sin(this.time * 30) * 0.01 : 0
+      if (loot.what === 'door') { this.off.position.set(-0.47 * x + wob - give * 2, -0.36 - give, -0.72); this.off.rotation.set(0, 0.55 + give, 0.06 + late); this.off.scale.setScalar(0.62) }
+      else if (loot.what === 'plate') { this.off.position.set(-0.26 * x + wob, -0.24, -0.5); this.off.rotation.set(-0.3, 0.5, 0.25 + late); this.off.scale.setScalar(0.55) }
+      else { this.off.position.set(-0.2 * x + wob, -0.2, -0.42); this.off.rotation.set(0.7, 0.5, 0.5 + late); this.off.scale.setScalar(0.8) }
+    }
+    if (p.hook) { const from = cam.localToWorld(v3(-0.22, -0.2, -0.45)), to = p.hook.clone().add(g.center); this.span(this.rope, from, to, 0.028); this.claw.visible = true; this.claw.position.copy(to); this.claw.scale.setScalar(0.22); this.claw.rotation.z = this.time } else if (!this.tug) this.rope.visible = this.claw.visible = false; else this.claw.visible = false
+    if (this.tug) { // what you took comes flying along the tether
+      const t = this.tug, to = cam.localToWorld(v3(-0.2, -0.15, -0.6)); t.t += dt / 0.2
+      const at = t.from.clone().lerp(to, smooth(0, 1, t.t)); t.mesh.position.copy(at); t.mesh.rotation.set(t.t * 5, t.t * 4, 0); this.span(this.rope, to, at, 0.035)
+      if (t.t >= 1 || g.aboard) { this.scene.remove(t.mesh); this.tug = null; this.rope.visible = false }
+    }
+    if (p.sliding && dt > 0 && g.pause <= 0) this.cloud(this.feet(), 1, 1.6, 0.3, undefined, 0.7, 0.45)
+    this.flash -= dt; this.muzzle.visible = this.flash > 0; this.muzzle.rotation.z = Math.random() * 3; this.muzzle.scale.setScalar((0.4 + Math.random() * 0.4) * (d.pellets > 1 ? 1.8 : 1))
     surf.uTime.value = this.time
     this.dust.update(this.time, cam, surf.uScreen.value.y, v3().crossVectors(up, this.sunDir).multiplyScalar(0.5).addScaledVector(up, 0.08), this.mote.set(g.phys.planet.def.colors.high).multiplyScalar(1.1), 1 - out)
     cam.updateMatrixWorld()
@@ -500,6 +599,28 @@ export class View {
     this.mirror.draw(cam, v3().copy(g.center).addScaledVector(up, level), up, here.seesWater(this.frustum) ? smooth(260, 120, alt) : 0)
     this.post.render(g.aboard ? 20 : 1.2, sd, 1 - out, dt)
     this.adapt(dt)
+  }
+
+  /** The line a long shot draws before it fires: thin and red while it follows you, thick and pale once it is fixed. */
+  private warnings(g: Game, up: V3) {
+    let n = 0
+    for (const e of g.grunts[g.body]) {
+      if (!e.laser || !e.real || n >= this.lasers.length) continue
+      const from = e.head().addScaledVector(up, -0.26), dir = v3().subVectors(e.laser, from).normalize(), far = Math.min(90, g.phys.ray(from, dir, 90)), m = this.lasers[n++]
+      this.span(m, from.clone().addScaledVector(dir, 0.8).add(g.center), from.addScaledVector(dir, far).add(g.center), e.locked ? 0.075 : 0.022 + 0.008 * Math.sin(this.time * 30))
+      ;(m.material as THREE.MeshBasicMaterial).color.set(e.locked ? 0xfff2e0 : 0xff2a1a)
+    }
+    for (; n < this.lasers.length; n++) this.lasers[n].visible = false
+  }
+  /** Things you threw. */
+  private flung(g: Game, dt: number) {
+    for (const [t, m] of this.fling) if (!g.thrown.includes(t)) { this.scene.remove(m); this.fling.delete(t) }
+    for (const t of g.thrown) {
+      let m = this.fling.get(t)
+      if (!m) { m = this.lootMesh(t.loot, g.body); this.fling.set(t, m); this.scene.add(m) }
+      m.position.copy(t.pos).add(g.center); m.rotation.x += dt * 14; m.rotation.y += dt * 5
+      if (dt > 0) this.dust.add(m.position, v3(), { color: 0xffd23a, size: 0.35, to: 0.05, life: 0.25, glow: 1, power: 1.5 })
+    }
   }
 
   /** Lower the drawing resolution when frames are slow, and raise it again when there is room. */
@@ -527,6 +648,4 @@ export class View {
 }
 /** Half the width of the ground that gets shadows, metres. */
 const REACH = 46
-/** Where the slide rests on the gun. */
-const SLIDE = -0.07
 const BIT = new THREE.BoxGeometry(1, 1, 1), WHITE = new THREE.Color(0xffffff)

@@ -15,6 +15,7 @@ export class Controls {
   private keys = new Set<string>()
   private pressed = new Set<string>()
   private fire = false
+  private wheel = 0
   private at = { x: 0.5, y: 0.5 }
 
   constructor(private el: HTMLElement, layer: HTMLElement) {
@@ -37,7 +38,9 @@ export class Controls {
       const k = 0.0021 * this.sensitivity
       this.yaw -= e.movementX * k; this.pitch -= e.movementY * k
     })
-    addEventListener('mousedown', (e) => { if (this.playing && !this.touching && e.button === 0) { this.fire = true; if (!this.locked && this.capture !== 'no') this.lock() } })
+    addEventListener('wheel', (e) => { if (this.playing && !this.touching && Math.abs(e.deltaY) > 2) this.wheel = -1 }, { passive: true })
+    addEventListener('mousedown', (e) => { if (this.playing && !this.touching && e.button === 2) this.pressed.add('KeyF')
+      if (this.playing && !this.touching && e.button === 0) { this.fire = true; if (!this.locked && this.capture !== 'no') this.lock() } })
     addEventListener('mouseup', (e) => { if (e.button === 0) this.fire = false })
     addEventListener('contextmenu', (e) => { if (this.playing) e.preventDefault() })
     document.addEventListener('pointerlockchange', () => {
@@ -84,7 +87,9 @@ export class Controls {
       x: d('KeyD', 'KeyA'), z: d('KeyW', 'KeyS'), sprint: k.has('ShiftLeft') || k.has('ShiftRight'), fire: this.fire,
       up: k.has('Space'), down: k.has('KeyC'), brake: k.has('KeyS'),
       jump: p.has('Space'), reload: p.has('KeyR'), interact: p.has('KeyE'),
+      dash: p.has('KeyC'), grab: p.has('KeyQ'), hook: p.has('KeyF'), swap: p.has('Digit1') ? 1 : p.has('Digit2') ? 2 : p.has('Digit3') ? 3 : this.wheel,
     }
+    this.wheel = 0
     p.clear()
     if (this.touching) this.touch.fill(i)
     return i

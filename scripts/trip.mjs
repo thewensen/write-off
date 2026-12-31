@@ -29,7 +29,7 @@ try {
   await f.click('#play'); await page.waitForTimeout(800)
   console.log('mouse capture in a sandboxed frame:', await f.evaluate(() => writeOff.controls.capture))
   // Real keys and mouse first.
-  const at = () => f.evaluate(() => ({ p: writeOff.game.player.pos.toArray(), pitch: writeOff.game.player.pitch, f: writeOff.game.player.facing.toArray(), ammo: writeOff.game.player.ammo }))
+  const at = () => f.evaluate(() => ({ p: writeOff.game.player.pos.toArray(), pitch: writeOff.game.player.pitch, f: writeOff.game.player.facing.toArray(), ammo: writeOff.game.player.held.ammo }))
   const a = await at()
   await page.keyboard.down('w'); await page.mouse.move(600, 300); await page.mouse.down(); await page.waitForTimeout(1500); await page.mouse.up(); await page.keyboard.up('w')
   const b = await at()

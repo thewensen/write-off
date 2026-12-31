@@ -8,6 +8,17 @@ type Build = (k: Kit, x: number, y: number, z: number, s: Signs, tint: number) =
 
 /** Everything built by people. x, y and z are the half sizes of the solid box each one has to fill, so what you see is what stops a bullet. */
 const BUILD: Partial<Record<Prop['kind'], Build>> = {
+  slab(k, x, y, z, s, t) { // a loading dock: concrete, a steel lip, stripes you can see from below
+    k.paint(0x9a9080, rock).box(x * 1.94, y * 1.9, z * 1.94, { at: [0, -y * 0.05, 0], cut: 0.08 })
+    k.paint(t < 0.5 ? TEAL : RUST, metal).box(x * 2, 0.1, z * 2, { at: [0, y - 0.05, 0], cut: 0.03 })
+    for (let side = 0; side < 4; side++) k.group({ rot: [0, side * 1.5708, 0] }, () => {
+      const [w, d] = side % 2 ? [z, x] : [x, z], n = Math.round(w * 2.4)
+      k.repeat(n, (i) => k.paint(i % 2 ? YELLOW : 0x1d1a1e, metal).box((w * 2) / n, 0.26, 0.1, { at: [-w + (i + 0.5) * ((w * 2) / n), y - 0.16, d - 0.03], cut: 0.02 }))
+      k.paint(DARK, metal); for (const a of [-1, 1]) k.box(0.22, y * 2, 0.22, { at: [a * (w - 0.1), 0, d - 0.1], cut: 0.04 })
+      k.paint(0x231f22, { rough: 0.9 }).repeat(2, (i) => k.box(0.5, Math.min(0.6, y), 0.16, { at: [(i - 0.5) * w, y - 0.75, d + 0.0], cut: 0.05 }))
+    })
+    s.put('keep', [0, -y * 0.25, z + 0.02], Math.min(1.3, y * 1.2)).put('denied', [0, -y * 0.2, -z - 0.02], Math.min(2.2, y * 1.9), [0, 3.1416, 0.03])
+  },
   crate(k, x, y, z, s, t) {
     if (t < 0.55) { // planks in a frame
       k.paint(t < 0.3 ? 0xb87a42 : 0x8d6a4a, wood).box(x * 1.9, y * 1.94, z * 1.9, { cut: 0.04 })

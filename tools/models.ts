@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import { buildGrunt, CREWS, JOINTS } from '../src/art/grunt'
+import { buildArm, buildDoor, buildGrunt, buildPlate, CREWS, HELD, JOINTS } from '../src/art/grunt'
 
-import { buildGun } from '../src/art/gun'
+import { buildGun, buildHands } from '../src/art/gun'
 import { buildShip } from '../src/art/ship'
 import { build } from '../src/art/camp'
 import { Kit } from '../src/art/kit'
@@ -17,18 +17,26 @@ export const MODELS: Record<string, (m: THREE.Material, ink: Ink) => THREE.Objec
     for (let i = 0; i < 3; i++) {
       const p = buildGrunt(i, CREWS[0]), g = new THREE.Group(), add = (geo: THREE.BufferGeometry, x: number, y: number, z = 0, rx = 0) => { const o = ink(new THREE.Mesh(geo, m)); o.position.set(x, y, z); o.rotation.x = rx; g.add(o) }
       add(p.head, 0, JOINTS.waist + JOINTS.neck); add(p.torso, 0, JOINTS.waist)
+      add(buildArm(i, CREWS[0]), HELD[0], JOINTS.waist + HELD[1], HELD[2]); if (i === 0) add(buildDoor(CREWS[0]), -0.1, 0.95, -0.95); if (i === 1) add(buildPlate(CREWS[0]), 0, JOINTS.waist + 0.26, -0.17)
       for (const s of [-1, 1]) { add(p.thigh, s * JOINTS.side, JOINTS.hip); add(p.shin, s * JOINTS.side, JOINTS.hip - JOINTS.knee) }
       g.position.x = (i - 1) * 1.05; all.add(g)
     }
     return all
   },
-  gun: (m, ink) => {
-    const p = buildGun(), g = new THREE.Group(), add = (geo: THREE.BufferGeometry, x = 0, y = 0, z = 0) => { const o = ink(new THREE.Mesh(geo, m)); o.position.set(x, y, z); g.add(o) }
-    add(p.frame); add(p.slide, 0, 0.05, -0.07); add(p.right); add(p.left); add(p.mag, 0, -0.055, 0.012); return g
-  },
+  gun: (m, ink) => gunRack(m, ink, [0, 1, 2, 3].map((t) => [t, 0, 0])),
+  makers: (m, ink) => gunRack(m, ink, [1, 2, 3, 4, 5].map((k) => [(k + 1) % 4, k, k % 3])),
   ship: (m, ink) => ink(new THREE.Mesh(buildShip(), m)),
 }
 
+function gunRack(m: THREE.Material, ink: Ink, list: number[][]) {
+  const all = new THREE.Group()
+  list.forEach(([t, maker, v], i) => {
+    const type = (['pistol', 'shotgun', 'rifle', 'launcher'] as const)[t], p = buildGun({ type, maker, barrel: v, grip: v, sight: v, mag: v }), h = buildHands(), g = new THREE.Group(), add = (geo: THREE.BufferGeometry, at: number[] = [0, 0, 0]) => { const o = ink(new THREE.Mesh(geo, m)); o.position.set(at[0], at[1], at[2]); g.add(o) }
+    add(p.frame); add(p.slide, p.slideAt); add(p.mag, p.magAt); if (!maker) { add(h.right); add(h.left, p.left) }
+    g.position.y = (list.length / 2 - i) * 0.26; g.rotation.y = 0; all.add(g)
+  })
+  return all
+}
 const SIZES: [Prop['kind'], number, number, number, number][] = [['crate', 1.1, 1.2, 1.1, 0.2], ['crate', 1.1, 1, 1.1, 0.7], ['wall', 2.4, 0.95, 0.4, 0.4], ['wall', 1.8, 0.95, 0.4, 0.8], ['hut', 4.5, 2.4, 3.4, 0.3], ['tower', 1.8, 5.5, 1.8, 0.5], ['pad', 6, 0.3, 6, 0.5], ['plinth', 4, 5, 4, 0.6]]
 const place = (m: THREE.Material, ink: Ink, list: typeof SIZES, gap: number) => {
   const g = new THREE.Group()

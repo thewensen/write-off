@@ -26,7 +26,7 @@ async function run(name, width, height) {
   const down = async (id, x, y) => { pts.set(id, [x, y]); await send('touchStart') }
   const move = async (id, x, y) => { pts.set(id, [x, y]); await send('touchMove') }
   const up = async (id) => { pts.delete(id); await send(pts.size ? 'touchMove' : 'touchEnd'); if (pts.size) await send('touchEnd') }
-  const s = () => page.evaluate(() => { const g = writeOff.game, p = g.player; return { pos: p.pos.toArray(), f: p.facing.toArray(), v: p.vel.length(), ammo: p.ammo, rel: p.reloading, up: p.pos.length(), aboard: g.aboard, ship: g.ship.state, speed: g.ship.speed, use: document.querySelector('[data-b=use]').textContent } })
+  const s = () => page.evaluate(() => { const g = writeOff.game, p = g.player; return { pos: p.pos.toArray(), f: p.facing.toArray(), v: p.vel.length(), ammo: p.held.ammo, down: p.down, slide: p.sliding, slot: p.slot, loot: p.loot?.what ?? '', rel: p.reloading, up: p.pos.length(), aboard: g.aboard, ship: g.ship.state, speed: g.ship.speed, use: document.querySelector('[data-b=use]').textContent } })
   const mid = (b) => page.evaluate((b) => { const r = document.querySelector(`[data-b=${b}]`).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }, b)
   const wait = (t) => page.waitForTimeout(t)
   const a = await s()
@@ -49,20 +49,40 @@ async function run(name, width, height) {
   const auto = (on) => page.evaluate(async (on) => {
     const { game: g } = writeOff, p = g.player, e = g.grunts[0][0], box = document.getElementById('auto')
     if (box.checked !== on) box.click()
-    g.grunts[0] = [e]; p.reloading = 0; p.ammo = 12
+    g.grunts[0] = [e]; p.reloading = 0; p.held.ammo = 12
     const aim = () => { const to = e.chest().sub(p.eye()).normalize(); p.facing.copy(to).addScaledVector(p.up, -to.dot(p.up)).normalize(); p.pitch = Math.asin(to.dot(p.up)) }
     const side = p.facing.clone().set(1, 0, 0).cross(e.up).normalize()
     for (let a = 0; a < 6.3; a += 0.2) { const d = e.pos.clone().addScaledVector(side.clone().applyAxisAngle(e.up, a), 9).normalize(); p.place(d.multiplyScalar(g.phys.planet.ground(d))); if (g.phys.sees(p.eye(), e.chest())) break }
-    for (let i = 0; i < 12; i++) { p.heal(); p.ammo = Math.min(p.ammo, 12); e.health = 90; aim(); const was = p.ammo; await new Promise((r) => setTimeout(r, 60)); if (p.ammo < was) return true }
+    for (let i = 0; i < 12; i++) { p.heal(); p.heal(); e.health = 90; aim(); const was = p.held.ammo; await new Promise((r) => setTimeout(r, 60)); if (p.held.ammo < was) return true }
     return false
   }, on)
   check(`${name}: auto shoot off stays quiet`, !(await auto(false)))
   check(`${name}: auto shoot fires by itself`, await auto(true))
+  // The arena: every move has a button.
+  await page.tap('[data-b=pause]'); await page.tap('#arena'); await wait(400)
+  check(`${name}: arena starts`, await page.evaluate(() => writeOff.game.arena.on))
+  await page.evaluate(() => { writeOff.game.arena.rest = 1e9 }); await wait(300)
+  await page.tap('[data-b=dash]'); await wait(90); check(`${name}: slides`, (await s()).slide); await wait(900)
+  await page.tap('[data-b=swap]'); await wait(90); check(`${name}: changes gun`, (await s()).slot === 1)
+  const grab = await page.evaluate(async () => {
+    const { game: g } = writeOff, p = g.player, e = g.arena.camp[0]; g.arena.camp.forEach((x) => { x.camp = false }); g.grunts[0] = [e]; e.think = () => []; e.health = 999
+    const d = p.pos.clone().addScaledVector(p.facing, 7).normalize(); e.pos.copy(d.multiplyScalar(g.phys.planet.ground(d)))
+    const to = e.chest().sub(p.eye()).normalize(); p.facing.copy(to).addScaledVector(p.up, -to.dot(p.up)).normalize(); p.pitch = Math.asin(to.dot(p.up)); await new Promise((r) => setTimeout(r, 150)); return document.querySelector('[data-b=grab]').className })
+  check(`${name}: Take lights up`, grab.includes('ready'), grab)
+  await page.tap('[data-b=grab]'); await wait(250); check(`${name}: takes the gun`, (await s()).loot === 'gun', (await s()).loot)
+  await page.screenshot({ path: `shots/${name}-arena.png` })
+  await page.tap('[data-b=grab]'); await wait(150); check(`${name}: throws it`, (await s()).loot === '')
+  await page.evaluate(() => { const { game: g } = writeOff, p = g.player; g.grunts[0] = []; const t = g.phys.planet.props.filter((x) => x.kind === 'tower').sort((a, b) => a.pos.distanceTo(g.phys.planet.onSite(g.arena.site, 0, 0).pos) - b.pos.distanceTo(g.phys.planet.onSite(g.arena.site, 0, 0).pos))[0], c = g.phys.planet.onSite(g.arena.site, 0, 0).pos, d = t.pos.clone().addScaledVector(t.pos.clone().sub(c).normalize(), 14).normalize(); p.place(d.multiplyScalar(g.phys.planet.ground(d))); const to = t.pos.clone().sub(p.eye()).normalize(); p.facing.copy(to).addScaledVector(p.up, -to.dot(p.up)).normalize(); p.pitch = Math.asin(to.dot(p.up)) })
+  await wait(100); await page.tap('[data-b=hook]'); await wait(80); check(`${name}: hooks`, await page.evaluate(() => writeOff.game.player.hookRest > 0))
+  await page.evaluate(() => { writeOff.game.player.heal(); writeOff.game.hurtPlayer(999, writeOff.game.ship.pos); writeOff.game.player.down = 0.1 }); await wait(500)
+  check(`${name}: Again appears`, (await s()).use === 'Again'); await page.tap('[data-b=use]'); await wait(200)
+  check(`${name}: starts again`, await page.evaluate(() => !writeOff.game.arena.over))
+  await page.tap('[data-b=pause]'); await page.tap('#arena'); await wait(300); check(`${name}: leaves the arena`, await page.evaluate(() => !writeOff.game.arena.on))
   // Ship: stand next to it and use the buttons a player would.
   await page.evaluate(() => { const { game: g } = writeOff; g.grunts[0] = []; g.player.place(g.ship.pos.clone().sub(g.center).addScaledVector(g.ship.ahead(), 6)) })
   await wait(300); check(`${name}: Board appears`, (await s()).use === 'Board')
   await page.tap('[data-b=use]'); await wait(700); check(`${name}: boards`, (await s()).aboard)
-  const [jx, jy] = await mid('reload')
+  const [jx, jy] = await mid('dash')
   await down(3, jx, jy); await wait(2200); await up(3)
   check(`${name}: takes off`, (await s()).ship === 'flying', (await s()).ship)
   await down(4, 80, height - 90); await move(4, 80, height - 140); await wait(1200)

@@ -1,7 +1,8 @@
-import { PISTOL, PLAYER } from '../data/tuning'
+import { PLAYER, REPO } from '../data/tuning'
+import { ARENA_WORDS, STYLE } from '../data/arena'
 import { GUIDE } from '../data/guide'
 import { WORDS } from '../data/words'
-import { v3, type V3 } from '../core/math'
+import { clamp, v3, type V3 } from '../core/math'
 import type { Game, GameEvent } from '../sim/game'
 import type { View } from '../render/view'
 
@@ -9,7 +10,9 @@ export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.g
 
 export class Hud {
   private mark = 0; private hurt = 0; private from: V3 | null = null; private flash = ''; private flashT = 0
-  private nums: { el: HTMLElement; at: V3; t: number }[] = []
+  private nums: { el: HTMLElement; at: V3; t: number; id: number; sum: number }[] = []
+  private feed: { el: HTMLElement; t: number }[] = []
+  private banner = 0
   private cache = new Map<string, string>()
   constructor(private g: Game, private view: View) {}
 
@@ -26,23 +29,62 @@ export class Hud {
       this.mark = e.kill ? 1.5 : 1
       $('mark').style.setProperty('filter', e.kill ? 'hue-rotate(0) drop-shadow(0 0 3px red)' : 'none')
       for (const b of $('mark').children) (b as HTMLElement).style.background = e.kill ? '#ff5a3c' : e.crit ? '#ffe14a' : '#fff'
-      const el = document.createElement('div')
-      el.className = e.crit ? 'num crit' : 'num'; el.textContent = e.crit ? `${e.damage}!` : `${e.damage}`
-      $('hud').append(el); this.nums.push({ el, at: e.at.clone(), t: 0 })
+      // Pellets that land together are one number.
+      const near = this.nums.find((n) => n.id === e.id && n.t < 0.05), el = near?.el ?? document.createElement('div'), sum = (near?.sum ?? 0) + e.damage
+      el.className = e.crit ? 'num crit' : e.weak ? 'num weak' : 'num'; el.textContent = e.crit ? `${sum}!` : e.weak ? `${sum} plate` : `${sum}`
+      if (near) near.sum = sum; else { $('hud').append(el); this.nums.push({ el, at: e.at.clone(), t: 0, id: e.id, sum }) }
+    }
+    if (e.type === 'blocked' && !this.nums.some((n) => n.id === -1 && n.t < 0.3)) { const el = document.createElement('div'); el.className = 'num weak'; el.textContent = 'blocked'; $('hud').append(el); this.nums.push({ el, at: e.at.clone(), t: 0, id: -1, sum: 0 }) }
+    if (e.type === 'wave') this.shout(ARENA_WORDS.wave(e.n))
+    if (e.type === 'settled') this.shout(ARENA_WORDS.clear, 1.8)
+    if (e.type === 'up') this.shout('Back on the books', 1.4)
+    if (e.type === 'style') {
+      const el = document.createElement('div'), b = document.createElement('b'); b.textContent = `+${e.points}`; el.append(b, ' ', e.styles.map((k) => STYLE[k]).join(', '))
+      $('feed').prepend(el); this.feed.push({ el, t: 0 })
     }
     if (e.type === 'hurt') { this.hurt = e.shield ? 0.45 : 0.9; this.from = e.from.clone() }
     if (e.type === 'noSpot') this.say('Nowhere flat to land here. Try a bit further on.')
     if (e.type === 'goal' && this.g.goal >= GUIDE.length) this.say('That is the whole test. Stay as long as you like.', 6)
   }
 
+  /** Big words in the middle of the screen, for a moment. */
+  shout(t: string, time = 2) { this.banner = time; $('banner').textContent = t; $('banner').hidden = false }
+
   private wayPoint(): { at: V3; name: string } | null {
-    const { g } = this, w = g.goal < GUIDE.length ? GUIDE[g.goal].where(g) : g.aboard ? null : 'ship'
+    const { g } = this
+    if (g.arena.on) { // point at the last ones, so nobody has to go looking
+      const left = g.grunts[0].filter((e) => e.real)
+      if (g.arena.over || g.arena.left > 2 || !left.length) return null
+      const e = left.sort((a, b) => a.pos.distanceTo(g.player.pos) - b.pos.distanceTo(g.player.pos))[0]
+      return { at: e.head().addScaledVector(e.up, 0.7).add(g.center), name: e.def.name }
+    }
+    const w = g.goal < GUIDE.length ? GUIDE[g.goal].where(g) : g.aboard ? null : 'ship'
     const site = (b: number, id: string) => { const p = g.bodies[b].planet, s = p.site(id); return { at: s.dir.clone().multiplyScalar(p.def.radius + s.height + 5).add(p.center), name: s.name } }
     if (w === 'camp') return site(0, 'camp')
     if (w === 'camp2') return site(1, 'camp')
     if (w === 'ship') return { at: g.ship.pos.clone().addScaledVector(g.ship.up(), 4), name: 'Your ship' }
     if (w === 'planet') return { at: g.bodies[1].planet.center.clone(), name: g.bodies[1].planet.def.name }
     return null
+  }
+
+  /** Everything about the moves: what is ready, what you hold, and how long you have left on the floor. */
+  private fight(dt: number) {
+    const { g } = this, p = g.player, on = !g.aboard && p.dead <= 0
+    $('moves').hidden = !on
+    this.text('m-grab', p.loot ? `${p.loot.spent ? 'Throw it' : 'Throw'}` : p.repoRest > 0 ? `Repossess ${Math.ceil(p.repoRest)}` : 'Repossess')
+    this.text('m-hook', p.hookRest > 0 ? `Grapple ${Math.ceil(p.hookRest)}` : 'Grapple')
+    $('m-grab').classList.toggle('wait', !p.loot && p.repoRest > 0); $('m-hook').classList.toggle('wait', p.hookRest > 0)
+    const l = p.loot, bar = $('loot'); bar.hidden = !l || !on
+    if (l) { this.text('lootName', l.spent ? `${WORDS.throwIt} (${Math.ceil(l.left)})` : { gun: 'Their gun', door: 'Their door: stops what comes from the front', plate: 'Their plate: extra shield' }[l.what]); $('lootBar').style.width = `${(l.left / (l.spent ? REPO.spare : REPO.hold)) * 100}%` }
+    const down = $('down'); down.hidden = p.down <= 0
+    if (p.down > 0) { this.text('downNum', String(Math.ceil(p.down))); $('downBar').style.width = `${(p.down / PLAYER.down) * 100}%` }
+    // A bracket round whoever the tether would take from.
+    const t = on && !l && p.repoRest <= 0 ? g.grabTarget() : null, box = $('take')
+    box.hidden = !t
+    if (t) { const s = this.view.toScreen(t.chest().add(g.center)); box.style.left = `${s.x * 100}%`; box.style.top = `${s.y * 100}%`; this.text('takeWord', `Take ${t.has}`) }
+    if ((this.banner -= dt) <= 0) $('banner').hidden = true
+    $('banner').style.opacity = String(clamp(this.banner * 3, 0, 1))
+    this.feed = this.feed.filter((f) => { f.t += dt; f.el.style.opacity = String(clamp((2.6 - f.t) * 2, 0, 1)); if (f.t > 2.6) f.el.remove(); return f.t <= 2.6 })
   }
 
   draw(dt: number) {
@@ -59,15 +101,16 @@ export class Hud {
       const d = w.at.distanceTo(view.camera.position)
       this.text('way', `${w.name}  ${d > 1500 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m'}`)
     }
-    this.two('goal', g.goal < GUIDE.length ? GUIDE[g.goal].text(g) : 'Test complete. The camps refill when you leave.', g.phys.planet.def.name)
+    if (g.arena.on) this.two('goal', `${g.arena.score}`, `${g.arena.n ? ARENA_WORDS.wave(g.arena.n) + `, ${g.arena.left} left` : ARENA_WORDS.start}${g.arena.best ? `  ${ARENA_WORDS.best} ${g.arena.best}` : ''}`)
+    else this.two('goal', g.goal < GUIDE.length ? GUIDE[g.goal].text(g) : 'Test complete. The camps refill when you leave.', g.phys.planet.def.name)
 
     $('cross').hidden = g.aboard || p.dead > 0
-    const gap = 5 + (p.bloom + (Math.abs(p.vel.length()) > 7 ? 0.006 : 0)) * 620, c = $('cross').children as HTMLCollectionOf<HTMLElement>
+    const gap = 5 + (p.bloom + p.gun.spread * 0.8) * 620, c = $('cross').children as HTMLCollectionOf<HTMLElement>
     c[0].style.left = `${-gap - 9}px`; c[1].style.left = `${gap}px`; c[2].style.top = `${-gap - 9}px`; c[3].style.top = `${gap}px`
     this.mark = Math.max(0, this.mark - dt * 5)
     $('mark').style.opacity = String(Math.min(1, this.mark * 1.5)); $('mark').style.transform = `scale(${1 + this.mark * 0.3})`
     this.hurt = Math.max(0, this.hurt - dt * 1.6)
-    $('hurt').style.opacity = String(Math.max(this.hurt * 0.8, p.health < 25 && !g.aboard ? 0.45 : 0))
+    $('hurt').style.opacity = String(Math.max(this.hurt * 0.8, p.health < 22 && !g.aboard ? (p.down > 0 ? 0.8 : 0.4) : 0))
     const from = $('from')
     from.style.opacity = String(Math.min(1, this.hurt * 1.6))
     if (this.from && this.hurt > 0) {
@@ -75,9 +118,14 @@ export class Hud {
       from.style.transform = `rotate(${Math.atan2(d.dot(r), d.dot(p.facing))}rad)`
     }
     $('life').hidden = $('ammo').hidden = g.aboard
-    $('shield').style.width = `${(p.shield / PLAYER.shield) * 100}%`; $('health').style.width = `${Math.max(0, p.health / PLAYER.health) * 100}%`
-    this.two('ammo', p.reloading > 0 ? '…' : `${p.ammo}`, p.reloading > 0 ? 'Reloading' : `of ${PISTOL.mag}  ${PISTOL.name}`)
-    $('dead').hidden = p.dead <= 0
+    $('shieldWord').textContent = p.shield > PLAYER.shield ? 'Shield, plus plate' : 'Shield'
+    $('shield').style.width = `${Math.min(100, (p.shield / PLAYER.shield) * 100)}%`; $('health').style.width = `${Math.max(0, p.health / PLAYER.health) * 100}%`
+    if (p.stolen) this.two('ammo', `${Math.ceil(p.loot!.left)}s`, p.gun.name)
+    else this.two('ammo', p.reloading > 0 ? '…' : `${p.held.ammo}`, p.reloading > 0 ? 'Reloading' : `of ${p.gun.mag}  ${p.gun.name}`)
+    this.fight(dt)
+    $('dead').hidden = p.dead <= 0 || g.arena.over
+    const over = $('over'); over.hidden = !g.arena.over
+    if (g.arena.over) this.two('overText', ARENA_WORDS.over, `${g.arena.score} points, ${ARENA_WORDS.wave(g.arena.n).toLowerCase()}, ${Math.round(g.arena.time)} seconds. ${g.arena.score >= g.arena.best ? 'That is your best so far.' : `Your best is ${g.arena.best}.`} ${WORDS.again}`)
 
     const s = g.ship, fly = $('fly')
     fly.hidden = !g.aboard

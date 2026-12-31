@@ -12,7 +12,7 @@ export interface PlanetDef {
   sea: number
   colors: { low: number; mid: number; high: number; rock: number; sea: number; sky: number; leaf: number }
   /** Places, positioned by metres walked from the landing pad at a compass angle. */
-  sites: { id: string; kind: 'pad' | 'camp' | 'landmark'; name: string; distance: number; angle: number; radius: number; grunts?: number }[]
+  sites: { id: string; kind: 'pad' | 'camp' | 'landmark' | 'arena'; name: string; distance: number; angle: number; radius: number; grunts?: number }[]
 }
 
 export const PLANETS: PlanetDef[] = [
@@ -22,6 +22,7 @@ export const PLANETS: PlanetDef[] = [
     sites: [
       { id: 'pad', kind: 'pad', name: 'Landing pad', distance: 0, angle: 0, radius: 26 },
       { id: 'camp', kind: 'camp', name: 'Claims camp', distance: 95, angle: 0.2, radius: 34, grunts: 4 },
+      { id: 'arena', kind: 'arena', name: 'Dispute resolution', distance: 230, angle: 3.6, radius: 32 },
       { id: 'far', kind: 'landmark', name: 'Biscuit memorial', distance: 1700, angle: 2.4, radius: 30 },
     ],
   },

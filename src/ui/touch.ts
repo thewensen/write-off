@@ -1,7 +1,8 @@
 import type { Input } from '../sim/input'
 
-type Button = 'fire' | 'jump' | 'reload' | 'use'
-export type TouchMode = { aboard: boolean; use: string }
+type Button = 'fire' | 'jump' | 'reload' | 'use' | 'dash' | 'grab' | 'hook' | 'swap'
+/** What each button says and does right now. A number is seconds until it is ready. */
+export type TouchMode = { aboard: boolean; use: string; dash: string; grab: string | number; hook: string | number; target: boolean }
 const STICK = 52
 
 /**
@@ -70,11 +71,14 @@ export class Touch {
   /** Label the buttons for what they do right now. */
   show(m: TouchMode) {
     this.aboard = m.aboard
-    const key = `${m.aboard}|${m.use}`
+    const fly = m.aboard, text: Record<Button, string | number> = { fire: fly ? 'Boost' : 'Fire', jump: fly ? 'Down' : 'Jump', dash: fly ? 'Up' : m.dash, reload: fly ? '' : 'Reload', swap: fly ? '' : 'Gun', grab: fly ? '' : m.grab, hook: fly ? '' : m.hook, use: m.use }
+    const key = Object.values(text).join('|') + m.target
     if (key === this.last) return
     this.last = key
-    const set = (b: Button, s: string) => { const el = this.root.querySelector<HTMLElement>(`[data-b=${b}]`)!; el.textContent = s; el.hidden = !s }
-    set('fire', m.aboard ? 'Boost' : 'Fire'); set('jump', m.aboard ? 'Down' : 'Jump'); set('reload', m.aboard ? 'Up' : 'Reload'); set('use', m.use)
+    for (const [b, s] of Object.entries(text)) {
+      const el = this.root.querySelector<HTMLElement>(`[data-b=${b}]`)!
+      el.textContent = String(s); el.hidden = s === ''; el.classList.toggle('wait', typeof s === 'number'); el.classList.toggle('ready', b === 'grab' && m.target)
+    }
   }
 
   fill(i: Input) {
@@ -82,10 +86,11 @@ export class Touch {
     i.x = dead(this.x); i.z = dead(this.z)
     if (this.aboard) {
       i.z = i.z > 0.3 ? 1 : i.z < -0.3 ? -1 : 0; i.brake = i.z < 0
-      i.sprint = h.has('fire'); i.up = h.has('reload'); i.down = h.has('jump')
+      i.sprint = h.has('fire'); i.up = h.has('dash'); i.down = h.has('jump')
       if (i.sprint) i.z = 1
     } else {
       i.sprint = this.z > 0.86; i.fire = h.has('fire') || p.has('fire'); i.jump = p.has('jump'); i.reload = p.has('reload')
+      i.dash = p.has('dash'); i.grab = p.has('grab'); i.hook = p.has('hook'); i.swap = p.has('swap') ? -1 : 0
     }
     i.interact = p.has('use')
     p.clear()
