@@ -46,9 +46,16 @@ async function boot() {
   level.addEventListener('input', () => { for (const k of boxes.keys()) delete own[k]; view.quality(+level.value, own); saved.gfx = level.value; saved.fx = '{}'; store() })
 
   play.disabled = false; play.textContent = 'Play'
+  const auto = $<HTMLInputElement>('auto')
+  auto.checked = saved.auto !== 'off'
+  auto.addEventListener('change', () => {
+    game.autoFire = controls.touching && auto.checked; saved.auto = auto.checked ? 'on' : 'off'
+    try { localStorage.setItem('write-off/settings', JSON.stringify(saved)) } catch { /* private window */ }
+  })
   const keyWords = { ...WORDS }
   const useTouch = (on: boolean) => {
     controls.touching = game.assist = on
+    game.autoFire = on && auto.checked
     document.body.classList.toggle('touch', on)
     Object.assign(WORDS, on ? TOUCH_WORDS : keyWords)
   }

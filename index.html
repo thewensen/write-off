@@ -97,7 +97,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
   </dl>
   <dl class="thumbs">
     <dt>Left thumb</dt><dd>Move. Push all the way up to sprint</dd><dt>Right thumb</dt><dd>Drag to look and steer the ship</dd>
-    <dt>Fire</dt><dd>Hold it, and drag to aim while shooting</dd><dt>In the ship</dt><dd>Stick up for speed, down to brake</dd>
+    <dt>Shooting</dt><dd>Automatic when an enemy is on the crosshair. Fire also works</dd><dt>In the ship</dt><dd>Stick up for speed, down to brake</dd>
   </dl>
   <button id="play" disabled>Printing planets…</button> <button id="full" class="plain">Full screen</button> <button id="perf" class="plain">Show fps</button>
   <div class="set">
@@ -105,11 +105,12 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
     <label for="fov">Field of view <input id="fov" type="range" min="65" max="105" step="1" value="80"></label>
     <label for="shake">Screen shake <input id="shake" type="range" min="0" max="1.5" step="0.05" value="1"></label>
     <label for="vol">Volume <input id="vol" type="range" min="0" max="1" step="0.05" value="0.7"></label>
+    <label for="auto" class="thumbs">Auto shoot <input id="auto" type="checkbox" checked style="width:24px;height:24px"></label>
   </div>
   <div class="set"><label for="gfx">Graphics <select id="gfx"><option value="0">Automatic</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label></div>
   <details><summary>Choose effects one by one</summary><div class="set" id="fx"></div></details>
   <p id="note" hidden></p>
-  <p id="build">Build 5, hand-inked art, <span class="keys">keyboard and mouse</span><span class="thumbs">touch controls</span></p>
+  <p id="build">Build 6, hand-inked art, <span class="keys">keyboard and mouse</span><span class="thumbs">touch controls</span></p>
 </div></div>
 <script type="module" src="/src/main.ts"></script>
 </body>

@@ -40,6 +40,8 @@ export class Game {
   kills = 0
   /** Aim help, on for touch screens only. */
   assist = false
+  /** Shoot by itself while an enemy is on the crosshair. Touch screens only. */
+  autoFire = false
   private rng = makeRng('combat')
   private stride = 0
   private late = { jump: false, reload: false, interact: false }
@@ -103,6 +105,7 @@ export class Game {
   private onFoot(inp: Input, dt: number) {
     const p = this.player
     p.timers(dt)
+    if (this.autoFire && !inp.fire && this.onCrosshair()) inp.fire = true
     if (p.move(inp, this.phys, this.phys.planet.def.gravity, dt)) this.events.push({ type: 'jump' })
     if (p.landed > 3) this.events.push({ type: 'land', speed: p.landed })
     if (p.grounded) {
@@ -174,8 +177,15 @@ export class Game {
     if (kill) this.grunts[this.body].forEach((g) => (g.awake = true))
   }
 
-  private onFoe(eye: V3, dir: V3) {
-    return this.grunts[this.body].some((g) => g.alive && Math.min(raySphere(eye, dir, g.head(), 0.27), raySphere(eye, dir, g.chest(), 0.46)) < Infinity)
+  /** An enemy is under the crosshair, or near enough for aim help to land the shot, with nothing in the way. */
+  onCrosshair() {
+    const eye = this.player.eye(), aim = this.player.aim()
+    if (this.assistTarget()) return true
+    return this.grunts[this.body].some((g) => g.alive && g.pos.distanceTo(eye) < ASSIST.range && this.onFoe(eye, aim, [g]) && this.phys.sees(eye, g.chest()))
+  }
+
+  private onFoe(eye: V3, dir: V3, among = this.grunts[this.body]) {
+    return among.some((g) => g.alive && Math.min(raySphere(eye, dir, g.head(), 0.27), raySphere(eye, dir, g.chest(), 0.46)) < Infinity)
   }
 
   private enemies(dt: number) {

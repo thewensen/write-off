@@ -45,6 +45,19 @@ async function run(name, width, height) {
   const c = await s(); check(`${name}: letting go stops`, c.v < 0.5)
   await page.tap('[data-b=reload]'); await wait(120); check(`${name}: reload`, (await s()).rel > 0)
   const h = (await s()).up; await page.tap('[data-b=jump]'); await wait(180); check(`${name}: jump`, (await s()).up > h + 0.2)
+  // Auto shoot: put an enemy on the crosshair and touch nothing.
+  const auto = (on) => page.evaluate(async (on) => {
+    const { game: g } = writeOff, p = g.player, e = g.grunts[0][0], box = document.getElementById('auto')
+    if (box.checked !== on) box.click()
+    g.grunts[0] = [e]; p.reloading = 0; p.ammo = 12
+    const aim = () => { const to = e.chest().sub(p.eye()).normalize(); p.facing.copy(to).addScaledVector(p.up, -to.dot(p.up)).normalize(); p.pitch = Math.asin(to.dot(p.up)) }
+    const side = p.facing.clone().set(1, 0, 0).cross(e.up).normalize()
+    for (let a = 0; a < 6.3; a += 0.2) { const d = e.pos.clone().addScaledVector(side.clone().applyAxisAngle(e.up, a), 9).normalize(); p.place(d.multiplyScalar(g.phys.planet.ground(d))); if (g.phys.sees(p.eye(), e.chest())) break }
+    for (let i = 0; i < 12; i++) { p.heal(); p.ammo = Math.min(p.ammo, 12); e.health = 90; aim(); const was = p.ammo; await new Promise((r) => setTimeout(r, 60)); if (p.ammo < was) return true }
+    return false
+  }, on)
+  check(`${name}: auto shoot off stays quiet`, !(await auto(false)))
+  check(`${name}: auto shoot fires by itself`, await auto(true))
   // Ship: stand next to it and use the buttons a player would.
   await page.evaluate(() => { const { game: g } = writeOff; g.grunts[0] = []; g.player.place(g.ship.pos.clone().sub(g.center).addScaledVector(g.ship.ahead(), 6)) })
   await wait(300); check(`${name}: Board appears`, (await s()).use === 'Board')

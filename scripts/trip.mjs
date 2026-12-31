@@ -24,6 +24,8 @@ try {
   await f.waitForFunction(() => window.writeOff && !document.getElementById('play').disabled, null, { timeout: 60000 })
   const shot = (n) => page.screenshot({ path: `shots/${n}.png` })
   await shot('0-menu')
+  // Lowest graphics: this checks the game, and software drawing cannot keep up with the full effects.
+  await f.selectOption('#gfx', '1')
   await f.click('#play'); await page.waitForTimeout(800)
   console.log('mouse capture in a sandboxed frame:', await f.evaluate(() => writeOff.controls.capture))
   // Real keys and mouse first.
@@ -44,7 +46,9 @@ try {
       return { ...bot.fight(false), interact: true }
     }
     const t = g.time
-    while (!done(g) && g.time - t < max) frame(0.1, step)
+    const gl = writeOff.view.renderer.getContext(), px = new Uint8Array(4)
+    // Reading a pixel waits for the drawing to finish, so frames cannot pile up.
+    while (!done(g) && g.time - t < max) { frame(0.1, step); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px) }
     return `${g.time.toFixed(0)}s goal ${g.goal} kills ${g.kills}`
   }, [stop, max])
   const leg = async (name, stop) => { console.log(name, await drive(stop)); await shot(name) }

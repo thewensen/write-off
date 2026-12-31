@@ -141,6 +141,32 @@ test('aim help bends a near miss onto an enemy, and only when it is on', () => {
   expect(damage(true, 0.15)).toBe(0)
 })
 
+test('auto shoot fires only with an enemy on the crosshair, in view and in range', () => {
+  const shots = (auto: boolean, off: number, away = 16, wall = false) => {
+    const g = new Game(), e = g.grunts[0][0], p = g.player
+    g.grunts[0] = [e]; g.assist = true; g.autoFire = auto
+    const up = e.up, out = v3().crossVectors(up, v3(1, 0, 0)).normalize()
+    let found = false
+    for (let a = 0; a < 6.3 && !found; a += 0.1) {
+      const d = e.pos.clone().addScaledVector(out.clone().applyAxisAngle(up, a), away).normalize()
+      p.place(d.multiplyScalar(g.phys.planet.ground(d)))
+      found = g.phys.sees(p.eye(), e.chest()) !== wall && g.phys.sees(p.eye(), e.head()) !== wall
+    }
+    expect(found).toBe(true)
+    const to = e.chest().sub(p.eye()).normalize()
+    p.place(p.pos.clone(), to); p.pitch = Math.asin(to.dot(p.up)); p.look(off, 0)
+    const ammo = p.ammo
+    for (let i = 0; i < 4; i++) g.tick(noInput())
+    return ammo - p.ammo
+  }
+  expect(shots(true, 0)).toBeGreaterThan(0)
+  expect(shots(true, 0, 3)).toBeGreaterThan(0) // point blank, where the body is wider than the aim cone
+  expect(shots(false, 0)).toBe(0)
+  expect(shots(true, 0.2)).toBe(0)
+  expect(shots(true, 0, 24, true)).toBe(0) // behind cover
+  expect(shots(true, 0, 75)).toBe(0)
+})
+
 test('the ship can always find somewhere to land', () => {
   const g = new Game()
   let failed = 0
