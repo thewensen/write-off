@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import type { Fx } from './fx'
+import { bright } from './memory'
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js'
 
 /**
@@ -16,8 +17,10 @@ const COMMON = /* glsl */ `
   float dither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }`
 
 class WorldPass extends Pass {
-  readonly target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) })
-  constructor(private scene: THREE.Scene, private camera: THREE.Camera) { super(); this.needsSwap = false }
+  readonly target: THREE.WebGLRenderTarget
+  constructor(renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.Camera) { super(); this.needsSwap = false; this.target = new THREE.WebGLRenderTarget(1, 1, { ...bright(renderer), samples: 4, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) }) }
+  /** How often each pixel is looked at. Fewer is a rougher edge under the ink, and half the memory. */
+  set samples(n: number) { if (this.target.samples !== n) { this.target.samples = n; this.target.dispose() } }
   setSize(w: number, h: number) { this.target.setSize(w, h) }
   render(r: THREE.WebGLRenderer) { r.setRenderTarget(this.target); r.render(this.scene, this.camera) }
 }
@@ -25,11 +28,11 @@ class WorldPass extends Pass {
 class QuadPass extends Pass {
   readonly target: THREE.WebGLRenderTarget | null
   private quad: FullScreenQuad
-  constructor(readonly material: THREE.ShaderMaterial, private part = 0, type: THREE.TextureDataType = THREE.UnsignedByteType) {
+  constructor(readonly material: THREE.ShaderMaterial, private part = 0, kind: THREE.RenderTargetOptions = { format: THREE.RedFormat }) {
     super()
     this.needsSwap = false
     this.quad = new FullScreenQuad(material)
-    this.target = part ? new THREE.WebGLRenderTarget(1, 1, { type, depthBuffer: false }) : null
+    this.target = part ? new THREE.WebGLRenderTarget(1, 1, { ...kind, depthBuffer: false }) : null
   }
   setSize(w: number, h: number) { if (this.target) this.target.setSize(Math.ceil(w * this.part), Math.ceil(h * this.part)); this.material.uniforms.uSize?.value.set(this.target?.width ?? w, this.target?.height ?? h) }
   render(r: THREE.WebGLRenderer) { r.setRenderTarget(this.target); this.quad.render(r) }
@@ -57,7 +60,7 @@ export class Post {
   private near = { value: 1.2 }
 
   constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, private camera: THREE.PerspectiveCamera) {
-    this.world = new WorldPass(scene, camera)
+    this.world = new WorldPass(renderer, scene, camera)
     const depth = { value: this.world.target.depthTexture }, share = () => ({ uDepth: depth, uLens: this.lens, uNear: this.near, uSize: { value: new THREE.Vector2() } })
     // Ambient occlusion, straight from the depth picture: how much nearby stuff stands in front of each point.
     this.shade = new QuadPass(quad(/* glsl */ `
@@ -101,7 +104,7 @@ export class Post {
           left *= FADE; at += hop;
         }
         gl_FragColor = vec4(sum / float(STEPS) * uSunAt.z, 1.0);
-      }`, { ...share(), uWorld: { value: this.world.target.texture }, uSunAt: this.sunAt }, { STEPS: 24, FADE: '0.965' }), 0.25, THREE.HalfFloatType)
+      }`, { ...share(), uWorld: { value: this.world.target.texture }, uSunAt: this.sunAt }, { STEPS: 24, FADE: '0.965' }), 0.25, bright(renderer))
     this.finish = new QuadPass(quad(/* glsl */ `
       uniform sampler2D uWorld, uShade, uShafts; uniform vec3 uSunAt; uniform mat4 uBefore; uniform float uShutter, uNear, uTick;
       void main() {
@@ -166,12 +169,13 @@ export class Post {
     m.needsUpdate = true
   }
 
-  set({ ink, ao, rays, blur, grade }: Fx) {
+  set({ ink, ao, rays, blur, grade, edges }: Fx) {
+    this.world.samples = [0, 2, 4][edges]
     this.define(this.finish.material, 'INK', ink ? '' : null)
     this.shade.enabled = this.soften.enabled = ao > 0
     this.define(this.finish.material, 'SHADE', ao ? '' : null)
     this.define(this.shade.material, 'TAPS', ao > 1 ? 10 : 6)
-    this.rays = rays
+    this.rays = rays; if (!ao) { this.shade.target!.dispose(); this.soften.target!.dispose() } if (!rays) this.shafts.target!.dispose() // what is switched off takes no room
     const f = this.finish.material
     this.define(f, 'SHAFTS', rays ? '0.42' : null) // fixed by the setting: switching it with the view would stutter
     this.define(f, 'GRADE', grade ? '' : null); this.define(f, 'LIFT', 'vec3(0.004, 0.006, 0.016)'); this.define(f, 'GAIN', 'vec3(1.14, 1.07, 1.06)'); this.define(f, 'GAMMA', 'vec3(1.16, 1.18, 1.16)')

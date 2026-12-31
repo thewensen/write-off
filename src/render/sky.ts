@@ -46,11 +46,12 @@ export class Sky {
   /** How much of a sunset it is where you stand. */
   dusk = 0
   private u
-  private light: { map: THREE.Texture; planet: Planet }[] = []
+  /** Light of the one planet you are at. It is 4 MB, so it is made again when you arrive somewhere else. */
+  private light: { map: THREE.Texture; planet: Planet } | null = null
   private turn = new THREE.Matrix4()
   private space = new THREE.Color(0x05060f)
 
-  constructor(private renderer: THREE.WebGLRenderer, planets: Planet[], sun: V3) {
+  constructor(private renderer: THREE.WebGLRenderer, sun: V3) {
     this.u = { uUp: { value: v3(0, 1, 0) }, uSun: { value: sun.clone() }, uHaze: { value: this.haze }, uDeep: { value: new THREE.Color() }, uGround: { value: new THREE.Color() }, uEye: { value: v3() }, uNight: { value: 0 }, uShell: { value: 0 }, uOut: { value: 0 }, uTime: { value: 0 }, uBake: { value: 0 }, uClouds: { value: 1 }, uNoiseTex: { value: earth }, ...air }
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), new THREE.ShaderMaterial({
       uniforms: this.u, side: THREE.BackSide, depthWrite: false, fragmentShader: FRAG,
@@ -58,11 +59,7 @@ export class Sky {
       vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position.z = gl_Position.w; }',
     }))
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 10 // drawn last, so only where nothing covers it
-    this.light = planets.map((planet) => ({ planet, map: this.bake(planet) }))
   }
-
-  /** A planet was replaced by another. */
-  swap(old: Planet, planet: Planet) { const l = this.light.find((x) => x.planet === old)!; l.map.dispose(); l.planet = planet; l.map = this.bake(planet) }
 
   set clouds(on: number) { this.u.uClouds.value = on }
 
@@ -82,7 +79,7 @@ export class Sky {
     u.uBake.value = 1; u.uUp.value.set(0, 1, 0); u.uSun.value.set(0.88, 0.47, 0).normalize(); u.uEye.value.set(0, planet.def.radius + 2, 0)
     u.uGround.value.set(planet.def.colors.low).multiplyScalar(0.55)
     scene.add(this.mesh)
-    const map = gen.fromScene(scene, 0, 0.1, 10).texture
+    const map = gen.fromScene(scene, 0, 0.1, 10, { size: 64 }).texture
     scene.remove(this.mesh); old?.add(this.mesh)
     u.uBake.value = 0; gen.dispose()
     return map
@@ -90,10 +87,11 @@ export class Sky {
 
   update(scene: THREE.Scene, planet: Planet, eye: V3, up: V3, sun: V3, alt: number, time: number, night = 0, least = 0, haze = 1) {
     const out = Math.max(least, smooth(60, 620, alt)), u = this.u
+    if (this.light?.planet !== planet) { this.light?.map.dispose(); this.light = { planet, map: this.bake(planet) } }
     this.paint(planet, out)
-    this.dusk = breathe(planet.center, planet.def.radius + planet.def.sea, sun, sun.dot(up), out, night, this.haze, planet.misty, haze)
+    this.dusk = breathe(planet.center, planet.def.radius + planet.def.sea, sun, sun.dot(up), out, night, this.haze, planet.misty * (1 - 0.7 * smooth(15, 90, alt)), haze)
     u.uUp.value.copy(up); u.uSun.value.copy(sun); u.uEye.value.copy(eye); u.uTime.value = time
-    scene.environment = this.light.find((l) => l.planet === planet)!.map
+    scene.environment = this.light.map
     const side = v3().copy(sun).addScaledVector(up, -sun.dot(up))
     if (side.lengthSq() < 1e-6) side.set(up.y, up.z, up.x).cross(up)
     side.normalize()

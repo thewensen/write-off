@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { smooth } from '../core/math'
+import { letGoOf } from './memory'
 import { makeRng } from '../core/rng'
 
 /** Seamless noise textures, made once at start-up. No image files. */
@@ -37,7 +38,7 @@ function bake(height: Field, rough: Field): THREE.DataTexture {
   const t = new THREE.DataTexture(data, SIZE, SIZE) // plain data, so no colour space
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter
   t.generateMipmaps = true; t.anisotropy = 2; t.needsUpdate = true
-  return t
+  return letGoOf(t)
 }
 
 /** Sand, rock, leaves, clouds: rolling lumps with grain on top. */

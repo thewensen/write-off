@@ -49,10 +49,15 @@ async function boot() {
     box.type = 'checkbox'; label.append(box, name); $('fx').append(label); boxes.set(k, box)
     box.addEventListener('input', () => { own[k] = box.checked ? Math.max(1, view.fx[k]) : 0; view.setOwn(own); saved.fx = JSON.stringify(own); store() })
   }
+  // iPhones close a page that uses too much memory and open it again without saying so. If it was playing when it vanished, start a level lower.
+  const mark1 = (on: boolean) => { try { if (on) localStorage.setItem('write-off/alive', '1'); else localStorage.removeItem('write-off/alive') } catch { /* private window */ } }
+  try { if (localStorage.getItem('write-off/alive')) { delete saved.gfx; saved.careful = String(Math.min(2, (+saved.careful || 0) + 1)); store(); $('note').hidden = false; $('note').textContent = 'The game closed by itself last time, so the graphics start a little lower. You can change that below.' } } catch { /* private window */ }
+  mark1(false); view.careful = +saved.careful || 0
+  addEventListener('pagehide', () => mark1(false)); document.addEventListener('visibilitychange', () => mark1(document.visibilityState === 'visible' && controls.playing))
   view.onFx = () => { for (const [k, box] of boxes) box.checked = view.fx[k] > 0 }
   if (saved.gfx) level.value = saved.gfx
   view.quality(+level.value, own)
-  level.addEventListener('input', () => { for (const k of boxes.keys()) delete own[k]; view.quality(+level.value, own); saved.gfx = level.value; saved.fx = '{}'; store() })
+  level.addEventListener('input', () => { for (const k of boxes.keys()) delete own[k]; delete saved.careful; view.careful = 0; view.quality(+level.value, own); saved.gfx = level.value; saved.fx = '{}'; store() })
 
   play.disabled = false; play.textContent = (() => { try { return localStorage.getItem('write-off/save') ? 'Continue' : 'Play' } catch { return 'Play' } })(); $('arena').hidden = false
   const auto = $<HTMLInputElement>('auto')
@@ -89,6 +94,8 @@ async function boot() {
   game.patient = true
   const keep = () => { if (!game.arena.on) { try { localStorage.setItem('write-off/save', save(game)) } catch { /* private window */ } } }
   game.story.onSave = keep
+  // The graphics card can forget everything. Nothing is lost but the picture: save, and offer to start again from here.
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); keep(); controls.pause(); mark1(false); saved.careful = String(Math.min(2, (+saved.careful || 0) + 1)); store(); $('menu').hidden = false; $('note').hidden = false; $('note').textContent = 'The graphics stopped. Your game is saved.'; play.textContent = 'Start again'; play.onclick = () => location.reload() })
   const stored = () => { try { return localStorage.getItem('write-off/save') } catch { return null } }
   const resume = () => { const s = stored(); if (!s || !load(game, s)) game.next = { mission: ACT1[0], from: 0 } }
   if (stored()) $('anew').hidden = false
@@ -106,7 +113,7 @@ async function boot() {
   const go = (arena: boolean | null) => {
     if (arena) { game.next = null; game.arena.start() } else if (arena === false) { if (game.arena.on) game.arena.leave(); resume() }
     useTouch(phone || performance.now() - touched < 2000)
-    sound.start(); $('menu').hidden = true; $('hud').hidden = false; $('bag').hidden = false; controls.play()
+    sound.start(); $('menu').hidden = true; $('hud').hidden = false; $('bag').hidden = false; controls.play(); mark1(true)
     fresh = false; $('arena').textContent = game.arena.on ? 'Leave the arena' : 'Arena'
     if (arena !== null) { read(); mark() }
   }
@@ -119,7 +126,7 @@ async function boot() {
   guns.onClose = () => { $('hud').hidden = false; go(null) }
   $('bag').onclick = () => openGuns(); controls.onBag = controls.touch.onBag = () => openGuns()
   $('full').onclick = () => { document.documentElement.requestFullscreen?.().catch(() => { $('note').hidden = false; $('note').textContent = 'This page is not allowed to go full screen here.' }) }
-  controls.onPause = () => { $('menu').hidden = false; play.textContent = 'Carry on'; $('blurb').textContent = 'Paused. The paperwork can wait.' }
+  controls.onPause = () => { mark1(false); $('menu').hidden = false; play.textContent = 'Carry on'; $('blurb').textContent = 'Paused. The paperwork can wait.' }
   const toggleStats = () => { $('stats').hidden = !$('stats').hidden }
   addEventListener('keydown', (e) => { if (e.code === 'KeyP') toggleStats() })
   $('perf').onclick = toggleStats

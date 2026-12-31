@@ -6,8 +6,9 @@ import type { Game, GameEvent, Thrown } from '../sim/game'
 import { issue, type Held, type Loot } from '../sim/player'
 import { Bailiff, Burrower, Notary } from '../sim/foes'
 import type { Grunt } from '../sim/grunt'
-import { GRID, type Planet, type Prop } from '../world/planet'
+import { GRID, type Planet, type Prop, type Site } from '../world/planet'
 import { LEVELS, PRESETS, type Fx } from './fx'
+import { letGo } from './memory'
 import { Mirror } from './mirror'
 import { Particles } from './particles'
 import { Post } from './post'
@@ -55,10 +56,13 @@ class Flock {
   }
 }
 
+/** A square of ground, and its shape while that is needed. */
+interface Chunk { f: number; x: number; y: number; dir: V3; wet: boolean; mesh: THREE.Mesh | null; near: number }
 class PlanetView {
   readonly root = new THREE.Group()
   private near = new THREE.Group()
-  private chunks: { mesh: THREE.Mesh; dir: V3; wet: boolean }[] = []
+  private chunks: Chunk[] = []
+  private land: THREE.Material
   private far: THREE.Mesh
   private halo: THREE.Mesh
   private index: number
@@ -66,23 +70,33 @@ class PlanetView {
     this.index = planet.def.biome
     this.root.position.copy(planet.center)
     const look = { sea: planet.def.radius + planet.def.sea, water: planet.def.colors.sea, rock: planet.def.colors.rock }, land = ground(look)
+    this.land = land
     const size = GRID / CHUNKS
-    for (let f = 0; f < 6; f++) for (let cy = 0; cy < CHUNKS; cy++) for (let cx = 0; cx < CHUNKS; cx++) {
-      const geo = this.patch([f], cx * size, cy * size, size, 1), dir = v3()
-      planet.gridDir(f, (cx + 0.5) * size, (cy + 0.5) * size, dir)
-      const mesh = new THREE.Mesh(geo, land)
-      mesh.receiveShadow = true
-      this.near.add(mesh); this.chunks.push({ mesh, dir, wet: this.wet(geo) })
-    }
-    this.far = new THREE.Mesh(this.patch([0, 1, 2, 3, 4, 5], 0, 0, GRID, 4), ground({ ...look, far: true }))
+    for (let f = 0; f < 6; f++) for (let cy = 0; cy < CHUNKS; cy++) for (let cx = 0; cx < CHUNKS; cx++) this.chunks.push({ f, x: cx * size, y: cy * size, dir: planet.gridDir(f, (cx + 0.5) * size, (cy + 0.5) * size, v3()), wet: false, mesh: null, near: 0 })
+    this.far = new THREE.Mesh(letGo(this.patch([0, 1, 2, 3, 4, 5], 0, 0, GRID, 4)), ground({ ...look, far: true }))
     this.halo = new THREE.Mesh(new THREE.SphereGeometry(planet.def.radius * 1.09, 48, 32), new THREE.MeshBasicMaterial({ color: planet.def.colors.sky, transparent: true, opacity: 0.22, side: THREE.BackSide, depthWrite: false, fog: false }))
-    this.camps(); this.wilds()
     this.root.add(this.near, this.far, this.halo)
   }
 
   private wet(geo: THREE.BufferGeometry) { const p = geo.getAttribute('position'), a = v3(), sea = this.planet.def.radius + this.planet.def.sea + 0.05; for (let i = 0; i < p.count; i++) if (a.fromBufferAttribute(p, i).length() < sea) return true; return false }
   /** Is any water on screen? */
-  seesWater(view: THREE.Frustum) { return this.near.visible && this.chunks.some((c) => c.wet && c.mesh.visible && view.intersectsObject(c.mesh)) }
+  seesWater(view: THREE.Frustum) { return this.near.visible && this.chunks.some((c) => c.wet && c.mesh?.visible && view.intersectsObject(c.mesh)) }
+
+  private built = false; private todo: (() => void)[] = []
+  /** Ground is made when it comes near and thrown away when it is far behind, so only the part of the planet round you takes up memory. Returns true when nothing in sight is missing. */
+  private printGround(dir: V3, cos: number, low: boolean) {
+    let most = 4
+    for (const c of this.chunks) c.near = c.dir.dot(dir)
+    const missing = this.chunks.filter((c) => !c.mesh && c.near > cos).sort((a, b) => b.near - a.near)
+    if (low && missing[0]?.near > 0.955) most = 999 // you stand on it, or nearly
+    for (const c of missing.slice(0, most)) {
+      const geo = this.patch([c.f], c.x, c.y, GRID / CHUNKS, 1); c.wet = this.wet(geo)
+      c.mesh = new THREE.Mesh(letGo(geo), this.land); c.mesh.receiveShadow = true; this.near.add(c.mesh)
+    }
+    const gone = Math.cos(Math.min(3.1, Math.acos(clamp(cos, -1, 1)) + 0.35))
+    for (const c of this.chunks) if (c.mesh) { if (c.near < gone) { this.near.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null } else c.mesh.visible = c.near > cos }
+    return missing.length <= most
+  }
 
   private mix = new THREE.Color()
   /** Colour of the ground at a height, where it is `level` (1 is flat). */
@@ -123,15 +137,17 @@ class PlanetView {
       }
     }
     const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); 
     geo.setIndex(idx); geo.computeVertexNormals(); geo.computeBoundingSphere()
+    const n4 = new Int8Array((pos.length / 3) * 4), c4 = new Uint8Array(n4.length).fill(255), nn = geo.getAttribute('normal')
+    for (let i = 0; i < nn.count; i++) { n4.set([nn.getX(i) * 127, nn.getY(i) * 127, nn.getZ(i) * 127], i * 4); for (let k = 0; k < 3; k++) c4[i * 4 + k] = Math.min(255, col[i * 3 + k] * 255 + 0.5) }
+    geo.setAttribute('normal', new THREE.BufferAttribute(n4, 4, true)); geo.setAttribute('color', new THREE.BufferAttribute(c4, 4, true))
     return geo
   }
 
   /** Every place people built is one mesh, plus one for its signs. */
-  private camps() {
-    const { planet } = this
-    for (const site of planet.sites) {
+  private camp(site: Site) {
+    const { planet } = this; {
       const mid = site.dir.clone().multiplyScalar(site.height + planet.def.radius), k = new Kit(planet.def.seed + site.id), signs = new Signs()
       for (const p of planet.props) if (built(p.kind) && p.pos.distanceTo(mid) < site.radius + 12) {
         const m = new THREE.Matrix4().compose(p.pos.clone().sub(mid), p.quat, v3(1, 1, 1))
@@ -191,14 +207,16 @@ class PlanetView {
 
   update(cam: V3) {
     const l = v3().subVectors(cam, this.root.position), r = l.length(), close = r < this.planet.def.radius + 900
-    this.near.visible = close; this.far.visible = !close
     this.halo.visible = r > this.planet.def.radius + 260
-    if (!close) return
+    if (!close) { this.near.visible = false; this.far.visible = true; return }
+    if (!this.built) { this.built = true; this.todo = [...this.planet.sites.map((s) => () => this.camp(s)), () => this.wilds()] }
+    do this.todo.shift()?.(); while (this.todo.length && r < this.planet.def.radius + 90)
     // Hide ground beyond the horizon.
     const R = this.planet.def.radius, edge = Math.acos(clamp((R - 30) / r, -1, 1)) + 0.55
     l.divideScalar(r)
-    const cos = Math.cos(Math.min(Math.PI, edge))
-    for (const c of this.chunks) c.mesh.visible = c.dir.dot(l) > cos
+    // Coming in from space, a few pieces a frame are plenty. Standing on it, all of it is needed now.
+    const ready = this.printGround(l, Math.cos(Math.min(Math.PI, edge)), r < R + 90) && !this.todo.length
+    if (ready) { this.near.visible = true; this.far.visible = false }
     l.multiplyScalar(r)
     if (l.distanceTo(this.seen) > 10) {
       this.seen.copy(l)
@@ -312,7 +330,7 @@ export class View {
   readonly sunDir = v3(0.62, 0.5, 0.72).normalize()
 
   constructor(private game: Game, canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, powerPreference: 'high-performance' })
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.planets = game.bodies.map((b) => new PlanetView(b.planet)); this.planets.forEach((p) => [0, 1, 2].forEach((k) => bodyOf(k, p.planet.def.biome)))
@@ -321,7 +339,7 @@ export class View {
     const phone = matchMedia('(pointer: coarse)').matches
     Object.assign(this.sun.shadow.camera, { left: -REACH, right: REACH, top: REACH, bottom: -REACH, near: 60, far: 340 })
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.05
-    this.sky = new Sky(this.renderer, game.bodies.map((b) => b.planet), this.sunDir)
+    this.sky = new Sky(this.renderer, this.sunDir)
     this.scene.add(this.sky.mesh, ...this.planets.map((p) => p.root), this.hemi, this.sun, this.sun.target, this.ship.g, this.camera)
 
     const rng = makeRng('stars'), pts: number[] = []
@@ -375,6 +393,8 @@ export class View {
   /** Stretch a box between two points. */
   private span(m: THREE.Mesh, a: V3, b: V3, w: number) { m.visible = true; m.position.copy(a).add(b).multiplyScalar(0.5); m.scale.set(w, w, a.distanceTo(b)); m.lookAt(b) }
 
+  /** Steps below the usual level to start at, after the phone closed the page for using too much memory. */
+  careful = 0
   private phone = false; private level = 2; private auto = true
   /** Effects switched on or off by hand, over whatever the level says. */
   private own: Partial<Fx> = {}
@@ -382,7 +402,7 @@ export class View {
   /** 0 picks a level by itself and steps down when frames are slow. 1 to 3 are low, medium and high. */
   quality(choice: number, own: Partial<Fx> = {}) {
     this.auto = choice === 0; this.own = own
-    this.level = choice ? choice - 1 : this.phone ? 1 : 2
+    this.level = choice ? choice - 1 : Math.max(0, (this.phone ? 1 : 2) - this.careful)
     this.setFx({ ...PRESETS[LEVELS[this.level]], ...own })
   }
 
@@ -396,7 +416,11 @@ export class View {
     // Softness is measured in shadow pixels, so a finer map needs a wider blur for the same soft edge.
     const map = [1024, 1536, 2560][fx.shadows], shadow = this.sun.shadow
     shadow.radius = [1, 2, 3.6][fx.shadows]
-    if (shadow.mapSize.x !== map) { shadow.mapSize.setScalar(map); shadow.map?.dispose(); shadow.map = null }
+    if (shadow.mapSize.x !== map) {
+      shadow.mapSize.setScalar(map); shadow.map?.depthTexture?.dispose(); shadow.map?.dispose()
+      // three.js would add a full-colour picture that nobody looks at, and twice the depth that is needed.
+      const t = (shadow.map = new THREE.WebGLRenderTarget(map, map, { format: THREE.RedFormat })), d = (t.depthTexture = new THREE.DepthTexture(map, map, THREE.UnsignedShortType)); d.compareFunction = THREE.LessEqualCompare; d.minFilter = d.magFilter = THREE.LinearFilter; this.renderer.initRenderTarget(t); shadow.camera.updateProjectionMatrix()
+    }
     this.dust.density = fx.particles / 2
     this.mirror.part = [0, 0.3, 0.5][fx.mirror]; this.mirror.resize()
     this.post.set(fx)
@@ -512,7 +536,7 @@ export class View {
     this.game.bodies.forEach((b, i) => {
       const old = this.planets[i]
       if (old.planet === b.planet) return
-      old.dispose(); this.sky.swap(old.planet, b.planet)
+      old.dispose()
       const p = (this.planets[i] = new PlanetView(b.planet)); p.lush = [0.35, 0.7, 1][this.fx.particles]; this.scene.add(p.root)
     })
   }

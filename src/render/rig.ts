@@ -7,6 +7,7 @@ type Any = Float32Array | Uint8Array | Int8Array | Uint16Array | Uint32Array
 export function assemble(parts: [THREE.BufferGeometry, number][]): THREE.BufferGeometry {
   const out = new THREE.BufferGeometry(), total = parts.reduce((s, [g]) => s + g.getAttribute('position').count, 0)
   for (const [name, a] of Object.entries(parts[0][0].attributes)) {
+    if (parts.some(([g]) => !g.getAttribute(name).array.length)) throw new Error('A part was already handed to the graphics card')
     const all = new ((a.array as Any).constructor as Float32ArrayConstructor)(total * a.itemSize); let at = 0
     for (const [g] of parts) { const b = g.getAttribute(name); all.set(b.array as Float32Array, at); at += b.count * a.itemSize }
     out.setAttribute(name, new THREE.BufferAttribute(all, a.itemSize, a.normalized))

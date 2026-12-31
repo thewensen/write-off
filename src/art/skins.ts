@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { makeRng, type Rng } from '../core/rng'
 import { smooth } from '../core/math'
+import { letGoOf } from '../render/memory'
 import { fbm } from '../render/noise'
 
 /**
@@ -140,5 +141,5 @@ export const skins = (() => {
   const t = new THREE.DataArrayTexture(data, N, N, all.length)
   t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter
   t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true
-  return t
+  return letGoOf(t)
 })()

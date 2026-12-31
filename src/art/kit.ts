@@ -145,17 +145,40 @@ export class Kit {
 
   get size() { return this.pos.length / 9 }
   done(): THREE.BufferGeometry {
-    const g = new THREE.BufferGeometry(), set = (n: string, a: number[], k: number) => g.setAttribute(n, new THREE.Float32BufferAttribute(a, k))
-    set('position', this.pos, 3); set('normal', this.nor, 3); set('color', this.col, 3); set('uv', this.uv, 2); set('aFin', this.fin, 4)
     // One shared outward direction per corner, so the ink outline does not tear open at sharp edges.
     const sum = new Map<string, V3>(), key = (i: number) => `${this.pos[i].toFixed(4)},${this.pos[i + 1].toFixed(4)},${this.pos[i + 2].toFixed(4)}`
     for (let i = 0; i < this.pos.length; i += 3) { const k = key(i), s = sum.get(k) ?? v3(); s.add(v3(this.nor[i], this.nor[i + 1], this.nor[i + 2])); sum.set(k, s) }
-    const out: number[] = []
-    for (let i = 0; i < this.pos.length; i += 3) { const s = v3().copy(sum.get(key(i))!).normalize(); out.push(s.x, s.y, s.z) }
-    set('aOut', out, 3)
-    g.computeBoundingSphere()
-    return g
+    for (const s of sum.values()) s.normalize()
+    return pack(this.pos.length / 3, this.pos, this.nor, this.col, this.uv, this.fin, (i) => sum.get(key(i * 3))!)
   }
+}
+/**
+ * Small on the graphics card: directions and colours in whole bytes, and corners that are the same in every way kept once.
+ * 36 bytes a corner instead of 72, and about half the corners. Colours are stored as square roots, so dark paint keeps its shades (undone in render/surface.ts).
+ */
+function pack(n: number, pos: number[], nor: number[], col: number[], uv: number[], fin: number[], out: (i: number) => V3) {
+  const W = 9, words = new Uint32Array(n * W), f = new Float32Array(words.buffer), b = new Int8Array(words.buffer), u = new Uint8Array(words.buffer), index = new Uint32Array(n), unit = (x: number) => Math.round(Math.max(-1, Math.min(1, x)) * 127), full = (x: number) => Math.round(Math.max(0, Math.min(255, x)))
+  let size = 16; while (size < n * 2) size *= 2
+  const table = new Int32Array(size).fill(-1); let used = 0
+  for (let i = 0; i < n; i++) {
+    const w = used * W, at = w * 4, o = out(i)
+    for (let k = 0; k < 3; k++) { f[w + k] = pos[i * 3 + k]; b[at + 12 + k] = unit(nor[i * 3 + k]); u[at + 16 + k] = full(Math.sqrt(col[i * 3 + k]) * 255); b[at + 32 + k] = unit([o.x, o.y, o.z][k]) }
+    b[at + 15] = b[at + 35] = 0; u[at + 19] = 255; f[w + 5] = uv[i * 2]; f[w + 6] = uv[i * 2 + 1]
+    u[at + 28] = fin[i * 4]; u[at + 29] = full(fin[i * 4 + 1] * 255); u[at + 30] = full(fin[i * 4 + 2] * 255); u[at + 31] = full((fin[i * 4 + 3] + 0.5) * 80)
+    let h = 0; for (let k = 0; k < W; k++) h = Math.imul(h ^ words[w + k], 0x9e3779b1) ^ (h >>> 15)
+    for (h = (h ^ (h >>> 13)) & (size - 1); ; h = (h + 1) & (size - 1)) {
+      const t = table[h]
+      if (t < 0) { table[h] = used; index[i] = used++; break }
+      let same = true; for (let k = 0; k < W && same; k++) same = words[t * W + k] === words[w + k]
+      if (same) { index[i] = t; break }
+    }
+  }
+  const g = new THREE.BufferGeometry(), P = new Float32Array(used * 3), T = new Float32Array(used * 2), N = new Int8Array(used * 4), O = new Int8Array(used * 4), C = new Uint8Array(used * 4), F = new Uint8Array(used * 4)
+  for (let i = 0; i < used; i++) { const w = i * W, at = w * 4; P.set(f.subarray(w, w + 3), i * 3); T.set(f.subarray(w + 5, w + 7), i * 2); N.set(b.subarray(at + 12, at + 16), i * 4); C.set(u.subarray(at + 16, at + 20), i * 4); F.set(u.subarray(at + 28, at + 32), i * 4); O.set(b.subarray(at + 32, at + 36), i * 4) }
+  const set = (name: string, a: THREE.TypedArray, k: number, unit = false) => g.setAttribute(name, new THREE.BufferAttribute(a, k, unit))
+  set('position', P, 3); set('normal', N, 4, true); set('color', C, 4, true); set('uv', T, 2); set('aFin', F, 4); set('aOut', O, 4, true)
+  g.setIndex(new THREE.BufferAttribute(used > 65535 ? index : new Uint16Array(index), 1)); g.computeBoundingSphere()
+  return g
 }
 /** Rounds off gentle corners between faces that share points, and keeps sharp ones. */
 function weld(faces: V3[][]) {

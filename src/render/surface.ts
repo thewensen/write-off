@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { METRES, SKIN, skins } from '../art/skins'
 import { air } from './air'
+import { letGo } from './memory'
 import { earth } from './noise'
 
 /** Shared switches and values for every surface. 0 turns a part off. */
@@ -74,7 +75,7 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
     Object.assign(s.uniforms, surf, air, mine)
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       attribute vec4 aFin; varying vec2 vAt; varying vec4 vFin;`).replace('#include <begin_vertex>', `#include <begin_vertex>
-      vAt = uv; vFin = aFin;`)
+      vAt = uv; vFin = vec4(aFin.x, aFin.yz / 255.0, aFin.w / 80.0 - 0.5);`).replace('#include <color_vertex>', '#include <color_vertex>\n vColor.rgb *= vColor.rgb; // kept as a square root')
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec2 vAt; varying vec4 vFin; uniform float uFlash, uFill;${HEAD}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -129,7 +130,7 @@ export const outline = (() => {
 })()
 /** Adds the outline to a mesh. It stays out of reflections and shadows. */
 export function ink<T extends THREE.Mesh>(mesh: T, shadow = true): T {
-  mesh.castShadow = mesh.receiveShadow = shadow
+  mesh.castShadow = mesh.receiveShadow = shadow; letGo(mesh.geometry)
   const l = mesh instanceof THREE.InstancedMesh ? new THREE.InstancedMesh(mesh.geometry, outline, 0) : mesh instanceof THREE.SkinnedMesh ? new THREE.SkinnedMesh(mesh.geometry, outline) : new THREE.Mesh(mesh.geometry, outline)
   if (l instanceof THREE.InstancedMesh && mesh instanceof THREE.InstancedMesh) { l.instanceMatrix = mesh.instanceMatrix; l.frustumCulled = false }
   l.name = 'line'; l.layers.set(1); mesh.add(l)

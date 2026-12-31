@@ -25,7 +25,7 @@ try {
     wrap('bufferData', ([t, d]) => set(this_(t), 'buffers', 0, typeof d === 'number' ? d : d.byteLength)); function this_(t) { return bound[t] }
     wrap('texStorage2D', ([t, l, f, w, h]) => { let n = 0; for (let i = 0; i < l; i++) n += Math.max(1, w >> i) * Math.max(1, h >> i) * per(f); set(tex(t), 'textures', 0, n * (t === G.TEXTURE_CUBE_MAP ? 6 : 1), `${w}x${h} ${NAME[f]} mips ${l}`) })
     wrap('texStorage3D', ([t, l, f, w, h, d]) => { let n = 0; for (let i = 0; i < l; i++) n += Math.max(1, w >> i) * Math.max(1, h >> i) * d * per(f); set(tex(t), 'textures', 0, n, `${w}x${h}x${d} ${NAME[f]} mips ${l}`) })
-    wrap('texImage2D', (a) => { const [t, l, f] = a; if (a.length === 9) set(tex(t), 'textures', t + ':' + l, a[3] * a[4] * per(f), `${a[3]}x${a[4]} ${NAME[f]}`) })
+    wrap('texImage2D', (a) => { const [t, l, f] = a; if (a.length === 9) set(tex(t), 'textures', t + ':' + l, a[3] * a[4] * per(f), l ? undefined : `${a[3]}x${a[4]} ${NAME[f]}${t === G.TEXTURE_2D ? '' : ' cube'}`) })
     wrap('renderbufferStorage', ([, f, w, h]) => set(bound.rb, 'renderbuffers', 0, w * h * per(f), `${w}x${h} ${NAME[f]}`)); wrap('renderbufferStorageMultisample', ([, s, f, w, h]) => set(bound.rb, 'renderbuffers', 0, w * h * per(f) * Math.max(1, s), `${w}x${h} x${s} ${NAME[f]}`))
     wrap('deleteTexture', ([o]) => drop(o)); wrap('deleteBuffer', ([o]) => drop(o)); wrap('deleteRenderbuffer', ([o]) => drop(o))
   })

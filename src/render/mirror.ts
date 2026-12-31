@@ -1,16 +1,17 @@
 import * as THREE from 'three'
 import { v3, type V3 } from '../core/math'
+import { bright } from './memory'
 import { surf } from './surface'
 
 /** Lakes that show what stands behind them. The world is drawn once more from below the water, upside down. */
 export class Mirror {
-  private target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })
+  private target: THREE.WebGLRenderTarget
   private camera = new THREE.PerspectiveCamera()
   /** Size of the picture next to the screen's. 0 is off. */
   part = 0.5
-  constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene) { this.camera.matrixAutoUpdate = false }
+  constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene) { this.camera.matrixAutoUpdate = false; this.target = new THREE.WebGLRenderTarget(1, 1, bright(renderer)) }
 
-  resize() { const s = this.renderer.getDrawingBufferSize(new THREE.Vector2()); surf.uScreen.value.copy(s); this.target.setSize(Math.max(1, Math.round(s.x * this.part)), Math.max(1, Math.round(s.y * this.part))) }
+  resize() { if (!this.part) this.target.dispose(); const s = this.renderer.getDrawingBufferSize(new THREE.Vector2()); surf.uScreen.value.copy(s); this.target.setSize(Math.max(1, Math.round(s.x * this.part)), Math.max(1, Math.round(s.y * this.part))) }
 
   /** `level` is a point on the water straight below the eye, `up` the way out of it. The planet curves, but not enough to notice up close. */
   draw(eye: THREE.PerspectiveCamera, level: V3, up: V3, strength: number) {

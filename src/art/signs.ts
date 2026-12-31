@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { letGo, letGoOf } from '../render/memory'
 import { makeRng } from '../core/rng'
 
 /** Everything with words on it: signs, stencils and posters, painted once onto a single sheet. */
@@ -45,7 +46,7 @@ function sheet() {
   on('form', (w, h) => { board(w, h, '#f5ecd2', '#17101a', 8); g.fillStyle = '#231a20'; for (let i = 0; i < 4; i++) g.fillRect(28, 22 + i * 15, 120 + r() * 80, 5); say('VOID', 178, 56, 44, 90, '#c8341f', -0.3) })
   on('skull', (w, h) => { g.strokeStyle = '#1b1418'; g.lineWidth = 14; g.lineCap = 'round'; g.beginPath(); g.moveTo(60, 40); g.lineTo(196, 190); g.moveTo(196, 40); g.lineTo(60, 190); g.stroke(); say('WRITTEN OFF', w / 2, 116, 56, 236, '#c22a1e', -0.08); chip(w, h, 60) })
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4
-  return t
+  return letGoOf(t)
 }
 
 let made: THREE.MeshStandardMaterial | null = null
@@ -65,7 +66,7 @@ export class Signs {
   done() {
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2))
-    const m = new THREE.Mesh(g, material()); m.receiveShadow = true
+    const m = new THREE.Mesh(letGo(g), material()); m.receiveShadow = true
     return m
   }
 }
