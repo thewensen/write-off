@@ -50,6 +50,7 @@ export class Post {
   /** Takes a point as the camera sees it now to where it was on the screen last frame. */
   private before = { value: new THREE.Matrix4() }
   private shutter = { value: 0 }
+  private tick = { value: 0 }
   private last = { view: new THREE.Matrix4(), at: new THREE.Vector3() }
   private lens = { value: new THREE.Vector4() }
   /** Anything nearer than this moves with you: the gun, or your own ship. */
@@ -102,7 +103,7 @@ export class Post {
         gl_FragColor = vec4(sum / float(STEPS) * uSunAt.z, 1.0);
       }`, { ...share(), uWorld: { value: this.world.target.texture }, uSunAt: this.sunAt }, { STEPS: 24, FADE: '0.965' }), 0.25, THREE.HalfFloatType)
     this.finish = new QuadPass(quad(/* glsl */ `
-      uniform sampler2D uWorld, uShade, uShafts; uniform mat4 uBefore; uniform float uShutter, uNear;
+      uniform sampler2D uWorld, uShade, uShafts; uniform vec3 uSunAt; uniform mat4 uBefore; uniform float uShutter, uNear, uTick;
       void main() {
         vec3 c = texture2D(uWorld, vUv).rgb;
         #ifdef BLUR
@@ -126,12 +127,26 @@ export class Post {
           c *= mix(vec3(0.13, 0.1, 0.16), vec3(1.0), s); // corners go dark and slightly warm, never black
         #endif
         #ifdef SHAFTS
-          vec2 q = 1.0 / vec2(textureSize(uShafts, 0)); // four taps hide the grain
-          c += 0.25 * SHAFTS * vec3(1.0, 0.84, 0.6) * (texture2D(uShafts, vUv + q * vec2(0.5, 1.0)).rgb + texture2D(uShafts, vUv + q * vec2(-1.0, 0.5)).rgb + texture2D(uShafts, vUv + q * vec2(1.0, -0.5)).rgb + texture2D(uShafts, vUv + q * vec2(-0.5, -1.0)).rgb);
+          if (uSunAt.z > 0.01) { vec2 q = 1.0 / vec2(textureSize(uShafts, 0)); // four taps hide the grain
+          c += 0.25 * SHAFTS * vec3(1.0, 0.84, 0.6) * (texture2D(uShafts, vUv + q * vec2(0.5, 1.0)).rgb + texture2D(uShafts, vUv + q * vec2(-1.0, 0.5)).rgb + texture2D(uShafts, vUv + q * vec2(1.0, -0.5)).rgb + texture2D(uShafts, vUv + q * vec2(-0.5, -1.0)).rgb); }
         #endif
         gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #ifdef GRADE
+          // Cool shadows, warm lights, rich colour: closer to a comic page than to a photo.
+          c = gl_FragColor.rgb;
+          float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          c = pow(max(c * GAIN + LIFT * (1.0 - c), 0.0), GAMMA);
+          c = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.24 - 0.16 * smoothstep(0.5, 1.0, grey)), 0.0);
+          vec2 mid = vUv - 0.5;
+          c *= 1.0 - 0.42 * smoothstep(0.16, 0.75, dot(mid, mid) * 1.5); // darker corners pull the eye to the middle
+          gl_FragColor.rgb = c;
+        #endif
         #include <colorspace_fragment>
-      }`, { ...share(), uWorld: { value: this.world.target.texture }, uShade: { value: this.soften.target!.texture }, uShafts: { value: this.shafts.target!.texture }, uBefore: this.before, uShutter: this.shutter }, { SHADE: '' }))
+        #ifdef GRADE
+          gl_FragColor.rgb += (dither(gl_FragCoord.xy + uTick) - 0.5) * 0.018; // a little grain, which also hides banding in the sky
+        #endif
+      }`, { ...share(), uWorld: { value: this.world.target.texture }, uShade: { value: this.soften.target!.texture }, uShafts: { value: this.shafts.target!.texture }, uSunAt: this.sunAt, uBefore: this.before, uShutter: this.shutter, uTick: this.tick }, { SHADE: '' }))
     this.composer = new EffectComposer(renderer)
     for (const p of [this.world, this.shade, this.soften, this.shafts, this.finish]) this.composer.addPass(p)
   }
@@ -142,17 +157,21 @@ export class Post {
     m.needsUpdate = true
   }
 
-  set({ ao, rays, blur }: Fx) {
+  set({ ao, rays, blur, grade }: Fx) {
     this.shade.enabled = this.soften.enabled = ao > 0
     this.define(this.finish.material, 'SHADE', ao ? '' : null)
     this.define(this.shade.material, 'TAPS', ao > 1 ? 10 : 6)
     this.rays = rays
+    const f = this.finish.material
+    this.define(f, 'SHAFTS', rays ? '0.42' : null) // fixed by the setting: switching it with the view would stutter
+    this.define(f, 'GRADE', grade ? '' : null); this.define(f, 'LIFT', 'vec3(0.004, 0.006, 0.016)'); this.define(f, 'GAIN', 'vec3(1.14, 1.07, 1.06)'); this.define(f, 'GAMMA', 'vec3(1.16, 1.18, 1.16)')
+    this.renderer.toneMapping = grade ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; this.renderer.toneMappingExposure = 0.88
     this.define(this.finish.material, 'BLUR', blur ? [0, 5, 9][blur] : null)
     this.define(this.shafts.material, 'STEPS', rays > 1 ? 24 : 14); this.define(this.shafts.material, 'FADE', rays > 1 ? '0.965' : '0.94')
   }
 
   render(near: number, sun: THREE.Vector3, air: number, dt: number) {
-    this.near.value = near
+    this.near.value = near; this.tick.value = (this.tick.value + 7.13) % 97
     const c = this.camera, y = Math.tan((c.fov * Math.PI) / 360)
     this.lens.value.set(y * c.aspect, y, c.near, c.far)
     // The blur is as long as a 1/120 s exposure whatever the frame rate, and a sudden jump of the camera gets none.
@@ -170,7 +189,6 @@ export class Post {
     }
     this.sunAt.value.z = power
     this.shafts.enabled = this.rays > 0 && power > 0.01
-    this.define(this.finish.material, 'SHAFTS', this.shafts.enabled ? '0.6' : null)
     this.composer.render(0)
   }
   resize() {
