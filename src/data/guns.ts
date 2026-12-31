@@ -8,11 +8,11 @@ export const TYPES: GunType[] = ['pistol', 'shotgun', 'rifle', 'launcher']
 /** Maker 0 is company issue. The rest each have one idea. */
 export const MAKERS = [
   { name: 'Company issue', does: 'Does what it says. Nothing else.', damage: 1 },
-  { name: 'Tantrum', does: 'Shoots faster the longer you hold. Hold too long and it bursts.', damage: 0.8 },
-  { name: 'Second Opinion', does: 'A miss bounces once, towards the nearest enemy.', damage: 0.74 },
+  { name: 'Tantrum', does: 'Shoots faster the longer you hold. Hold too long and it bursts.', damage: 1.05 },
+  { name: 'Second Opinion', does: 'A miss bounces once, towards the nearest enemy.', damage: 0.52 },
   { name: 'Lowball', does: 'Shoots your money. Hits knock coins out. Never reloads.', damage: 1 },
   { name: 'Hark & Daughters', does: 'Hold to charge. Let go on the gold ring for a sure critical hit.', damage: 1 },
-  { name: 'Kindly', does: 'Darts stick. They all go off when you reload.', damage: 1 },
+  { name: 'Kindly', does: 'Darts stick. They all go off when you reload.', damage: 1.06 },
 ]
 export const RAMP = { time: 1.7, start: 0.8, top: 2.1, burst: 3.1, blast: 4.5, hurt: 14, rest: 0.9 }
 export const CHARGE = { time: 0.6, from: 0.88, to: 1.25, most: 1.9, damage: 1 }

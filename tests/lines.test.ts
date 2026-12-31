@@ -12,7 +12,8 @@ test('at least 150 lines react to what you do, from all four of them, and nobody
 })
 test('every line is short enough to read in a fight, and nobody uses slang', () => {
   expect(spoken.length).toBeGreaterThan(300)
-  for (const l of spoken) { expect(l.text.split(/\s+/).length, l.text).toBeLessThan(20); expect(l.text, l.text).not.toMatch(/\b(gonna|wanna|lol|bro|dude|epic|noob|yeet|literally|vibes?)\b|—|→/i) }
+  expect(spoken.filter((l) => l.text.split(/\s+/).length >= 20).map((l) => l.text)).toEqual([])
+  for (const l of spoken) { expect(l.text, l.text).not.toMatch(/\b(gonna|wanna|lol|bro|dude|epic|noob|yeet|literally|vibes?)\b|—|→/i) }
 })
 test('everybody aboard has something new after every mission', () => {
   for (const after of ['total-loss', 'no-paperwork', 'dinner-for-six', 'act-of-god']) for (const who of ['fp', 'od', 'dez']) if (who !== 'dez' || after !== 'total-loss') expect(BARKS.some((b) => b.who === who && b.when?.after === after), who + after).toBe(true)

@@ -60,7 +60,8 @@ export class Story {
     const s = this.step
     this.t = 0
     if (!s) return
-    s.start?.(this.g)
+    if (s.use) this.used.delete(s.use) // talking to somebody once does not count for the next time
+    this.g.mercy = 0; s.start?.(this.g)
     if (s.check) { this.safe = this.place(s.check); this.onSave() }
   }
   place(s: Spot | undefined): V3 | null {

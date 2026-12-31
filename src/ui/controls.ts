@@ -1,4 +1,5 @@
 import { noInput, type Input } from '../sim/input'
+import { Keys } from './keys'
 import { Touch } from './touch'
 
 /** Keyboard and mouse. If the page is not allowed to capture the mouse, looking still works: move it, and hold it near an edge to keep turning. */
@@ -13,6 +14,8 @@ export class Controls {
   yaw = 0; pitch = 0
   onPause: () => void = () => {}
   onBag: () => void = () => {}
+  /** Which key does what. */
+  map = new Keys()
   private keys = new Set<string>()
   private pressed = new Set<string>()
   private fire = false
@@ -25,12 +28,13 @@ export class Controls {
     addEventListener('keydown', (e) => {
       if (!this.playing || e.metaKey || (e.target as HTMLElement).tagName === 'INPUT') return
       if (e.code === 'Escape') { if (!this.locked) this.pause(); return }
-      if (e.code === 'Tab') { e.preventDefault(); this.onBag(); return }
-      if (!e.repeat) this.pressed.add(e.code)
-      this.keys.add(e.code)
+      const code = this.map.action(e.code)
+      if (code === 'Tab') { e.preventDefault(); this.onBag(); return }
+      if (!e.repeat) this.pressed.add(code)
+      this.keys.add(code)
       if (!/^F\d+$/.test(e.code)) e.preventDefault()
     })
-    addEventListener('keyup', (e) => this.keys.delete(e.code))
+    addEventListener('keyup', (e) => this.keys.delete(this.map.action(e.code)))
     addEventListener('blur', () => { if (!this.touching) this.clear() })
     addEventListener('mousemove', (e) => {
       if (!this.playing || this.touching) return

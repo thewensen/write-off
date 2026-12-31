@@ -1,4 +1,4 @@
-import { mission } from '../data/missions'
+import { ACT1, mission } from '../data/missions'
 import type { Game } from './game'
 import type { Not } from './dealer'
 import { starter, type Recipe } from './loot'
@@ -25,7 +25,7 @@ export function load(g: Game, text: string): boolean {
     if (s.v !== VERSION || !m) return false
     const guns = s.guns.map(carry)
     g.player.guns = guns; g.pack = s.pack; g.cash = s.cash; g.level = s.level
-    Object.assign(g.talk.mood, s.mood); g.talk.flags = new Set(s.flags); g.talk.heard = new Set(s.heard); g.kills = s.kills
+    Object.assign(g.talk.mood, s.mood); g.talk.flags = new Set(s.flags); for (const m of s.contracts ? ACT1 : ACT1.slice(0, Math.max(0, ACT1.findIndex((m) => m.id === s.mission)))) g.talk.flags.add('done-' + m.id); g.talk.heard = new Set(s.heard); g.kills = s.kills
     g.contracts = s.contracts ?? 0; g.last = s.last ?? {}; g.salt = s.salt ?? 'a'
     g.next = { mission: m, from: Math.min(s.step, m.steps.length - 1) }
     return true

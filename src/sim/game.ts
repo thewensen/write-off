@@ -579,6 +579,7 @@ export class Game {
     const p = this.player
     if (p.dead > 0 || p.down > 0) return
     if (own) n = Math.min(n, Math.max(0, p.shield + p.health - 5))
+    n *= Math.max(0.45, 1 - this.mercy * 0.14)
     const shield = p.shield > 0
     this.events.push({ type: 'hurt', from, shield })
     if (p.hurt(n)) { p.health = 0; p.down = PLAYER.down; p.hook = null; p.sliding = false; p.dashing = 0; this.events.push({ type: 'down' }) }
@@ -613,8 +614,11 @@ export class Game {
     this.events.push({ type: 'exit' })
   }
 
+  /** Deaths on the current step. Every one of them makes the next hits a little softer. */
+  mercy = 0
   private respawn() {
     const p = this.player, safe = this.story.safe
+    if (!this.arena.on) this.mercy++
     p.heal(); this.bullets = []; this.thrown = []; this.guns.clear()
     // Without a ship, or far from it, you wake up at the last place that was safe.
     if (safe && this.body === this.job && (!this.shipOpen || this.ship.pos.distanceTo(safe.clone().add(this.center)) > 260)) p.place(safe, p.facing)

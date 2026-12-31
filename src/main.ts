@@ -12,6 +12,7 @@ import { roll } from './sim/loot'
 import { Bot } from './sim/bot'
 import { Game, TICK } from './sim/game'
 import type { Input } from './sim/input'
+import { ACTIONS, keyName, Keys } from './ui/keys'
 import { Controls } from './ui/controls'
 import { GunScreen } from './ui/guns'
 import { Hud, $ } from './ui/hud'
@@ -37,6 +38,9 @@ async function boot() {
   }
   setting('sens', (v) => (controls.sensitivity = v)); setting('fov', (v) => (view.baseFov = v)); setting('shake', (v) => (view.shakeScale = v)); setting('vol', (v) => sound.setVolume(v))
 
+  const subs = $<HTMLInputElement>('subs'); subs.checked = saved.subs !== 'off'; hud.subtitles = subs.checked
+  subs.addEventListener('change', () => { hud.subtitles = subs.checked; saved.subs = subs.checked ? 'on' : 'off'; store() })
+
   // Graphics: a level, and a switch for each effect on top of it. Picking a level clears the switches.
   const own = (() => { try { return JSON.parse(saved.fx ?? '{}') as Partial<Fx> } catch { return {} } })()
   const level = $<HTMLSelectElement>('gfx'), boxes = new Map<keyof Fx, HTMLInputElement>()
@@ -57,7 +61,18 @@ async function boot() {
     game.autoFire = controls.touching && auto.checked; saved.auto = auto.checked ? 'on' : 'off'
     try { localStorage.setItem('write-off/settings', JSON.stringify(saved)) } catch { /* private window */ }
   })
-  const keyWords = { ...WORDS }
+  const plain = { ...WORDS }; let keyWords = { ...WORDS }
+  // Keys: press a button in the list, then the key you want.
+  controls.map = new Keys(saved.keys)
+  let waiting = ''
+  const showKeys = () => {
+    keyWords = controls.map.words(plain); if (!controls.touching) Object.assign(WORDS, keyWords)
+    $('binds').replaceChildren(...ACTIONS.map(([a, name]) => { const l = document.createElement('label'), b = document.createElement('button'); b.className = 'plain'; b.textContent = waiting === a ? 'Press a key' : keyName(controls.map.key(a)); b.dataset.key = a; b.addEventListener('click', () => { waiting = a; showKeys() }); l.append(name, b); return l }))
+    for (const el of document.querySelectorAll<HTMLElement>('[data-k]')) el.textContent = keyName(controls.map.key(el.dataset.k!))
+  }
+  addEventListener('keydown', (e) => { if (!waiting) return; e.preventDefault(); e.stopImmediatePropagation(); if (e.code !== 'Escape') { controls.map.bind(waiting, e.code); saved.keys = controls.map.save(); store() } waiting = ''; showKeys() }, true)
+  $('unbind').addEventListener('click', () => { controls.map.reset(); delete saved.keys; store(); waiting = ''; showKeys() })
+  showKeys()
   const useTouch = (on: boolean) => {
     controls.touching = game.assist = on
     game.autoFire = on && auto.checked

@@ -39,15 +39,15 @@ export class Assessor extends Grunt {
     this.flinch = Math.max(0, this.flinch - dt * 5); this.windup = Math.max(0, this.windup - dt)
     const to = v3().subVectors(target.pos, this.pos), d = to.length(), shots: Shot[] = []; flatten(to, this.up).normalize()
     if (this.phase === 2 && (this.storm -= dt) <= 0) this.phase = 3
-    const quick = [1, 1.35, 1.6][this.phase - 1]
-    this.marks = this.marks.filter((m) => { if ((m.t -= dt) > 0) return true; shots.push({ dir: this.up.clone(), speed: 0, damage: 20, melee: BOSS.blast, at: m.at }); return false })
-    if (target.alive && d < 90) this.awake = true
+    const quick = [1, 1.25, 1.35][this.phase - 1]
+    this.marks = this.marks.filter((m) => { if ((m.t -= dt) > 0) return true; shots.push({ dir: this.up.clone(), speed: 0, damage: 17, melee: BOSS.blast, at: m.at }); return false })
+    if (target.alive) this.awake = true // it never loses interest
     if (!this.awake || !target.alive) { this.go(v3(), phys, g, dt); return shots }
     this.wait -= dt * quick
     if (this.stomp > 0) { if ((this.stomp -= dt) <= 0) { shots.push({ dir: this.up.clone(), speed: 0, damage: 26, melee: BOSS.stomp, jumpable: true }); this.wait = 1.5 } }
     else if (this.left > 0) {
       if (this.wait < 0) { // a fan of forms, in triplicate
-        const eye = target.eye.clone().addScaledVector(this.up, -0.4), n = this.phase === 1 ? 5 : 7
+        const eye = target.eye.clone().addScaledVector(this.up, -0.4), n = 5
         for (let i = 0; i < n; i++) shots.push({ dir: eye.clone().sub(this.head()).normalize().applyAxisAngle(this.up, (i - (n - 1) / 2) * 0.1 + (this.left % 2 ? 0.05 : 0)), speed: 24, damage: 6 })
         this.left--; this.wait = this.left ? 0.5 : 1.8
       }
@@ -64,7 +64,7 @@ export class Assessor extends Grunt {
     this.step += clamp(vel.length(), 0, 6) * dt * 0.55
     // It weighs forty tonnes. If something is in the way, it is no longer in the way.
     if (d > 18 && this.stomp <= 0 && this.pos.distanceTo(this.was) < 1.5) this.slow += dt; else { this.slow = 0; this.was.copy(this.pos) }
-    if (this.slow > 1.2) { this.pos.addScaledVector(to, 5 * dt).normalize(); this.pos.multiplyScalar(phys.planet.ground(this.pos)); if (d < 20) this.slow = 0; return shots }
+    if (this.slow > 1.2 || d > 70) { this.pos.addScaledVector(to, (d > 70 ? 14 : 5) * dt).normalize(); this.pos.multiplyScalar(phys.planet.ground(this.pos)); if (d < 20) this.slow = 0; return shots }
     this.turn(to, this.def.turn * quick * dt); this.go(vel, phys, g, dt)
     return shots
   }

@@ -117,7 +117,7 @@ export const totalLoss: Mission = {
       },
     },
     { text: () => `${WORDS.board[0].toUpperCase()}${WORDS.board.slice(1)} the Act of God`, at: 'ship', ship: 'board', start(g) { g.shipOpen = true }, end(g) { find(g, 'od')!.gone = true; g.level++ } },
-    { text: () => WORDS.takeOff, ship: 'fly', end(g) { say(g, L('pell', 'Good evening. This is Lucian Pell, Adjuster General. I believe you are sitting in one of my clerical errors.'), L('pell', 'Please do not worry. These things are always put right. I do it myself.'), L('od', 'Turn him off.'), L('fp', 'I am unable to hang up on a superior. I can turn down the volume and say it was static.')) } },
+    { text: () => WORDS.takeOff, ship: 'fly', end(g) { say(g, L('pell', 'Good evening. This is Lucian Pell, Adjuster General. I believe you are sitting in one of my clerical errors.'), L('pell', 'Please do not worry. These things are always put right. I do it myself.'), L('od', 'Turn him off.'), L('fp', 'I am unable to hang up on a superior. I can turn the volume down. I have done so.')) } },
     { text: 'Get above the clouds', done: (g) => g.aboard && g.phys.planet.altitude(local2(g)) > 150 },
     { text: 'Listen', hear: true },
   ],
@@ -149,7 +149,7 @@ export const noPaperwork: Mission = {
       text: 'Get out', ship: 'out', check: at('pad', 0, 13), end(g) {
         const m = local(g); g.things = g.things.filter((t) => t.id !== 'od'); camp(g); const b = find(g, 'crew-board'); if (b) b.gone = true
         g.shipOpen = false; void m
-        say(g, L('od', 'Bring your guns to my bench. I can move the life of a new one into an old one. Keeps its name.'), L('od', 'People throw things out too early.'), L('fp', RULES.loud.law))
+        say(g, L('od', 'Bring your guns to my bench. I can put new life into an old one. It keeps its name.'), L('od', 'People throw things out too early.'), L('fp', RULES.loud.law))
       },
     },
     {
@@ -177,7 +177,7 @@ export const noPaperwork: Mission = {
       start(g) {
         g.rules.most = 2; g.rules.wise = true; const d = stand(g, 'dez', at('store', -3, -7)); d.ally = 11; d.data = undefined
         guard(g, 'office', at('store', 0, 6), ['clerk', 'clerk', 'notary', 'longshot', 'clerk', 'bailiff'], { spread: 13, awake: true })
-        say(g, L('fp', 'These are company people. The one with the blue ropes is a Notary. It vouches for the rest. Start there.'), L('dez', 'Truce! Truce until they are gone! Then I run again!'))
+        say(g, L('fp', 'These are company people. The one with the blue ropes is a Notary. It protects the rest.'), L('fp', 'Start there.'), L('dez', 'Truce! Truce until they are gone! Then I run again!'))
       },
       tick: gadgets,
       end(g) { say(g, L('dez', 'Did you SEE that? I got eleven of them!'), L('fp', 'There were six.')) },
@@ -189,14 +189,14 @@ export const noPaperwork: Mission = {
         d.use = (g, t) => { t.verb = ''; face(g, t); g.talk.flags.add('souvenir-shop')
           cut(g, L('dez', 'Fine. Take it. It is only a drive core. I only carried it for a kilometre.'),
             pick({ say: 'What is your name?', then: [L('dez', 'Dez. Just Dez. There is no form with the rest of it on.')], mood: { dez: 1 } }, { say: 'Can you really fly?', then: [L('dez', 'I have flown four ships. Two of them landed.')], mood: { dez: 1 } }, { say: 'You nearly got us killed.', then: [L('dez', 'Nearly! That is the important word there!')] }),
-            L('dez', 'I was born after the Write-Off. No record. Nobody wrote me down. So, officially, you were robbed by nobody.'), L('fp', 'I cannot log a person who does not exist. I have made a note in the margin. It says "Dez".'), L('dez', '...In pen?'), L('fp', 'In pen.'),
-            L('od', 'If you can fly, you can stay. Supper is at seven. Wash your hands.'), L('dez', 'Can I ask for something? Bring me a thing from every planet. Any thing. So there is proof we were there.')) }
+            L('dez', 'I was born after the Write-Off. No record. Nobody wrote me down. So, officially, you were robbed by nobody.'), L('fp', 'I cannot log a person who does not exist. I made a note in the margin. It says "Dez".'), L('dez', '...In pen?'), L('fp', 'In pen.'),
+            L('od', 'If you can fly, you can stay. Supper is at seven. Wash your hands.'), L('dez', 'Can you bring me a thing from every planet? Any thing. So there is proof we were there.')) }
       },
     },
     { text: 'Hear them out', hear: true, end(g) { g.bringShip(g.spot(at('store', 0, -34))); cut(g, L('dez', 'Watch this. I can call her from here. Ship! Come!'), L('fp', 'I did that. I am letting them have it.')) } },
     { text: () => `Go to the ship and ${WORDS.board}`, at: 'ship', ship: 'board', check: at('store', 0, -20), start(g) { g.shipOpen = true }, end(g) { for (const id of ['od', 'dez']) { const t = find(g, id); if (t) t.gone = true } g.level++ } },
     { text: () => WORDS.takeOff, ship: 'fly' },
-    { text: 'Get above the clouds', done: (g) => g.aboard && g.phys.planet.altitude(local2(g)) > 150, end(g) { say(g, L('od', 'We have a ship. We have a pilot. I would like to ask for one stop.'), L('od', 'The Engine printed my town. I saw it on the list. I just want to see if they got the kitchen right.'), pick({ say: 'Of course.', then: [L('od', 'It will take ten minutes. I only want to look.')], mood: { od: 1 } }, { say: 'Are you sure?', then: [L('od', 'No. Set the course.')], mood: { od: 1 } })) } },
+    { text: 'Get above the clouds', done: (g) => g.aboard && g.phys.planet.altitude(local2(g)) > 150, end(g) { say(g, L('od', 'We have a ship. We have a pilot. I would like to ask for one stop.'), L('od', 'The Engine printed my town. I saw it on the list.'), L('od', 'I just want to see if they got the kitchen right.'), pick({ say: 'Of course.', then: [L('od', 'It will take ten minutes. I only want to look.')], mood: { od: 1 } }, { say: 'Are you sure?', then: [L('od', 'No. Set the course.')], mood: { od: 1 } })) } },
     { text: 'Listen', hear: true },
   ],
 }
@@ -227,7 +227,7 @@ export const dinnerForSix: Mission = {
     },
     {
       text: 'Go into the last house', at: at('home', 0, -2), reach: 5, check: at('street', 0, 18), start(g) { if (!find(g, 'od')) stand(g, 'od', at('street', 2, 14)) },
-      end(g) { g.events.push({ type: 'memory', text: 'You know this room. You know where the cups are.' }); say(g, L('fp', 'A blue kitchen. Six chairs. The toaster is on. It is burning the toast.'), L('fp', 'You have told me about this room. You have never been here. I have both facts. I cannot make them fit.')) },
+      end(g) { g.events.push({ type: 'memory', text: 'You know this room. You know where the cups are.' }); say(g, L('fp', 'A blue kitchen. Six chairs. The toaster is on. It is burning the toast.'), L('fp', 'You have told me about this room. You have never been here.'), L('fp', 'I have both facts. I cannot make them fit.')) },
     },
     { text: 'Listen', hear: true, end(g) { stand(g, 'od', at('home', 2, -2.6)) } },
     {
@@ -245,7 +245,7 @@ export const dinnerForSix: Mission = {
       text: 'Answer the telephone', use: 'phone', check: at('home', 0, -6),
       start(g) { const t = g.thing('phone', 'phone', at('home', -4.6, 3.2), { verb: 'Answer', high: 1 }); g.events.push({ type: 'omen', what: 'phone' })
         t.use = (g, t) => { t.verb = ''
-          cut(g, L('pell', 'Mrs Crane. I hoped it would be you. Is the light still good in there, in the mornings?'), L('od', 'Who is this?'), L('pell', 'Somebody who filled in the same form. I had a daughter too. I used fourteen pages.'), L('pell', 'I walked through your town last week. It is very fine work. It is not right, though. Is it?'), L('od', '...No. It is not right.'), L('pell', 'The nearly is the cruel part. I would not leave you alone with a nearly.'), L('pell', 'I am going to take it away now. You will want to be on your ship. I have allowed four minutes. Take the mug, if you like.')) }
+          cut(g, L('pell', 'Mrs Crane. I hoped it would be you. Is the light still good in there, in the mornings?'), L('od', 'Who is this?'), L('pell', 'Somebody who filled in the same form. I had a daughter too. I used fourteen pages.'), L('pell', 'I walked through your town last week. It is very fine work. It is not right, though. Is it?'), L('od', '...No. It is not right.'), L('pell', 'The nearly is the cruel part. I would not leave you alone with a nearly.'), L('pell', 'I am going to take it away now. You will want to be on your ship.'), L('pell', 'I have allowed four minutes. Take the mug, if you like.')) }
       },
     },
     { text: 'Listen', hear: true },
@@ -257,7 +257,7 @@ export const dinnerForSix: Mission = {
         g.events.push({ type: 'omen', what: 'edge' }); say(g, L('dez', 'The hill is gone. The hill is GONE. Run!'), L('od', 'I have the mug. Go. I am in front of you, go!'))
       },
       tick(g, dt) {
-        const e = g.edge!, d = g.player.pos.distanceTo(e.at); e.r = Math.max(13, e.r - dt * (e.r - d > 90 ? 6.2 : 3.4))
+        const e = g.edge!, d = g.player.pos.distanceTo(e.at); e.r = Math.max(13, e.r - dt * (e.r - d > 90 ? 6.2 : g.fighting ? 1.5 : 3.2))
         if ((g.chase -= dt) < 0 && g.work < 3 && d > 60) { g.chase = 13; const k = g.work++; const ahead = g.player.pos.clone().lerp(e.at, 0.3 + 0.05 * k); g.spawn('crew', () => ahead, [['clerk', 'longshot'], ['clerk', 'clerk', 'rusher'], ['bailiff', 'clerk']][k], { awake: true, drop: true, spread: 7 }); if (k === 0) say(g, L('fp', 'These are the people who tidy up. They are early.')) }
       },
     },
@@ -268,7 +268,7 @@ export const dinnerForSix: Mission = {
       text: 'Listen', hear: true,
       start(g) { say(g, L('od', '...'), L('dez', 'I did not get a souvenir. I am sorry. I did not think of it.'), L('od', 'I have the mug. Put it on your shelf. Put it at the front.'),
         pick({ say: 'We will stop him.', then: [L('od', 'You will eat something first. Then we will stop him.')], mood: { od: 1 } }, { say: 'I am sorry, Odalys.', then: [L('od', 'I know you are. I can hear it. You sound just...'), L('od', 'Never mind what you sound like.')], mood: { od: 2 } }),
-        L('fp', 'I approved that form. The first time, I mean. Eleven pages. I stamped the top one.'), L('fp', 'I only process. That is what I have always said. I notice I have not said it for a while.')) },
+        L('fp', 'I approved that form. The first time, I mean. Eleven pages. I stamped the top one.'), L('fp', 'I only process. I have always said that. I notice I have not said it for a while.')) },
       end(g) { g.edge = null },
     },
   ],
@@ -292,7 +292,7 @@ export const actOfGod: Mission = {
   steps: [
     {
       text: 'Fly to Excess No. 1', at: at('pad'), ship: 'land', check: 'ship',
-      start(g) { g.sky.plan('skiffs'); say(g, L('pell', 'I have been reading about you. There is very little to read. I found that interesting.'), L('pell', 'You travel in a ship I wrote off, with people I wrote off. And you went back for a mug.'), pick({ say: 'It was her mug.', then: [L('pell', 'Yes. That is what I would have said, once.')], mood: { pell: 1 } }, { say: 'You deleted a town.', then: [L('pell', 'I deleted a photograph of a town. I do understand that it feels the same.')] }),
+      start(g) { g.sky.plan('skiffs'); say(g, L('pell', 'I have been reading about you. There is very little to read. I found that interesting.'), L('pell', 'You travel in a ship I wrote off, with people I wrote off. You saved a mug.'), pick({ say: 'It was her mug.', then: [L('pell', 'Yes. That is what I would have said, once.')], mood: { pell: 1 } }, { say: 'You deleted a town.', then: [L('pell', 'I deleted a photograph of a town. I do understand that it feels the same.')] }),
         L('pell', 'I am sending an assessor. It is not personal. That is the whole point of an assessor.')) },
     },
     { text: 'Get out', ship: 'out', check: at('pad', 0, 13), end(g) { g.rules.storm = 10; g.shipOpen = false; say(g, L('od', 'It wants the ship. If it steps on her, we live here now. Keep it away from her.'), L('fp', RULES.static.law)) } },
@@ -316,8 +316,8 @@ export const actOfGod: Mission = {
     },
     {
       text: (g) => `Finish it. The edge is ${Math.max(0, Math.round((g.edge?.r ?? 0) - g.player.pos.distanceTo(g.edge?.at ?? g.player.pos)))} m away`, at: at('ring'), done: (g) => !boss(g)?.alive,
-      start(g) { for (const e of g.group('aides')) e.health = 0; g.edge = { at: g.spot(at('ring')).clone(), r: Math.max(62, g.player.pos.distanceTo(g.spot(at('ring'))) + 16) }; g.events.push({ type: 'omen', what: 'edge' }); say(g, L('pell', 'I am sorry. I am going to close the file now, with you in it.'), L('dez', 'I am coming in low! Kill it and I will be there! Do not wait for me to be there!')) },
-      tick(g, dt) { g.edge!.r = Math.max(22, g.edge!.r - dt * (g.edge!.r > 62 ? 2 : 0.75)) },
+      start(g) { for (const e of g.group('aides')) e.health = 0; g.edge = { at: g.spot(at('ring')).clone(), r: Math.max(62, g.player.pos.distanceTo(g.spot(at('ring'))) + 16) }; g.events.push({ type: 'omen', what: 'edge' }); say(g, L('pell', 'I am sorry. I am going to close the file now, with you in it.'), L('dez', 'I am coming in low! Kill it and I will be there! Do not wait for me!')) },
+      tick(g, dt) { g.edge!.r = Math.max(22, g.edge!.r - dt * (g.edge!.r > 62 ? 1.6 : 0.6)) },
       end(g) { g.edge = null; for (const e of g.group('aides')) e.health = 0; g.drop(g.spot(at('ring', 0, 0)), { rarity: 4 }); g.shipOpen = true; g.bringShip(g.spot(at('ring', 0, -30))); say(g, L('od', 'It is down. Is everybody... say something. Everybody say something.'), L('dez', 'Something!')) },
     },
     { text: 'Take its gun, and go to the ship', at: 'ship', reach: 13, check: at('ring', 0, -20), start(g) { g.shipOpen = true; g.edge = null; if (local(g).distanceTo(g.spot(at('ring'))) > 60) g.bringShip(g.spot(at('ring', 0, -30))) }, end(g) { camp(g) } },
@@ -326,9 +326,9 @@ export const actOfGod: Mission = {
       start(g) {
         if (!find(g, 'crew-od')) camp(g)
         cut(g, L('pell', 'Well. That has not happened before. I shall have to look at you properly.'),
-          L('fp', 'I have something to disclose. The rules require it, because you asked once who you were.'), L('fp', 'There is a claim with your number on it. You did not have an accident on this planet or any other.'), L('fp', 'You were not lost. You were requested.'),
+          L('fp', 'I have something to disclose. The rules require it, because you asked once who you were.'), L('fp', 'There is a claim with your number on it.'), L('fp', 'You did not have an accident on this planet, or on any other.'), L('fp', 'You were not lost. You were requested.'),
           L('fp', 'Somebody filed the claim that you came from. That person is on this ship.'), pick({ say: 'Who?' }, { say: 'What does "came from" mean?', then: [L('fp', 'It means what it says. I chose the words with care. I am sorry about the words.')] }),
-          L('fp', 'I am not allowed to say who. I have checked eleven times. I would like it noted that I checked.'), L('dez', 'Well, it was not me. I cannot file anything. I do not exist.'), L('od', '...Supper is at seven.'))
+          L('fp', 'I am not allowed to say who. I checked eleven times. I would like that noted.'), L('dez', 'Well, it was not me. I cannot file anything. I do not exist.'), L('od', '...Supper is at seven.'))
       },
       end(g) { g.level++; g.talk.flags.add('act1') },
     },

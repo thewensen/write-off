@@ -37,13 +37,13 @@ export interface GunDef {
 export const GUNS: Record<GunId, GunDef> = {
   pistol: { name: 'Standard Issue', look: { type: 'pistol', maker: 0, barrel: 0, grip: 0, sight: 0, mag: 0 }, damage: 22, pellets: 1, crit: 2.3, rate: 5.6, mag: 12, reload: 1.05, range: 260, fade: [40, 120], spread: 0.004, bloom: 0.012, bloomMax: 0.045, bloomDecay: 0.12, kick: 0.017, shake: 0.16 },
   shotgun: { name: 'Exit Interview', look: { type: 'shotgun', maker: 0, barrel: 0, grip: 0, sight: 0, mag: 0 }, damage: 12, pellets: 9, crit: 1.5, rate: 1.35, mag: 5, reload: 1.5, range: 60, fade: [7, 20], spread: 0.062, bloom: 0.01, bloomMax: 0.02, bloomDecay: 0.1, kick: 0.055, shake: 0.55 },
-  rifle: { name: 'Long Division', look: { type: 'rifle', maker: 0, barrel: 0, grip: 0, sight: 0, mag: 0 }, damage: 13, pellets: 1, crit: 1.8, rate: 10, mag: 28, reload: 1.55, range: 260, fade: [45, 120], spread: 0.007, bloom: 0.0045, bloomMax: 0.034, bloomDecay: 0.09, kick: 0.0085, shake: 0.1 },
+  rifle: { name: 'Long Division', look: { type: 'rifle', maker: 0, barrel: 0, grip: 0, sight: 0, mag: 0 }, damage: 14.5, pellets: 1, crit: 1.8, rate: 10, mag: 28, reload: 1.55, range: 260, fade: [45, 120], spread: 0.007, bloom: 0.0045, bloomMax: 0.034, bloomDecay: 0.09, kick: 0.0085, shake: 0.1 },
   // Only ever borrowed.
   scatter: { name: 'Stolen scattergun', damage: 17, pellets: 8, crit: 1.5, rate: 3.2, mag: 99, reload: 1, range: 60, fade: [8, 22], spread: 0.075, bloom: 0, bloomMax: 0, bloomDecay: 1, kick: 0.035, shake: 0.4 },
   rail: { name: 'Stolen long gun', damage: 190, pellets: 1, crit: 1.5, rate: 1.5, mag: 99, reload: 1, range: 400, fade: [400, 500], spread: 0, bloom: 0, bloomMax: 0, bloomDecay: 1, kick: 0.05, shake: 0.6, through: true },
   carbine: { name: 'Stolen carbine', damage: 25, pellets: 1, crit: 2, rate: 11, mag: 99, reload: 1, range: 200, fade: [40, 100], spread: 0.01, bloom: 0.003, bloomMax: 0.02, bloomDecay: 0.1, kick: 0.008, shake: 0.12 },
 }
-export const LAUNCHER: GunDef = { name: 'Return to Sender', damage: 105, pellets: 1, crit: 1.6, rate: 1.25, mag: 4, reload: 1.8, range: 200, fade: [60, 90], spread: 0.004, bloom: 0.01, bloomMax: 0.03, bloomDecay: 0.1, kick: 0.05, shake: 0.6, shell: { speed: 38, blast: 3.6 } }
+export const LAUNCHER: GunDef = { name: 'Return to Sender', damage: 90, pellets: 1, crit: 1.6, rate: 1.25, mag: 4, reload: 1.8, range: 200, fade: [60, 90], spread: 0.004, bloom: 0.01, bloomMax: 0.03, bloomDecay: 0.1, kick: 0.05, shake: 0.6, shell: { speed: 38, blast: 3.6 } }
 /** Nothing at all, before the first locker. */
 export const HANDS: GunDef = { ...GUNS.pistol, name: 'Empty hands', look: undefined, mag: 0, damage: 0, fade: [0, 1] }
 export const SLOTS: GunId[] = ['pistol', 'shotgun', 'rifle']

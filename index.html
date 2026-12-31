@@ -126,7 +126,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
   <div id="banner" hidden></div><div id="feed"></div>
   <div id="take" hidden><span id="takeWord"></span></div>
   <div id="loot" hidden><span id="lootName"></span><div class="bar"><span id="lootBar"></span></div></div>
-  <div id="moves" class="keys"><span><kbd>Q</kbd> <b id="m-grab"></b></span><span><kbd>F</kbd> <b id="m-hook"></b></span><span><kbd>C</kbd> <b>Slide, dash</b></span></div>
+  <div id="moves" class="keys"><span><kbd data-k="KeyQ">Q</kbd> <b id="m-grab"></b></span><span><kbd data-k="KeyF">F</kbd> <b id="m-hook"></b></span><span><kbd data-k="KeyC">C</kbd> <b>Slide, dash</b></span></div>
   <div id="down" hidden><b id="downNum"></b>Get a kill to stand back up<div class="bar"><span id="downBar"></span></div></div>
   <div id="over" hidden><div id="overText"></div></div>
   <div id="memory" hidden></div>
@@ -147,10 +147,10 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
     <dt>W A S D</dt><dd>Move</dd><dt>Mouse</dt><dd>Look, steer the ship</dd>
     <dt>Shift</dt><dd>Sprint, boost</dd><dt>Click</dt><dd>Shoot</dd>
     <dt>Space</dt><dd>Jump, again in the air. Fly up</dd><dt>R</dt><dd>Reload</dd>
-    <dt>Q</dt><dd>Repossess: take their gun, door or plate. Again to throw it</dd><dt>F, right click</dt><dd>Grapple</dd>
-    <dt>C</dt><dd>Slide, or dash in the air. Fly down</dd><dt>1 2 3, wheel</dt><dd>Change gun</dd>
-    <dt>E</dt><dd>Board, land, get out</dd><dt>S</dt><dd>Brake</dd>
-    <dt>Tab</dt><dd>Your guns</dd><dt>Esc</dt><dd>Pause</dd><dt>P</dt><dd>Show performance</dd>
+    <dt data-k="KeyQ">Q</dt><dd>Repossess: take their gun, door or plate. Again to throw it</dd><dt><span data-k="KeyF">F</span>, right click</dt><dd>Grapple</dd>
+    <dt data-k="KeyC">C</dt><dd>Slide, or dash in the air. Fly down</dd><dt>1 2 3, wheel</dt><dd>Change gun</dd>
+    <dt data-k="KeyE">E</dt><dd>Board, land, get out</dd><dt data-k="KeyS">S</dt><dd>Brake</dd>
+    <dt data-k="Tab">Tab</dt><dd>Your guns</dd><dt>Esc</dt><dd>Pause</dd><dt>P</dt><dd>Show performance</dd>
   </dl>
   <dl class="thumbs">
     <dt>Left thumb</dt><dd>Move. Push all the way up to sprint</dd><dt>Right thumb</dt><dd>Drag to look and steer the ship</dd>
@@ -163,12 +163,14 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
     <label for="fov">Field of view <input id="fov" type="range" min="65" max="105" step="1" value="80"></label>
     <label for="shake">Screen shake <input id="shake" type="range" min="0" max="1.5" step="0.05" value="1"></label>
     <label for="vol">Volume <input id="vol" type="range" min="0" max="1" step="0.05" value="0.7"></label>
+    <label for="subs">Subtitles <input id="subs" type="checkbox" checked style="width:24px;height:24px"></label>
     <label for="auto" class="thumbs">Auto shoot <input id="auto" type="checkbox" checked style="width:24px;height:24px"></label>
   </div>
   <div class="set"><label for="gfx">Graphics <select id="gfx"><option value="0">Automatic</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label></div>
   <details><summary>Choose effects one by one</summary><div class="set" id="fx"></div></details>
+  <details class="keys"><summary>Change keys</summary><div class="set" id="binds"></div><button id="unbind" class="plain">Back to the usual keys</button></details>
   <p id="note" hidden></p>
-  <p id="build">Build 11, all of act one, <span class="keys">keyboard and mouse</span><span class="thumbs">touch controls</span></p>
+  <p id="build">Build 12, act one tuned, <span class="keys">keyboard and mouse</span><span class="thumbs">touch controls</span></p>
 </div></div>
 <script type="module" src="/src/main.ts"></script>
 </body>
