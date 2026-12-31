@@ -186,7 +186,7 @@ class GruntView {
   readonly root = new THREE.Group()
   private torso: THREE.Mesh; private head: THREE.Mesh
   private legs: { thigh: THREE.Mesh; shin: THREE.Mesh }[]
-  private skin = inked()
+  private skin = inked({ uFill: { value: 1.8 } })
   private walk = Math.random() * 6
   private glow: THREE.Mesh
   private age = Math.random() * 9
@@ -195,8 +195,8 @@ class GruntView {
   constructor(sort: number, crew: number) {
     const p = partsOf(sort, crew), part = (g: THREE.BufferGeometry) => ink(new THREE.Mesh(g, this.skin))
     this.torso = part(p.torso); this.head = part(p.head); this.head.position.y = JOINTS.neck; this.torso.add(this.head)
-    this.glow = new THREE.Mesh(new THREE.OctahedronGeometry(0.15), new THREE.MeshBasicMaterial({ color: 0xffa21f })); this.glow.position.set(0.11, 0.29, -1.12); this.torso.add(this.glow)
-    this.legs = [-1, 1].map((x) => { const thigh = part(p.thigh), shin = part(p.shin); thigh.position.x = x * JOINTS.side; thigh.rotation.z = x * 0.09; shin.position.y = -THIGH; thigh.add(shin); this.root.add(thigh); return { thigh, shin } })
+    this.glow = new THREE.Mesh(new THREE.OctahedronGeometry(0.15), new THREE.MeshBasicMaterial({ color: 0xffa21f })); this.glow.position.set(0.076, 0.28, -0.78); this.torso.add(this.glow)
+    this.legs = [-1, 1].map((x) => { const thigh = part(p.thigh), shin = part(p.shin); thigh.position.x = x * JOINTS.side; thigh.rotation.set(0, x * -0.3, x * 0.11, 'YXZ'); shin.position.y = -THIGH; thigh.add(shin); this.root.add(thigh); return { thigh, shin } })
     this.root.add(this.torso)
   }
   update(g: Grunt, center: V3, pos: V3, dt: number) {
@@ -210,15 +210,15 @@ class GruntView {
     this.walk += speed * dt * 1.75 * ahead; this.age += dt; this.kick *= Math.exp(-11 * dt)
     let hip = 0
     this.legs.forEach(({ thigh, shin }, i) => {
-      const a = this.walk + i * Math.PI, up = Math.sin(a) * 0.72 * go + c * 1.15 + 0.06, bend = (Math.max(0, Math.cos(a)) * 1.15 + 0.12) * go + c * 2.15 + 0.1
+      const a = this.walk + i * Math.PI, up = Math.sin(a) * 0.62 * go + c * (i ? 0.95 : 1.5) + (i ? -0.1 : 0.3) * (1 - go) * (1 - c) + 0.05, bend = (Math.max(0, Math.cos(a)) * 1.15 + 0.12) * go + c * (i ? 2.35 : 1.9) + 0.14
       thigh.rotation.x = up; shin.rotation.x = -bend
       hip = Math.max(hip, THIGH * Math.cos(up) + SHIN * Math.cos(up - bend))
     })
     const breath = Math.sin(this.age * 2.2) * 0.012
     for (const l of this.legs) l.thigh.position.y = hip
     this.torso.position.y = hip + 0.02 + breath
-    this.torso.rotation.set(-0.06 - go * 0.17 - c * 0.3 + g.flinch * 0.4 + this.kick * 0.13, Math.sin(this.walk) * 0.1 * go, Math.cos(this.walk) * 0.04 * go)
-    this.head.rotation.set(0.04 + go * 0.13 + c * 0.25 - g.flinch * 0.3, Math.sin(this.age * 0.7) * 0.22 * (g.awake ? 0.25 : 1.6), Math.sin(this.age * 1.3) * 0.05)
+    this.torso.rotation.set(-0.06 - go * 0.17 - c * 0.3 + g.flinch * 0.4 + this.kick * 0.13, -0.32 + Math.sin(this.walk) * 0.1 * go, Math.cos(this.walk) * 0.04 * go)
+    this.head.rotation.set(0.04 + go * 0.13 + c * 0.25 - g.flinch * 0.3, 0.32 + Math.sin(this.age * 0.7) * 0.22 * (g.awake ? 0.25 : 1.6), Math.sin(this.age * 1.3) * 0.05)
     this.glow.visible = g.alive && g.windup > 0
     this.glow.scale.setScalar(1.8 - g.windup * 2); this.glow.rotation.z = this.age * 9
     this.skin.userData.own.uFlash.value = g.flinch > 0.55 ? 0.9 : 0
@@ -236,7 +236,7 @@ function shipModel() {
   const g = new THREE.Group(), body = ink(new THREE.Mesh(buildShip(), stuff)), signs = new Signs()
   signs.put('ship', [0, 0.27, 3.075], 1.1).put('total', [0, -0.13, 3.15], 0.42)
   body.add(signs.done()); g.add(body)
-  const flames = ENGINES.map(([x, y]) => { const f = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1, 8), new THREE.MeshBasicMaterial({ color: 0x8fe9ff, fog: false })); f.rotation.x = Math.PI / 2; f.position.set(x, y, 4); g.add(f); return f })
+  const flames = ENGINES.map(([x, y]) => { const f = new THREE.Mesh(new THREE.ConeGeometry(0.33, 1, 8), new THREE.MeshBasicMaterial({ color: 0x8fe9ff, fog: false })); f.rotation.x = Math.PI / 2; f.position.set(x, y, 4); g.add(f); return f })
   return { g, flames }
 }
 
@@ -297,11 +297,10 @@ export class View {
     this.scene.add(this.stars)
 
     const g = buildGun(), hold = (geo: THREE.BufferGeometry, x = 0, y = 0, z = 0) => { const o = ink(new THREE.Mesh(geo, stuff), false); o.receiveShadow = true; o.position.set(x, y, z); this.gun.add(o); return o }
-    hold(g.frame); hold(g.right); this.slide = hold(g.slide, 0, 0.07, SLIDE); this.mag = hold(g.mag); this.left = hold(g.left)
+    hold(g.frame); hold(g.right); this.slide = hold(g.slide, 0, 0.05, SLIDE); this.mag = hold(g.mag); this.left = hold(g.left)
     this.muzzle = new THREE.Mesh(new THREE.OctahedronGeometry(0.11), new THREE.MeshBasicMaterial({ color: 0xffe9a0, fog: false }))
-    this.muzzle.position.set(0, 0.055, -0.56)
+    this.muzzle.position.set(0, 0.048, -0.27); this.muzzle.scale.setScalar(0.5)
     this.gun.add(this.muzzle)
-    this.gun.scale.setScalar(0.8)
     this.camera.add(this.gun)
     this.scene.add(this.dust.points, this.dust.motes)
     // Your own gun is not in reflections.
@@ -485,14 +484,14 @@ export class View {
     this.gun.visible = !g.aboard && !p.dead && this.blend > 0.6
     this.bob += moving * dt * 1.05
     const r = p.reloading > 0 ? Math.sin((1 - p.reloading / PISTOL.reload) * Math.PI) : 0, sway = p.grounded ? clamp(moving / 10, 0, 1) : 0.1
-    this.gun.position.set(0.27 * clamp(cam.aspect, 0.55, 1) + Math.sin(this.bob) * 0.014 * sway, -0.25 + Math.abs(Math.cos(this.bob)) * 0.016 * sway - r * 0.22 - this.dip * 0.07, -0.62 + this.kick * 0.11)
-    this.gun.rotation.set(this.kick * 0.34 - r * 0.9, 0.03, r * 0.5)
-    this.slide.position.z = SLIDE + this.kick * 0.09
+    this.gun.position.set(0.135 * clamp(cam.aspect, 0.6, 1) + Math.sin(this.bob) * 0.009 * sway, -0.135 + Math.abs(Math.cos(this.bob)) * 0.01 * sway - r * 0.05 - this.dip * 0.045, -0.37 + this.kick * 0.055)
+    this.gun.rotation.set(this.kick * 0.26 + r * 0.45, 0.04 + r * 0.3, r * -0.35)
+    this.slide.position.z = SLIDE + this.kick * 0.04
     // The other hand steadies the gun, and fetches the new magazine.
     const swap = p.reloading > 0 ? smooth(0.1, 0.4, 1 - p.reloading / PISTOL.reload) * smooth(0.92, 0.62, 1 - p.reloading / PISTOL.reload) : 0
-    this.mag.position.set(-swap * 0.05, -0.13 - swap * 0.3, 0.02 + swap * 0.08)
-    this.left.position.set(-0.03 - swap * 0.06, -0.035 - swap * 0.36, -0.012 + swap * 0.08); this.left.rotation.set(0, -0.12, swap * 0.3)
-    this.flash -= dt; this.muzzle.visible = this.flash > 0; this.muzzle.rotation.z = Math.random() * 3; this.muzzle.scale.setScalar(0.8 + Math.random() * 0.8)
+    this.mag.position.set(-swap * 0.02, -0.055 - swap * 0.17, 0.012 + swap * 0.05)
+    this.left.position.set(-swap * 0.03, -swap * 0.19, swap * 0.05); this.left.rotation.set(0, 0, swap * 0.25)
+    this.flash -= dt; this.muzzle.visible = this.flash > 0; this.muzzle.rotation.z = Math.random() * 3; this.muzzle.scale.setScalar(0.4 + Math.random() * 0.4)
     surf.uTime.value = this.time
     this.dust.update(this.time, cam, surf.uScreen.value.y, v3().crossVectors(up, this.sunDir).multiplyScalar(0.5).addScaledVector(up, 0.08), this.mote.set(g.phys.planet.def.colors.high).multiplyScalar(1.1), 1 - out)
     cam.updateMatrixWorld()
@@ -529,5 +528,5 @@ export class View {
 /** Half the width of the ground that gets shadows, metres. */
 const REACH = 46
 /** Where the slide rests on the gun. */
-const SLIDE = -0.12
+const SLIDE = -0.07
 const BIT = new THREE.BoxGeometry(1, 1, 1), WHITE = new THREE.Color(0xffffff)

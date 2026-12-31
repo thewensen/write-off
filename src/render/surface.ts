@@ -47,9 +47,9 @@ const toon = (dark: number, light: number, hatch: string) => /* glsl */ `#includ
   #endif`
 
 type Values = Record<string, THREE.IUniform>
-/** The one material every made thing wears. Colour, sheet and finish come from the model itself (see art/kit.ts). */
+/** The one material every made thing wears. `uFlash` lights it up white, `uFill` lifts its shadows so that people stand out. Colour, sheet and finish come from the model itself (see art/kit.ts). */
 export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParameters = {}) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...extra }), mine: Values = { uFlash: { value: 0 }, ...own }
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...extra }), mine: Values = { uFlash: { value: 0 }, uFill: { value: 1 }, ...own }
   m.userData.own = mine
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, surf, mine)
@@ -57,7 +57,7 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
       attribute vec4 aFin; varying vec2 vAt; varying vec4 vFin;`).replace('#include <begin_vertex>', `#include <begin_vertex>
       vAt = uv; vFin = aFin;`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vAt; varying vec4 vFin; uniform float uFlash;${HEAD}`)
+      varying vec2 vAt; varying vec4 vFin; uniform float uFlash, uFill;${HEAD}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec4 sheet = texture(uSkins, vec3(vAt, floor(vFin.x + 0.5)));
       thin = max(0.0, -vFin.w); vec2 hatchAt = vAt * 2.0;
@@ -75,7 +75,7 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
         normal = normalize(normal - (T * rise.x + B * rise.y) * big);
       }`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * max(0.0, vFin.w) * 2.2 + vec3(1.0, 0.95, 0.85) * uFlash;')
-      .replace('#include <lights_fragment_end>', toon(0.05, 0.36, '1.0'))
+      .replace('#include <lights_fragment_end>', toon(0.05, 0.36, '1.0') + '\nreflectedLight.indirectDiffuse *= uFill;')
   }
   m.customProgramCacheKey = () => 'inked'
   return m
@@ -95,7 +95,7 @@ export const outline = (() => {
         #endif
         vec2 dir = (projectionMatrix * vec4(normalMatrix * o, 0.0)).xy * uScreen;
         // Thick up close, thin far away, and never the same width all the way round.
-        float wide = uLine * uScreen.y / 1080.0 * clamp(7.0 / gl_Position.w, 0.38, 1.0) * (0.8 + 0.4 * sin(dot(position, vec3(5.1, 3.7, 4.3))));
+        float wide = uLine * uScreen.y / 1080.0 * clamp(4.5 / gl_Position.w, 0.26, 1.0) * (0.8 + 0.4 * sin(dot(position, vec3(5.1, 3.7, 4.3))));
         gl_Position.xy += dir / max(length(dir), 1e-5) * wide * 2.0 / uScreen * gl_Position.w;
       }`)
   }

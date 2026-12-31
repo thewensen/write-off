@@ -18,13 +18,13 @@ export const MODELS: Record<string, (m: THREE.Material, ink: Ink) => THREE.Objec
       const p = buildGrunt(i, CREWS[0]), g = new THREE.Group(), add = (geo: THREE.BufferGeometry, x: number, y: number, z = 0, rx = 0) => { const o = ink(new THREE.Mesh(geo, m)); o.position.set(x, y, z); o.rotation.x = rx; g.add(o) }
       add(p.head, 0, JOINTS.waist + JOINTS.neck); add(p.torso, 0, JOINTS.waist)
       for (const s of [-1, 1]) { add(p.thigh, s * JOINTS.side, JOINTS.hip); add(p.shin, s * JOINTS.side, JOINTS.hip - JOINTS.knee) }
-      g.position.x = (i - 1) * 1.5; all.add(g)
+      g.position.x = (i - 1) * 1.05; all.add(g)
     }
     return all
   },
   gun: (m, ink) => {
     const p = buildGun(), g = new THREE.Group(), add = (geo: THREE.BufferGeometry, x = 0, y = 0, z = 0) => { const o = ink(new THREE.Mesh(geo, m)); o.position.set(x, y, z); g.add(o) }
-    add(p.frame); add(p.slide, 0, 0.07, -0.12); add(p.right); add(p.mag, 0, -0.13, 0.02); return g
+    add(p.frame); add(p.slide, 0, 0.05, -0.07); add(p.right); add(p.left); add(p.mag, 0, -0.055, 0.012); return g
   },
   ship: (m, ink) => ink(new THREE.Mesh(buildShip(), m)),
 }

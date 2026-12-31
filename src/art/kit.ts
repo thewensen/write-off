@@ -27,11 +27,13 @@ export class Kit {
   private get top() { return this.stack[this.stack.length - 1] }
 
   /** Faces in the part's own space. `mid` is a point inside, so each face can be turned to look outwards. */
-  private put(faces: V3[][], p: Place, mid: V3 | ((face: V3[]) => V3) | null, smoothN?: (v: V3) => V3, light?: (i: number) => number) {
+  private put(faces: V3[][], p: Place, mid: V3 | ((face: V3[]) => V3) | null, smoothN?: ((v: V3) => V3) | 'weld', light?: (i: number) => number) {
     const m = this.top.clone().multiply(matrix(p)), nm = new THREE.Matrix3().getNormalMatrix(m), turned = m.determinant() < 0
     const ou = this.r() * 5, ov = this.r() * 5, size = METRES[this.f.skin], tint = 0.93 + this.r() * 0.14
     const s = v3(p.scale?.[0] ?? 1, p.scale?.[1] ?? 1, p.scale?.[2] ?? 1)
+    const round = smoothN === 'weld' ? weld(faces) : null
     faces.forEach((face, fi) => {
+      const flat = v3().subVectors(face[1], face[0]).cross(v3().subVectors(face[2], face[0])).normalize()
       const e = v3().subVectors(face[1], face[0]), g = v3().subVectors(face[2], face[0]), n = e.cross(g)
       if (n.lengthSq() < 1e-14 && face[3]) n.subVectors(face[2], face[0]).cross(v3().subVectors(face[3], face[0]))
       if (n.lengthSq() < 1e-14) return
@@ -43,7 +45,7 @@ export class Kit {
       const order = face.length === 4 ? [0, 1, 2, 0, 2, 3] : [0, 1, 2]
       if (turned) order.reverse()
       for (const i of order) {
-        const q = v3().copy(face[i]), N = smoothN ? smoothN(face[i]) : v3().copy(n)
+        const q = v3().copy(face[i]), N = round ? round(face[i], flat).multiplyScalar(Math.sign(flat.dot(n)) || 1) : typeof smoothN === 'function' ? smoothN(face[i]) : v3().copy(n)
         const t = v3().copy(q).multiply(s)
         const [u, v] = ax >= ay && ax >= az ? [t.z, t.y] : ay >= az ? [t.x, t.z] : [t.x, t.y]
         this.uv.push(u / size + ou, v / size + ov)
@@ -94,6 +96,20 @@ export class Kit {
     geo.dispose()
     return this.put(faces, p, v3(), p.soft === false || p.bend ? undefined : (q) => v3(q.x / (x * x), q.y / (y * y), q.z / (z * z)).normalize())
   }
+  /**
+   * A rounded body through a pile of ovals: height, half width, half depth, and how far each is pushed sideways and back.
+   * `square` above 2 gives it corners. `shape` can push single points about.
+   */
+  loft(rings: [number, number, number, number?, number?][], seg = 12, p: Place & { square?: number } = {}) {
+    const R = rings.map(([y, rx, rz, cx = 0, cz = 0]) => Array.from({ length: seg }, (_, i) => {
+      const a = ((i + 0.5) / seg) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), k = 2 / (p.square ?? 2), q = v3(cx + Math.sign(c) * Math.abs(c) ** k * rx, y, cz + Math.sign(s) * Math.abs(s) ** k * rz)
+      p.bend?.(q); return q
+    })), faces: V3[][] = []
+    for (let k = 0; k < R.length - 1; k++) for (let i = 0; i < seg; i++) faces.push([R[k + 1][i], R[k + 1][(i + 1) % seg], R[k][(i + 1) % seg], R[k][i]])
+    const last = R[R.length - 1]
+    for (let i = 1; i < seg - 1; i++) faces.push([R[0][0], R[0][i], R[0][i + 1]], [last[0], last[i + 1], last[i]])
+    return this.put(faces, p, null, 'weld')
+  }
   /** A pipe, cable or limb along points, with a radius at each. */
   tube(pts: [number, number, number][], rad: number | number[], seg = 7, p: Place = {}) {
     const c = pts.map((q) => v3(...q)), faces: V3[][] = [], rings: V3[][] = []
@@ -109,7 +125,7 @@ export class Kit {
     for (let i = 0; i < rings.length - 1; i++) for (let k = 0; k < seg; k++) { faces.push([rings[i][k], rings[i][(k + 1) % seg], rings[i + 1][(k + 1) % seg], rings[i + 1][k]]); mids.push(c[i].clone().lerp(c[i + 1], 0.5)) }
     for (const e of [0, rings.length - 1]) for (let k = 1; k < seg - 1; k++) { faces.push([rings[e][0], rings[e][k], rings[e][k + 1]]); mids.push(c[e ? e - 1 : 1]) }
     const inside = new Map(faces.map((f, i) => [f, mids[i]]))
-    return this.put(faces, p, (f) => inside.get(f)!)
+    return this.put(faces, p, (f) => inside.get(f)!, seg > 7 ? 'weld' : undefined)
   }
   /** A flat shape cut out of a sheet: outline in x and y (convex), thickness in z. `bend` may curve it, but must not mirror it. */
   plate(outline: P2[], thick: number, p: Place & { cut?: number } = {}) {
@@ -132,7 +148,7 @@ export class Kit {
     const g = new THREE.BufferGeometry(), set = (n: string, a: number[], k: number) => g.setAttribute(n, new THREE.Float32BufferAttribute(a, k))
     set('position', this.pos, 3); set('normal', this.nor, 3); set('color', this.col, 3); set('uv', this.uv, 2); set('aFin', this.fin, 4)
     // One shared outward direction per corner, so the ink outline does not tear open at sharp edges.
-    const sum = new Map<string, V3>(), key = (i: number) => `${this.pos[i].toFixed(3)},${this.pos[i + 1].toFixed(3)},${this.pos[i + 2].toFixed(3)}`
+    const sum = new Map<string, V3>(), key = (i: number) => `${this.pos[i].toFixed(4)},${this.pos[i + 1].toFixed(4)},${this.pos[i + 2].toFixed(4)}`
     for (let i = 0; i < this.pos.length; i += 3) { const k = key(i), s = sum.get(k) ?? v3(); s.add(v3(this.nor[i], this.nor[i + 1], this.nor[i + 2])); sum.set(k, s) }
     const out: number[] = []
     for (let i = 0; i < this.pos.length; i += 3) { const s = v3().copy(sum.get(key(i))!).normalize(); out.push(s.x, s.y, s.z) }
@@ -140,6 +156,12 @@ export class Kit {
     g.computeBoundingSphere()
     return g
   }
+}
+/** Rounds off gentle corners between faces that share points, and keeps sharp ones. */
+function weld(faces: V3[][]) {
+  const at = new Map<V3, V3[]>()
+  for (const f of faces) { const n = v3().subVectors(f[1], f[0]).cross(v3().subVectors(f[2], f[0])); if (n.lengthSq() < 1e-16) continue; n.normalize(); for (const q of f) { const l = at.get(q); if (l) l.push(n); else at.set(q, [n]) } }
+  return (q: V3, n: V3) => { const s = v3(); for (const o of at.get(q) ?? [n]) if (o.dot(n) > 0.55) s.add(o); return s.lengthSq() ? s.normalize() : s.copy(n) }
 }
 function matrix(p: Place) {
   return new THREE.Matrix4().compose(v3(...(p.at ?? [0, 0, 0])), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(p.rot ?? [0, 0, 0]))), v3(...(p.scale ?? [1, 1, 1])))
