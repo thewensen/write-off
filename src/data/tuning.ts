@@ -14,6 +14,7 @@ export const HOOK = { range: 34, speed: 23, pull: 85, near: 2.3, time: 1.5, rest
 /** Repossess: take what they are using, use it, throw it. */
 export const REPO = { range: 12, cone: 0.3, rest: 8, hold: 6, spare: 5, throwSpeed: 36, throwDamage: 170, blast: 2.6, plateShield: 40, shield: 12 }
 
+import type { Element, Legend } from './guns'
 export type GunId = 'pistol' | 'shotgun' | 'rifle' | 'scatter' | 'rail' | 'carbine'
 export type GunType = 'pistol' | 'shotgun' | 'rifle' | 'launcher'
 /** What a gun looks like: its type, who made it, and which of the interchangeable parts it has. */
@@ -26,6 +27,12 @@ export interface GunDef {
   spread: number; bloom: number; bloomMax: number; bloomDecay: number; kick: number; shake: number
   /** Shots go through enemies. */
   through?: boolean
+  // What makes one gun behave unlike another. See src/sim/gunplay.ts.
+  ramp?: boolean; bounce?: boolean; price?: number; charge?: number; sticky?: boolean; burst?: number
+  shell?: { speed: number; blast: number; split?: number }; blast0?: number
+  element?: Element; legend?: Legend
+  /** Seconds to get it up. */
+  swap?: number
 }
 export const GUNS: Record<GunId, GunDef> = {
   pistol: { name: 'Standard Issue', look: { type: 'pistol', maker: 0, barrel: 0, grip: 0, sight: 0, mag: 0 }, damage: 22, pellets: 1, crit: 2.3, rate: 5.6, mag: 12, reload: 1.05, range: 260, fade: [40, 120], spread: 0.004, bloom: 0.012, bloomMax: 0.045, bloomDecay: 0.12, kick: 0.017, shake: 0.16 },
@@ -36,6 +43,7 @@ export const GUNS: Record<GunId, GunDef> = {
   rail: { name: 'Stolen long gun', damage: 190, pellets: 1, crit: 1.5, rate: 1.5, mag: 99, reload: 1, range: 400, fade: [400, 500], spread: 0, bloom: 0, bloomMax: 0, bloomDecay: 1, kick: 0.05, shake: 0.6, through: true },
   carbine: { name: 'Stolen carbine', damage: 25, pellets: 1, crit: 2, rate: 11, mag: 99, reload: 1, range: 200, fade: [40, 100], spread: 0.01, bloom: 0.003, bloomMax: 0.02, bloomDecay: 0.1, kick: 0.008, shake: 0.12 },
 }
+export const LAUNCHER: GunDef = { name: 'Return to Sender', damage: 105, pellets: 1, crit: 1.6, rate: 1.25, mag: 4, reload: 1.8, range: 200, fade: [60, 90], spread: 0.004, bloom: 0.01, bloomMax: 0.03, bloomDecay: 0.1, kick: 0.05, shake: 0.6, shell: { speed: 38, blast: 3.6 } }
 /** Nothing at all, before the first locker. */
 export const HANDS: GunDef = { ...GUNS.pistol, name: 'Empty hands', look: undefined, mag: 0, damage: 0, fade: [0, 1] }
 export const SLOTS: GunId[] = ['pistol', 'shotgun', 'rifle']

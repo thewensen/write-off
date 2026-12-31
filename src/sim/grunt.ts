@@ -32,6 +32,18 @@ export class Grunt implements Walker {
   facing: V3
   readonly def: FoeDef
   health: number
+  /** Full health, and a shield somebody else gave it. */
+  most: number; shield = 0
+  robbed = false
+  /** Somebody with a name, and better things. */
+  named = ''
+  /** How hard it hits. */
+  hits = 1
+  ember = 0
+  /** Seconds left on fire, and damage a second. */
+  burning = 0; burn = 0
+  /** How much of its plate is left. */
+  tough = 1
   mood: Mood = 'idle'
   crouch = 0
   flinch = 0
@@ -62,7 +74,7 @@ export class Grunt implements Walker {
   private stuck = 0
 
   constructor(readonly id: number, readonly kind: FoeId, pos: V3, readonly covers: V3[], private rng: Rng) {
-    this.def = FOES[kind]; this.health = this.def.health; this.door = kind === 'doorman'
+    this.def = FOES[kind]; this.health = this.most = this.def.health; this.door = kind === 'doorman'
     this.pos.copy(pos); this.home = pos.clone(); this.up.copy(pos).normalize()
     this.facing = anyTangent(this.up).applyAxisAngle(this.up, rng() * 6.28)
     this.t = rng() * 2; this.strafe = rng() < 0.5 ? 1 : -1
@@ -87,9 +99,15 @@ export class Grunt implements Walker {
   rob() {
     const what = this.has
     if (what === 'door') this.door = false; else if (what === 'plate') this.plate = false; else if (what === 'gun') this.armed = false
+    this.robbed = true; this.took = what
     this.awake = true; this.flinch = 1; this.set('scramble', FOE.scramble)
     return what
   }
+  private took: 'door' | 'plate' | 'gun' | null = null
+  /** It gets back what you took. */
+  giveBack() { const w = this.took; if (!w) return false; this.took = null; this.robbed = false; if (w === 'door') this.door = true; else if (w === 'plate') this.plate = true; else this.armed = true; return true }
+  /** Stronger the further you get. */
+  grow(k: number) { this.health *= k; this.most *= k }
   private set(m: Mood, t = 0) {
     this.mood = m; this.t = t
     if (m === 'toCover') this.spot = null

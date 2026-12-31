@@ -3,15 +3,18 @@ import { flatten, v3, type V3 } from '../core/math'
 import { makeRng, range } from '../core/rng'
 import { PLANETS, SLOTS_AT, type PlanetDef } from '../data/planets'
 import { BARKS } from '../data/barks'
-import { ASSIST, FOE, PAUSE, PLAYER, REPO, SHIP, type FoeId, type GunDef } from '../data/tuning'
+import { ASSIST, FOE, PAUSE, PLAYER, REPO, SHIP, type FoeId } from '../data/tuning'
 import type { Style } from '../data/arena'
 import { PlanetPhysics } from '../world/physics'
 import { Planet } from '../world/planet'
 import { Arena } from './arena'
 import { Grunt, coverSpots } from './grunt'
 import { PRESSES, noInput, type Input } from './input'
-import { Player, issue, type Loot, type Moved } from './player'
+import { Player, carry, issue, type Loot, type Moved } from './player'
 import { Ship } from './ship'
+import { BURN, DROPS, ELEMENTS, type Element, type Luck } from '../data/guns'
+import { Gunplay } from './gunplay'
+import { power, roll, worth, type Recipe, type Want } from './loot'
 import { Story, type Mission, type Spot } from './story'
 import { Talk, type Who } from './talk'
 import type { Thing } from './things'
@@ -23,8 +26,10 @@ export interface Bullet { pos: V3; vel: V3; life: number; damage: number; kind: 
 export interface Thrown { pos: V3; vel: V3; life: number; loot: Loot }
 /** Things that happened this tick, for the picture and the sound to react to. Positions are global. */
 export type GameEvent =
-  | { type: 'shot'; from: V3; to: V3; solid: boolean; first: boolean }
-  | { type: 'hit'; at: V3; damage: number; crit: boolean; kill: boolean; id: number; weak: boolean }
+  | { type: 'shot'; from: V3; to: V3; solid: boolean; first: boolean; bounced?: boolean; element?: Element }
+  | { type: 'boom'; at: V3; size: number; element?: Element } | { type: 'meteor'; at: V3 } | { type: 'charged' } | { type: 'marked'; at: V3 } | { type: 'returned'; at: V3 }
+  | { type: 'cash'; at: V3; n: number } | { type: 'drop'; at: V3; rarity: number } | { type: 'took'; gun: Recipe } | { type: 'sold'; n: number } | { type: 'mended'; gun: Recipe } | { type: 'bench' }
+  | { type: 'hit'; at: V3; damage: number; crit: boolean; kill: boolean; id: number; weak: boolean; element?: Element }
   | { type: 'blocked'; at: V3 }
   | { type: 'enemyShot'; at: V3; kind: FoeId; armed: boolean; first: boolean } | { type: 'windup'; at: V3; kind: FoeId; armed: boolean }
   | { type: 'hurt'; from: V3; shield: boolean } | { type: 'died' } | { type: 'respawn' }
@@ -67,10 +72,19 @@ export class Game {
   assist = false
   /** Shoot by itself while an enemy is on the crosshair. Touch screens only. */
   autoFire = false
-  private rng = makeRng('combat')
+  readonly guns = new Gunplay(this)
+  /** Money. Lowball guns shoot it. */
+  cash = 40
+  /** How far along you are. Enemies and new guns grow with it. */
+  level = 1
+  /** Guns you own but do not carry. */
+  pack: Recipe[] = []
+  /** Your full health. */
+  get most() { return PLAYER.health }
   private stride = 0
   private late = noInput()
-  private shotBy = new Set<Grunt>()
+  /** Who this pull of the trigger has hit, and who has paid for it. */
+  readonly shotBy = new Set<Grunt>(); readonly paid = new Set<Grunt>()
 
   constructor() {
     this.bodies = PLANETS.map((d) => new PlanetPhysics(new Planet(d)))
@@ -142,7 +156,7 @@ export class Game {
       const d = mid.clone().addScaledVector(side.clone().applyAxisAngle(up, rng() * 6.28), Math.sqrt(rng()) * spread * (1 + i / 40)).normalize(), pos = d.clone().multiplyScalar(phys.planet.ground(d))
       if (phys.nearest(pos.clone().addScaledVector(d, 0.9)) < 0.8 || made.some((g) => g.pos.distanceTo(pos) < 2.2)) continue
       const g = new Grunt(this.ids++, kind.replace('+', '') as FoeId, pos, covers, makeRng(this.ids))
-      g.group = group; g.plate = kind.endsWith('+'); g.awake = !!o.awake; g.camp = !o.awake
+      g.group = group; g.plate = kind.endsWith('+'); g.awake = !!o.awake; g.camp = !o.awake; g.grow(power(this.level)); g.hits = 1 + Math.min(0.6, (this.level - 1) * 0.035)
       if (o.drop) { g.arrive = 0.8 + made.length * 0.25; if (b === this.body) this.events.push({ type: 'arrive', at: pos.clone().add(phys.planet.center) }) }
       made.push(g); this.grunts[b].push(g); break
     }
@@ -169,7 +183,7 @@ export class Game {
     for (const t of this.things) {
       if (t.body !== this.body || t.gone || t.spent || !t.verb || t.auto) continue
       const d = t.pos.distanceTo(p.pos)
-      if (d > t.reach) continue
+      if (d > t.reach || (t.gun && this.fighting && d > 1.7)) continue
       const s = d + aim.angleTo(t.pos.clone().addScaledVector(t.up, t.high).sub(eye)) * 2
       if (s < score && s < t.reach + 2.4) { score = s; best = t }
     }
@@ -213,6 +227,7 @@ export class Game {
     this.enemies(dt)
     this.moveBullets(dt)
     this.moveThrown(dt)
+    this.guns.tick(dt)
     if (this.arena.on) this.arena.tick(inp, dt)
     else this.story.tick(dt)
     this.talk.tick(dt)
@@ -224,14 +239,14 @@ export class Game {
     p.timers(dt)
     if (live && p.loot?.spent) this.events.push({ type: 'spent' })
     if (p.down > 0 && (p.down -= dt) <= 0) { p.down = 0; p.dead = PLAYER.respawn; p.loot = null; this.events.push({ type: 'died' }); return }
-    if (this.autoFire && !inp.fire && this.onCrosshair()) inp.fire = true
+    if (this.autoFire && !inp.fire && this.onCrosshair()) inp.fire = this.guns.auto()
     for (const how of p.move(inp, this.phys, this.phys.planet.def.gravity, dt)) this.events.push({ type: 'moved', how })
     if (p.landed > 3) this.events.push({ type: 'land', speed: p.landed })
     if (p.grounded && !p.sliding && !p.down) {
       this.stride += flatten(p.vel.clone(), p.up).length() * dt
       if (this.stride > 2.5) { this.stride = 0; this.events.push({ type: 'step' }) }
     }
-    for (const t of this.things) if (t.body === this.body && !t.gone) { t.age += dt; if (t.auto && !t.spent && t.pos.distanceTo(p.pos) < t.reach) { t.spent = true; this.useThing(t) } }
+    for (const t of this.things) if (t.body === this.body && !t.gone) { t.age += dt; if (t.gun && t.age > DROPS.keep && t.pos.distanceTo(p.pos) > 12) { t.gone = true; this.cash += Math.round(worth(t.gun) / 2); continue } if (t.auto && !t.spent && t.pos.distanceTo(p.pos) < t.reach) { t.spent = true; this.useThing(t) } }
     const thing = inp.interact ? this.nearThing() : null
     if (thing) this.useThing(thing)
     else if (inp.interact && this.nearShip() && !p.down) {
@@ -241,15 +256,15 @@ export class Game {
     }
     if (inp.swap && !p.stolen) {
       const to = inp.swap < 0 ? (p.slot + 1) % p.guns.length : inp.swap - 1
-      if (to !== p.slot && to < p.guns.length) { p.slot = to; p.reloading = 0; p.raising = 0.22; p.bloom = 0; this.events.push({ type: 'swap' }) }
+      if (to !== p.slot && to < p.guns.length) { p.slot = to; p.reloading = 0; p.raising = p.gun.swap ?? 0.22; p.bloom = 0; this.guns.charge = this.guns.heat = 0; this.events.push({ type: 'swap' }) }
     }
     if (inp.grab) this.grab()
-    this.gun(inp, dt)
+    this.guns.trigger(inp, dt)
   }
 
   /** How far a gun is worth firing without being told to. */
   private get reach() { return Math.min(ASSIST.range, this.player.gun.fade[1] * 1.05) }
-  private get foes() { return this.grunts[this.body].filter((g) => g.real) }
+  get foes() { return this.grunts[this.body].filter((g) => g.real) }
 
   /** The enemy nearest the crosshair, if it is close to it and in view. */
   assistTarget(): V3 | null {
@@ -265,62 +280,32 @@ export class Game {
     return best
   }
 
-  private gun(inp: Input, dt: number) {
-    const p = this.player, h = p.held, d = h.def
-    if (p.empty) return
-    if (p.reloading > 0) {
-      if (p.stolen) { p.reloading = 0; return }
-      if ((p.reloading -= dt) <= 0) { h.ammo = d.mag; this.events.push({ type: 'reloaded' }) }
-      return
-    }
-    if (!p.stolen && ((inp.reload && h.ammo < d.mag) || (h.ammo === 0 && p.cooldown <= 0))) { p.reloading = d.reload; this.events.push({ type: 'reload' }); return }
-    if (!inp.fire || p.cooldown > 0 || p.raising > 0) return
-    p.cooldown = 1 / d.rate; h.ammo--
-    const aim = p.aim(), eye = p.eye(), help = this.assistTarget()
-    // A shot already on target is left alone, so heads can still be aimed for.
-    if (help && !this.onFoe(eye, aim)) aim.lerp(help, ASSIST.bend).normalize()
-    const right = v3().crossVectors(p.facing, p.up), s = d.spread + p.bloom
-    this.shotBy.clear()
-    for (let i = 0; i < d.pellets; i++) {
-      const a = this.rng() * 6.28, r = Math.sqrt(this.rng()) * s
-      this.fire(eye, aim.clone().addScaledVector(right, Math.cos(a) * r).addScaledVector(p.up, Math.sin(a) * r).normalize(), d, i === 0)
-    }
-    p.bloom = Math.min(d.bloomMax, p.bloom + d.bloom)
-    p.pitch = Math.min(1.5, p.pitch + d.kick); p.recoil += d.kick
-    p.look(range(this.rng, -0.3, 0.3) * d.kick, 0)
-    for (const g of this.grunts[this.body]) if (g.pos.distanceTo(p.pos) < FOE.hear * 0.6) g.awake = true
-  }
-
-  /** One line of fire. */
-  private fire(eye: V3, dir: V3, gun: GunDef, first: boolean) {
-    const wall = Math.min(this.phys.ray(eye, dir, gun.range), gun.range), solid = wall < gun.range
-    const line = this.foes.map((g) => ({ g, ...this.meets(eye, dir, g) })).filter((h) => h.d < wall).sort((a, b) => a.d - b.d)
-    let end = wall, stopped = false
-    const at = (d: number) => v3().copy(eye).addScaledVector(dir, d).add(this.center)
-    for (const { g, d, crit } of line) {
-      if (g.blocks(dir) && !gun.through) { end = Math.max(0, d - 0.3); stopped = true; this.events.push({ type: 'blocked', at: at(end) }); g.flinch = Math.max(g.flinch, 0.3); break }
-      const far = d <= gun.fade[0] ? 1 : Math.max(0.33, 1 - (0.67 * (d - gun.fade[0])) / (gun.fade[1] - gun.fade[0]))
-      this.damage(g, gun.damage * far * (crit ? gun.crit : 1), dir, at(d), crit)
-      if (!gun.through) { end = d; stopped = true; break }
-    }
-    this.events.push({ type: 'shot', from: eye.clone().add(this.center), to: at(end), solid: solid && !stopped, first })
-  }
-
   /** Every way of hurting an enemy ends here. */
-  damage(g: Grunt, n: number, dir: V3, at: V3, crit = false, how?: Style) {
+  damage(g: Grunt, n: number, dir: V3, at: V3, crit = false, how?: Style, el?: Element, quiet = false) {
     if (!g.real) return
-    const plated = g.plate && !crit && !how
-    n = Math.max(1, Math.round(n * (plated ? FOE.plate : 1) * (g.mood === 'scramble' ? FOE.scrambleHurt : 1)))
+    const E = el && ELEMENTS[el], plated = g.plate && !crit && !how
+    n *= (plated ? Math.min(1, FOE.plate * (E?.armor ?? 1)) : 1) * (g.mood === 'scramble' ? FOE.scrambleHurt : 1)
+    if (g.plate && el === 'corrode' && (g.tough -= n / 90) <= 0) g.plate = false
+    if (g.shield > 0) { // somebody is vouching for it
+      const s = Math.min(g.shield, n * (E?.shield ?? 1)); g.shield -= s
+      this.events.push({ type: 'blocked', at }); n -= s / (E?.shield ?? 1)
+      if (n < 1) return
+    }
+    if (E) n *= E.flesh
+    if (el === 'burn' && !quiet) { g.burning = BURN.time; g.burn = Math.max(g.burn * 0.6, (n * BURN.part) / BURN.time) }
+    n = Math.max(1, Math.round(n))
     g.hurt(n)
     const push = this.shotBy.has(g) ? 0.5 : 1.6
     this.shotBy.add(g)
     g.vel.addScaledVector(dir, g.alive ? push : 7)
     const kill = !g.alive
-    this.pause = Math.max(this.pause, kill ? PAUSE.kill : how === 'thrown' ? PAUSE.slam : crit ? PAUSE.crit : PAUSE.hit)
-    this.events.push({ type: 'hit', at, damage: n, crit, kill, id: g.id, weak: plated })
+    if (!quiet) this.pause = Math.max(this.pause, kill ? PAUSE.kill : how === 'thrown' ? PAUSE.slam : crit ? PAUSE.crit : PAUSE.hit)
+    this.events.push({ type: 'hit', at, damage: n, crit, kill, id: g.id, weak: plated, element: el })
     if (!kill) return
     const p = this.player, styles: Style[] = how ? [how] : p.stolen ? ['stolen'] : []
     this.kills++
+    const made = p.held.made; if (made && !how) { made.kills++; const w = this.phys.planet.def.name; if (!made.worlds.includes(w)) made.worlds.push(w) }
+    this.reward(g)
     if (crit) styles.push('head')
     if (p.hook) styles.push('hook'); else if (p.sliding) styles.push('slide'); else if (!p.grounded) styles.push('air')
     if (g.pos.distanceTo(p.pos) < 3.2 && !how) styles.push('close')
@@ -330,8 +315,54 @@ export class Game {
     this.grunts[this.body].forEach((o) => (o.awake = true))
   }
 
+  dropDice = makeRng('drops')
+  /** What somebody leaves behind. */
+  private reward(g: Grunt) {
+    if (this.arena.on) return
+    const at = g.pos.clone().add(this.center), rng = this.dropDice
+    this.earn(Math.round(range(rng, DROPS.cash[0], DROPS.cash[1]) * power(this.level) * (g.named ? 6 : 1)), at)
+    if (g.named) this.drop(g.pos, { luck: 'named' })
+    else if (rng() < DROPS.gun) this.drop(g.pos, {})
+  }
+  earn(n: number, at: V3) { this.cash += n; this.events.push({ type: 'cash', at, n }) }
+  private rolls = 0
+  /** Lay a gun on the ground. */
+  drop(pos: V3, want: Want & { gun?: Recipe }, seed = `${this.phys.planet.def.seed}-${this.kills}-${this.rolls++}`) {
+    const gun = want.gun ?? roll(seed, Math.max(1, this.level + (this.dropDice() < 0.3 ? 1 : 0)), want), t = this.thing('drop-' + seed, 'gun', () => pos, { verb: 'Take', reach: 2.4, high: 0.5, gun, turn: this.dropDice() * 6, use: (g, t) => { t.gone = true; g.take(gun) } })
+    t.body = this.body; this.events.push({ type: 'drop', at: t.pos.clone().add(this.center), rarity: gun.rarity })
+    return t
+  }
+  /** Pick a gun up: into an empty hand if you have one, or in place of the one you hold. */
+  take(gun: Recipe) {
+    const p = this.player
+    if (p.guns.length < 3) { p.guns.push(carry(gun)); p.slot = p.guns.length - 1 } else { const old = p.guns[p.slot].made!; p.guns[p.slot] = carry(gun); this.stash(old) }
+    p.reloading = 0; p.raising = 0.3; this.guns.charge = this.guns.heat = 0
+    this.events.push({ type: 'took', gun })
+  }
+  /** Into the backpack. When it is full, the least useful one is sold. */
+  stash(gun: Recipe) {
+    this.pack.push(gun)
+    if (this.pack.length > DROPS.pack) { const w = [...this.pack].sort((a, b) => worth(a) + a.kills * 3 - worth(b) - b.kills * 3)[0]; this.sell(this.pack.indexOf(w)) }
+  }
+  sell(i: number) { const [g] = this.pack.splice(i, 1); if (g) { this.cash += worth(g); this.events.push({ type: 'sold', n: worth(g) }) } }
+  /** Swap a carried gun for one in the backpack. */
+  equip(i: number, slot: number) {
+    const p = this.player, [n] = this.pack.splice(i, 1)
+    if (!n) return
+    const old = p.guns[slot]?.made; if (slot < p.guns.length) p.guns[slot] = carry(n); else p.guns.push(carry(n))
+    if (old) this.pack.splice(i, 0, old)
+    p.reloading = 0
+  }
+  get cratePrice() { return Math.round(DROPS.crate * power(this.level)) }
+  /** Odalys sells what she cannot be bothered to open. */
+  buyCrate() { if (this.cash < this.cratePrice) return; this.cash -= this.cratePrice; this.stash(roll(`crate-${this.kills}-${this.rolls++}-${this.cash}`, this.level + 1, { luck: 'chest' })) }
+  /** A box with guns in it. */
+  chest(id: string, s: Spot, n = 1, luck: Luck = 'chest', o: Partial<Thing> & { turn?: number } = {}) {
+    return this.thing(id, 'chest', s, { verb: 'Open', ...o, use: (g, t) => { t.spent = true; g.earn(Math.round(20 * power(g.level)), t.pos.clone().add(g.bodies[t.body].planet.center)); for (let i = 0; i < n; i++) g.drop(t.pos.clone().addScaledVector(t.facing, 1.3).addScaledVector(v3().crossVectors(t.facing, t.up), (i - (n - 1) / 2) * 1.2), { luck }, `${t.id}-${g.phys.planet.def.seed}-${i}`); o.use?.(g, t) } })
+  }
+
   /** Where a line meets an enemy, and whether it is the head. */
-  private meets(eye: V3, dir: V3, g: Grunt) {
+  meets(eye: V3, dir: V3, g: Grunt) {
     const h = raySphere(eye, dir, g.head(), 0.27)
     const b = Math.min(raySphere(eye, dir, g.chest(), 0.46), raySphere(eye, dir, g.chest().addScaledVector(g.up, -0.5 + g.crouch * 0.2), 0.42), raySphere(eye, dir, g.pos.clone().addScaledVector(g.up, 0.3), 0.32))
     return { d: Math.min(h, b), crit: h <= b + 0.12 && h < Infinity }
@@ -400,7 +431,7 @@ export class Game {
     return this.foes.some((g) => g.pos.distanceTo(eye) < far && (this.player.gun.through || !g.blocks(aim)) && this.onFoe(eye, aim, [g]) && this.phys.sees(eye, g.chest()))
   }
 
-  private onFoe(eye: V3, dir: V3, among = this.foes) {
+  onFoe(eye: V3, dir: V3, among = this.foes) {
     return among.some((g) => Math.min(raySphere(eye, dir, g.head(), 0.27), raySphere(eye, dir, g.chest(), 0.46)) < Infinity)
   }
 
@@ -412,12 +443,13 @@ export class Game {
     for (const g of all) {
       if (!g.alive) { g.gone += dt; continue }
       if (g.pos.distanceTo(pos) > 260) continue // too far to matter
+      if (g.burning > 0) { g.burning -= dt; g.ember += dt; if (g.ember > 0.5) { g.ember = 0; this.shotBy.add(g); this.damage(g, g.burn * 0.5, g.up, g.chest().add(this.center), false, undefined, 'burn', true); if (!g.alive) continue } }
       if (g.arrive > 0) { g.arrive -= dt; continue }
       const w = g.windup, shots = g.think(phys, gravity, target, all, dt)
       if (w <= 0 && g.windup > 0) this.events.push({ type: 'windup', at: g.head().add(this.center), kind: g.kind, armed: g.armed })
       shots.forEach((s, i) => {
         const at = g.head().addScaledVector(g.up, -0.25).addScaledVector(s.dir, 0.7)
-        this.bullets.push({ pos: at, vel: s.dir.multiplyScalar(s.speed), life: 3, damage: s.damage, kind: g.kind })
+        this.bullets.push({ pos: at, vel: s.dir.multiplyScalar(s.speed), life: 3, damage: s.damage * g.hits, kind: g.kind })
         this.events.push({ type: 'enemyShot', at: at.clone().add(this.center), kind: g.kind, armed: g.armed, first: i === 0 })
       })
       if (g.awake) for (const o of all) if (!o.awake && o.pos.distanceTo(g.pos) < 14) o.awake = true
@@ -446,9 +478,11 @@ export class Game {
     })
   }
 
-  hurtPlayer(n: number, from: V3) {
+  /** `own` marks what you did to yourself: that never finishes you. */
+  hurtPlayer(n: number, from: V3, own = false) {
     const p = this.player
     if (p.dead > 0 || p.down > 0) return
+    if (own) n = Math.min(n, Math.max(0, p.shield + p.health - 5))
     const shield = p.shield > 0
     this.events.push({ type: 'hurt', from, shield })
     if (p.hurt(n)) { p.health = 0; p.down = PLAYER.down; p.hook = null; p.sliding = false; p.dashing = 0; this.events.push({ type: 'down' }) }
@@ -465,7 +499,7 @@ export class Game {
     if (was === 'landing' && s.state === 'parked') this.events.push({ type: 'touchdown' })
     if (s.bump > bump) this.events.push({ type: 'bump' })
     const b = this.nearestBody(s.pos)
-    if (b !== this.body) { this.body = b; this.bullets = [] }
+    if (b !== this.body) { this.body = b; this.bullets = []; this.guns.clear() }
   }
 
   private exit() {
@@ -484,7 +518,7 @@ export class Game {
 
   private respawn() {
     const p = this.player, safe = this.story.safe
-    p.heal(); this.bullets = []; this.thrown = []
+    p.heal(); this.bullets = []; this.thrown = []; this.guns.clear()
     // Without a ship, or far from it, you wake up at the last place that was safe.
     if (safe && this.body === this.job && (!this.shipOpen || this.ship.pos.distanceTo(safe.clone().add(this.center)) > 260)) p.place(safe, p.facing)
     else this.exit()
@@ -506,7 +540,7 @@ export class Game {
 /** Who lives in a camp, in order of arrival. */
 const CAMP: FoeId[] = ['rusher', 'longshot', 'doorman', 'rusher', 'rusher']
 
-function raySphere(o: V3, d: V3, c: V3, r: number): number {
+export function raySphere(o: V3, d: V3, c: V3, r: number): number {
   const m = v3().subVectors(o, c), b = m.dot(d), q = m.lengthSq() - r * r
   if (q > 0 && b > 0) return Infinity
   const disc = b * b - q

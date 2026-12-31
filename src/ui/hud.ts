@@ -4,6 +4,8 @@ import type { Who } from '../sim/talk'
 import { WORDS } from '../data/words'
 import { clamp, v3, type V3 } from '../core/math'
 import type { Game, GameEvent } from '../sim/game'
+import { CHARGE, ELEMENTS, MAKERS, RAMP } from '../data/guns'
+import { card } from './guns'
 import type { View } from '../render/view'
 
 const NAMES: Record<Who, string> = { fp: 'Fine Print', od: 'Odalys', dez: 'Dez', pell: 'Lucian Pell', you: 'You', gang: 'Somebody', tape: 'Recording' }
@@ -34,7 +36,7 @@ export class Hud {
       for (const b of $('mark').children) (b as HTMLElement).style.background = e.kill ? '#ff5a3c' : e.crit ? '#ffe14a' : '#fff'
       // Pellets that land together are one number.
       const near = this.nums.find((n) => n.id === e.id && n.t < 0.05), el = near?.el ?? document.createElement('div'), sum = (near?.sum ?? 0) + e.damage
-      el.className = e.crit ? 'num crit' : e.weak ? 'num weak' : 'num'; el.textContent = e.crit ? `${sum}!` : e.weak ? `${sum} plate` : `${sum}`
+      el.style.color = e.element && !e.crit ? ELEMENTS[e.element].css : ''; el.className = e.crit ? 'num crit' : e.weak ? 'num weak' : 'num'; el.textContent = e.crit ? `${sum}!` : e.weak ? `${sum} plate` : `${sum}`
       if (near) near.sum = sum; else { $('hud').append(el); this.nums.push({ el, at: e.at.clone(), t: 0, id: e.id, sum }) }
     }
     if (e.type === 'blocked' && !this.nums.some((n) => n.id === -1 && n.t < 0.3)) { const el = document.createElement('div'); el.className = 'num weak'; el.textContent = 'blocked'; $('hud').append(el); this.nums.push({ el, at: e.at.clone(), t: 0, id: -1, sum: 0 }) }
@@ -46,6 +48,9 @@ export class Hud {
       $('feed').prepend(el); this.feed.push({ el, t: 0 })
     }
     if (e.type === 'hurt') { this.hurt = e.shield ? 0.45 : 0.9; this.from = e.from.clone() }
+    if (e.type === 'took') this.say(`${e.gun.name}. ${MAKERS[e.gun.maker].does}`, 3)
+    if (e.type === 'sold') this.say(`Backpack full. Sold one for ${e.n} coins.`)
+    if (e.type === 'returned') this.say('They get it back.')
     if (e.type === 'noSpot') this.say('Nowhere flat to land here. Try a bit further on.')
     if (e.type === 'memory') { this.memory = 5.5; $('memory').textContent = e.text; $('memory').hidden = false }
   }
@@ -83,6 +88,21 @@ export class Hud {
     if ((this.banner -= dt) <= 0) $('banner').hidden = true
     $('banner').style.opacity = String(clamp(this.banner * 3, 0, 1))
     this.feed = this.feed.filter((f) => { f.t += dt; f.el.style.opacity = String(clamp((2.6 - f.t) * 2, 0, 1)); if (f.t > 2.6) f.el.remove(); return f.t <= 2.6 })
+  }
+
+  private seen: unknown; private seenOld: unknown; private coins = -1
+  /** The gun at your feet, your money, and the ring round the crosshair for guns that charge or lose their temper. */
+  private loot(_dt: number) {
+    const { g } = this, p = g.player, t = g.nearThing(), gun = t?.gun, old = p.guns.length < 3 ? undefined : p.guns[p.slot]?.made
+    $('card').hidden = !gun || g.talk.asking !== null
+    if (gun && (gun !== this.seen || old !== this.seenOld)) { this.seen = gun; this.seenOld = old; $('card').innerHTML = card(gun, old ?? p.held.made, true) }
+    if (g.cash !== this.coins) { this.coins = g.cash; $('cash').textContent = `${g.cash} coins` }
+    $('cash').hidden = g.aboard || p.empty || g.arena.on && !p.gun.price
+    const d = p.gun, on = !g.aboard && !p.dead && ((d.charge && g.guns.charge > 0) || (d.ramp && g.guns.heat > 0.25)), ring = $('ring'); ring.hidden = !on
+    if (!on) return
+    const c = g.guns.charge, k = d.charge ? c / CHARGE.most : g.guns.heat / RAMP.burst, good = c >= CHARGE.from && c <= CHARGE.to
+    ring.style.setProperty('--p', `${k * 100}%`); ring.style.setProperty('--c', d.charge ? (good ? '#ffd23a' : '#fff') : k > 0.8 ? '#ff4a2a' : '#ff9a3a')
+    ring.style.setProperty('--at', `${(CHARGE.from / CHARGE.most) * 360}deg`); (ring.firstElementChild as HTMLElement).hidden = !d.charge
   }
 
   private shown: unknown = null
@@ -137,7 +157,7 @@ export class Hud {
     $('shield').style.width = `${Math.min(100, (p.shield / PLAYER.shield) * 100)}%`; $('health').style.width = `${Math.max(0, p.health / PLAYER.health) * 100}%`
     if (p.empty) this.two('ammo', '', '')
     else if (p.stolen) this.two('ammo', `${Math.ceil(p.loot!.left)}s`, p.gun.name)
-    else this.two('ammo', p.reloading > 0 ? '…' : `${p.held.ammo}`, p.reloading > 0 ? 'Reloading' : `of ${p.gun.mag}  ${p.gun.name}`)
+    else this.two('ammo', p.reloading > 0 ? '…' : p.gun.price ? `${g.cash}` : `${p.held.ammo}`, p.reloading > 0 ? 'Reloading' : p.gun.price ? `coins, ${p.gun.price} a shot  ${p.gun.name}` : `of ${p.gun.mag}  ${p.gun.name}`)
     this.fight(dt)
     $('dead').hidden = p.dead <= 0 || g.arena.over
     const over = $('over'); over.hidden = !g.arena.over
@@ -149,10 +169,10 @@ export class Hud {
       const alt = g.phys.planet.altitude(v3().subVectors(s.pos, g.center))
       this.two('fly', `${Math.round(s.vel.length())} m/s   ${Math.round(Math.max(0, alt - 1.5))} m up`, s.state === 'parked' ? WORDS.parked : s.state === 'landing' ? 'Landing' : s.canLand(g.phys) ? WORDS.canLand : WORDS.flying)
     }
-    this.speech(dt)
+    this.speech(dt); this.loot(dt)
     this.flashT -= dt
     const near = g.nearThing()
-    const tip = this.flashT > 0 ? this.flash : near && WORDS.use ? `${WORDS.use}  ${near.verb}` : near ? '' : g.nearShip() && !p.dead ? WORDS.near : ''
+    const tip = near?.gun && !WORDS.use ? '' : this.flashT > 0 && !near?.gun ? this.flash : near && WORDS.use ? `${WORDS.use}  ${near.verb}` : near ? '' : g.nearShip() && !p.dead ? WORDS.near : ''
     $('tip').hidden = !tip; this.text('tip', tip)
 
     this.nums = this.nums.filter((n) => {

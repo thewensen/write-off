@@ -6,10 +6,12 @@ import { ACT1 } from './data/missions'
 import { load, save } from './sim/save'
 import { FX_NAMES, type Fx } from './render/fx'
 import { View } from './render/view'
+import { roll } from './sim/loot'
 import { Bot } from './sim/bot'
 import { Game, TICK } from './sim/game'
 import type { Input } from './sim/input'
 import { Controls } from './ui/controls'
+import { GunScreen } from './ui/guns'
 import { Hud, $ } from './ui/hud'
 import { Sound } from './ui/sound'
 import { initPhysics } from './world/physics'
@@ -87,7 +89,7 @@ async function boot() {
   const go = (arena: boolean | null) => {
     if (arena) { game.next = null; game.arena.start() } else if (arena === false) { if (game.arena.on) game.arena.leave(); resume() }
     useTouch(phone || performance.now() - touched < 2000)
-    sound.start(); $('menu').hidden = true; $('hud').hidden = false; controls.play()
+    sound.start(); $('menu').hidden = true; $('hud').hidden = false; $('bag').hidden = false; controls.play()
     fresh = false; $('arena').textContent = game.arena.on ? 'Leave the arena' : 'Arena'
     if (arena !== null) { read(); mark() }
   }
@@ -96,6 +98,9 @@ async function boot() {
   $('arena').onclick = () => go(!game.arena.on)
   $('anew').onclick = () => { try { localStorage.removeItem('write-off/save') } catch { /* private window */ } go(false) }
   game.arena.best = +(saved.best ?? 0) || 0
+  const guns = new GunScreen(game), openGuns = (bench = false) => { if (game.player.empty) return; controls.pause(); $('menu').hidden = true; guns.show(bench) }
+  guns.onClose = () => { $('hud').hidden = false; go(null) }
+  $('bag').onclick = () => openGuns(); controls.onBag = controls.touch.onBag = () => openGuns()
   $('full').onclick = () => { document.documentElement.requestFullscreen?.().catch(() => { $('note').hidden = false; $('note').textContent = 'This page is not allowed to go full screen here.' }) }
   controls.onPause = () => { $('menu').hidden = false; play.textContent = 'Carry on'; $('blurb').textContent = 'Paused. The paperwork can wait.' }
   const toggleStats = () => { $('stats').hidden = !$('stats').hidden }
@@ -133,6 +138,7 @@ async function boot() {
         for (const e of game.events) {
           const at = 'at' in e ? e.at : null
           if (e.type === 'over' && e.best) { saved.best = String(game.arena.best); store() }
+          if (e.type === 'bench') setTimeout(() => openGuns(true))
           view.react(e); hud.react(e); sound.react(e, at ? at.distanceTo(view.camera.position) : 0)
         }
         game.events.length = 0
@@ -150,7 +156,7 @@ async function boot() {
       const p = game.player, wait = (t: number, s: string) => (t > 0 ? Math.ceil(t) : s), over = game.arena.over, thing = game.nearThing()
       controls.touch.show({
         aboard: game.aboard, use: over ? 'Again' : thing ? thing.verb : game.aboard ? (game.ship.state === 'parked' ? 'Get out' : game.ship.canLand(game.phys) ? 'Land' : '') : game.nearShip() && !p.dead && !p.down ? 'Board' : '',
-        dash: p.grounded || p.sliding ? 'Slide' : 'Dash', grab: p.loot ? 'Throw' : wait(p.repoRest, 'Take'), hook: wait(p.hookRest, 'Hook'), target: !!p.loot || (p.repoRest <= 0 && !game.aboard && !!game.grabTarget()),
+        dash: p.grounded || p.sliding ? 'Slide' : 'Dash', grab: p.loot ? 'Throw' : wait(p.repoRest, 'Steal'), hook: wait(p.hookRest, 'Hook'), target: !!p.loot || (p.repoRest <= 0 && !game.aboard && !!game.grabTarget()),
       })
     }
     sound.hum(controls.playing && game.aboard && game.ship.state !== 'parked' ? 0.15 + Math.min(0.85, game.ship.vel.length() / 420) : 0)
@@ -171,6 +177,6 @@ async function boot() {
   requestAnimationFrame(loop)
 
   // For automated runs: drive the real page frame by frame.
-  Object.assign(window, { writeOff: { game, view, controls, ACT1, stats, bot: new Bot(game), frame, manual: () => { manual = true }, v3 } })
+  Object.assign(window, { writeOff: { game, view, controls, ACT1, roll, stats, bot: new Bot(game), frame, manual: () => { manual = true }, v3 } })
 }
 boot().catch((e: Error) => { $('play').textContent = 'Could not start'; $('note').hidden = false; $('note').textContent = `The game could not start in this browser: ${e.message}` })

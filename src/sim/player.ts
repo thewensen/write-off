@@ -3,14 +3,17 @@ import { anyTangent, clamp, damp, flatten, frame, v3, type V3 } from '../core/ma
 import { DASH, GUNS, HANDS, HOOK, PLAYER, REPO, SLIDE, SLOTS, type GunDef, type GunId } from '../data/tuning'
 import { walk, type PlanetPhysics, type Walker } from '../world/physics'
 import type { Input } from './input'
+import { build, starter, type Recipe } from './loot'
 
 export type Moved = 'jump' | 'jump2' | 'slide' | 'dash' | 'hook' | 'hookMiss' | 'unhook'
 /** Something taken from an enemy. */
 export interface Loot { what: 'gun' | 'door' | 'plate'; gun?: Held; left: number; spent: boolean }
 /** A gun someone is carrying. */
-export interface Held { id: GunId; def: GunDef; ammo: number }
+export interface Held { id: GunId | 'launcher'; def: GunDef; ammo: number; /** Missing on borrowed guns. */ made?: Recipe }
 const NOTHING: Held = { id: 'pistol', def: HANDS, ammo: 0 }
-export const issue = (id: GunId): Held => ({ id, def: GUNS[id], ammo: GUNS[id].mag })
+export const carry = (made: Recipe): Held => { const def = build(made); return { id: made.type, def, ammo: def.mag, made } }
+/** A plain one from the shelf. */
+export const issue = (id: GunId): Held => (id === 'pistol' || id === 'shotgun' || id === 'rifle' ? carry(starter(id)) : { id, def: GUNS[id], ammo: GUNS[id].mag })
 
 /** The person on foot. Positions are relative to the planet they stand on. */
 export class Player implements Walker {

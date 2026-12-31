@@ -42,15 +42,17 @@ export class Bot {
       return n && move ? { ...this.walkTo(n.pos, false), reload: i.reload } : i
     }
     const aim = t.chest().sub(eye), d = aim.length()
+    // A slow grenade needs to be aimed high and ahead.
+    const s = p.gun.shell; if (s) { const t0 = d / s.speed; aim.addScaledVector(t.vel, t0 * 0.8).addScaledVector(p.up, Math.max(-1, 5.5 * t0 * t0 - 2.2 * t0 * Math.min(1, 40 / s.speed)) - 0.5) }
     // People do not aim perfectly: the point they aim at wanders about.
     this.wander += 1 / 60
     const miss = (0.05 / this.skill) * (move ? 1 : 0.6), right = v3().crossVectors(aim, p.up).normalize()
     aim.addScaledVector(right, Math.sin(this.wander * 2.3) * miss * d).addScaledVector(p.up, Math.sin(this.wander * 3.1) * miss * 0.5 * d)
     const off = this.face(aim, 0.13 * this.skill)
-    i.fire = off < 1.1 / Math.max(d, 4) && !t.blocks(aim.normalize()) && d < p.gun.fade[1] * 1.2
+    i.fire = g.guns.auto() && off < 1.1 / Math.max(d, 4) && !t.blocks(aim.normalize()) && d < p.gun.fade[1] * 1.2
     if (this.think < 0) {
       this.think = 0.5 / this.skill
-      if (!p.stolen) { const want = d < 9 ? 2 : d < 32 ? 3 : 1; if (p.slot !== want - 1 && !p.reloading) i.swap = want }
+      if (!p.stolen) { const best = this.pick(d), want = best + 1; if (best < p.guns.length && p.slot !== best && !p.reloading) i.swap = want }
       if (tricks && !p.loot && p.repoRest <= 0 && g.grabTarget()) i.grab = true
       if (tricks && p.loot?.spent && off < 0.15) i.grab = true
     }
@@ -63,6 +65,11 @@ export class Bot {
     i.x = this.strafe; i.z = t.door && tricks ? (d > 5 ? 0.7 : 0.2) : d > 17 ? 0.6 : d < 8 ? -0.6 : 0
     if (this.walled(i)) this.strafe = -this.strafe
     return i
+  }
+  /** The gun for this distance, going by its type. */
+  private pick(d: number) {
+    const like = d < 9 ? ['shotgun', 'rifle', 'pistol', 'launcher'] : d < 26 ? ['rifle', 'launcher', 'pistol', 'shotgun'] : ['rifle', 'pistol', 'launcher', 'shotgun'], g = this.g.player.guns
+    return g.map((h, i) => ({ i, n: like.indexOf(h.id) + (h.ammo > 0 || h.def.price ? 0 : 5) })).sort((a, b) => a.n - b.n)[0]?.i ?? 0
   }
   private wander = 0; private think = 0; private air = 0
   private walled(i: Input) {

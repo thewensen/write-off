@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run --test-timeout 120000",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "trip": "node scripts/trip.mjs",

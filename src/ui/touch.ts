@@ -11,6 +11,7 @@ const STICK = 52
  */
 export class Touch {
   yaw = 0; pitch = 0
+  onBag: () => void = () => {}
   private x = 0; private z = 0
   private held = new Set<Button>()
   private pressed = new Set<Button>()
@@ -29,6 +30,7 @@ export class Touch {
     each('touchstart', (t) => {
       const b = (t.target as HTMLElement).closest<HTMLElement>('[data-b]')
       if (b?.dataset.b === 'pause') { onPause(); return }
+      if (b?.dataset.b === 'bag') { this.onBag(); return }
       const button = b?.dataset.b as Button | undefined
       if (button) { b!.classList.add('on'); this.held.add(button); this.pressed.add(button) }
       const stick = !button && t.clientX < innerWidth * 0.45 && ![...this.fingers.values()].some((f) => f.role === 'stick')

@@ -18,6 +18,8 @@ import { buildGun, buildHands, type GunParts } from '../art/gun'
 import { Kit } from '../art/kit'
 import { buildLitter, buildRocks, buildStack, buildTrees } from '../art/nature'
 import { buildPerson, buildThing, NECK } from '../art/things'
+import { ELEMENTS, RARITIES } from '../data/guns'
+import { build as fit } from '../sim/loot'
 import type { Thing } from '../sim/things'
 import { buildShip, ENGINES } from '../art/ship'
 import { Signs } from '../art/signs'
@@ -207,6 +209,13 @@ class ThingView {
   private make(): THREE.Object3D {
     const { t } = this
     if (t.look === 'memory') return new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 1), new THREE.MeshBasicMaterial({ color: 0x9fd8ff }))
+    if (t.gun) { // lies on its side in the light of its own importance
+      const g = new THREE.Group(), p = buildGun(fit(t.gun).look!), tilt = new THREE.Group(), c = RARITIES[t.gun.rarity].color, high = 0.9 + t.gun.rarity * 0.9
+      for (const [geo, at] of [[p.frame, [0, 0, 0]], [p.slide, p.slideAt], [p.mag, p.magAt]] as const) { const m = ink(new THREE.Mesh(geo, stuff)); m.position.set(at[0], at[1], at[2]); tilt.add(m) }
+      tilt.scale.setScalar(p.long ? 1.7 : 2.4); tilt.rotation.z = 0.5; tilt.position.y = 0.55; tilt.position.z = p.long ? 0.3 : 0.1
+      const beam = new THREE.Mesh(BEAM, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); beam.scale.set(0.05 + t.gun.rarity * 0.015, high, 0.05 + t.gun.rarity * 0.015); beam.position.y = high / 2
+      g.add(tilt, beam); return g
+    }
     if (t.look.startsWith('person:')) {
       const who = t.look.slice(7), p = PEOPLE.get(who) ?? buildPerson(who); PEOPLE.set(who, p)
       const g = new THREE.Group(); this.head = ink(new THREE.Mesh(p.head, stuff)); this.head.position.y = NECK[who]; g.add(ink(new THREE.Mesh(p.body, stuff)), this.head)
@@ -218,6 +227,7 @@ class ThingView {
     const { t } = this
     this.root.visible = !t.gone && t.look !== 'nothing'
     if (this.state !== this.key) { this.state = this.key; this.root.remove(this.mesh); this.mesh = this.make(); this.root.add(this.mesh) }
+    if (t.gun) this.mesh.children[0].rotation.y = time * 0.9
     if (t.look === 'panel' && !t.spent) fire(this.root.position.clone().addScaledVector(t.up, 1.35))
     if (t.look === 'memory') { this.mesh.position.y = 1.3 + Math.sin(time * 1.6) * 0.12; this.mesh.rotation.y = time; if (Math.random() < 0.4) dust(this.root.position.clone().addScaledVector(t.up, 0.6 + Math.random() * 1.4), t.up) }
     if (this.head) { // people look at you, and shift their weight
@@ -227,6 +237,7 @@ class ThingView {
     }
   }
 }
+const BEAM = new THREE.CylinderGeometry(1, 1.5, 1, 10, 1, true)
 const PEOPLE = new Map<string, ReturnType<typeof buildPerson>>()
 
 const crowd = new Map<string, GruntParts>()
@@ -394,7 +405,7 @@ export class View {
   }
   private lastArm: Held = issue('pistol')
   private arm(h: Held) {
-    const sort = h.def.look ? undefined : STOLEN[h.id], key = sort === undefined ? JSON.stringify(h.def.look) : `stolen-${sort}-${this.game.phys.planet.def.biome}`
+    const sort = h.def.look ? undefined : STOLEN[h.id as GunId], key = sort === undefined ? JSON.stringify(h.def.look) : `stolen-${sort}-${this.game.phys.planet.def.biome}`
     if (!this.arms[key]) {
       const g = new THREE.Group(), add = (geo: THREE.BufferGeometry, at: readonly number[]) => { const o = ink(new THREE.Mesh(geo, stuff), false); o.receiveShadow = true; o.position.set(at[0], at[1], at[2]); g.add(o); return o }
       if (sort !== undefined) { add(arm(sort, this.game.phys.planet.def.biome), [0, 0.065, -0.1]); this.arms[key] = { g, parts: null } } else {
@@ -407,7 +418,7 @@ export class View {
     return this.arms[key]
   }
   private lootMesh(l: Loot, crew: number) {
-    return ink(new THREE.Mesh(l.what === 'door' ? door(crew) : l.what === 'plate' ? plate(crew) : arm(STOLEN[l.gun!.id] ?? 0, crew), stuff))
+    return ink(new THREE.Mesh(l.what === 'door' ? door(crew) : l.what === 'plate' ? plate(crew) : arm(STOLEN[l.gun!.id as GunId] ?? 0, crew), stuff))
   }
   /** Stretch a box between two points. */
   private span(m: THREE.Mesh, a: V3, b: V3, w: number) { m.visible = true; m.position.copy(a).add(b).multiplyScalar(0.5); m.scale.set(w, w, a.distanceTo(b)); m.lookAt(b) }
@@ -466,8 +477,8 @@ export class View {
       case 'shot': {
         const gun = this.game.player.gun
         if (e.first) { this.kick = Math.min(1.8, 0.75 + gun.shake * 1.7); this.flash = 0.045; this.shake += gun.shake }
-        const from = this.muzzle.getWorldPosition(v3()), d = v3().subVectors(e.to, from), len = d.length()
-        const t = this.bit(from.clone().addScaledVector(d, 0.5), 0xfff0b8, 1, v3(), 0.06)
+        const from = e.bounced ? e.from.clone() : this.muzzle.getWorldPosition(v3()), d = v3().subVectors(e.to, from), len = d.length()
+        const t = this.bit(from.clone().addScaledVector(d, 0.5), e.element ? ELEMENTS[e.element].color : 0xfff0b8, 1, v3(), 0.06)
         const w = gun.through ? 0.09 : gun.pellets > 1 ? 0.014 : 0.025
         if (t) { t.mesh.scale.set(w, w, len); t.mesh.lookAt(e.to); if (gun.through) t.life = t.full = 0.16 }
         if (e.solid) { this.burst(e.to, 0xffc070, 5, 5, 0.05, 3); this.cloud(e.to, 4, 2, 0.3, 0xcdb89a, 0.7) }
@@ -487,6 +498,16 @@ export class View {
         break
       }
       case 'grab': { const crew = this.game.phys.planet.def.biome, l = this.game.player.loot!, mesh = this.lootMesh(l, crew); this.scene.add(mesh); if (this.tug) this.scene.remove(this.tug.mesh); this.tug = { from: e.at.clone(), t: 0, mesh }; this.shake += 0.6; this.burst(e.at, 0xffd23a, 14, 8, 0.09, 6); break }
+      case 'boom': {
+        const c = e.element ? ELEMENTS[e.element].color : 0xffa030, n = Math.min(1, e.size / 3.5), near = 1 / (1 + e.at.distanceTo(this.camera.position) * 0.06)
+        this.shake += 1.1 * n * near; this.burst(e.at, c, Math.round(8 + 26 * n), 5 + 9 * n, 0.06 + 0.08 * n, Math.round(12 * n)); this.cloud(e.at, Math.round(4 + 8 * n), 2 + 3 * n, 0.4 + 0.7 * n, 0x4a403c, 1, 0.55)
+        for (let i = 0; i < 3 + 8 * n; i++) this.dust.add(e.at.clone().add(this.any(0.3 * e.size)), this.any(1.5), { color: i % 2 ? c : 0xfff0c0, size: 0.6 + e.size * 0.45, to: 0.1, life: 0.16 + Math.random() * 0.16, glow: 1, power: 2.4 })
+        break
+      }
+      case 'meteor': { const off = this.any(6); for (let i = 0; i < 40; i++) { const k = i / 40; this.dust.add(e.at.clone().addScaledVector(this.up, 34 * k + 6).addScaledVector(off, k), v3().copy(this.up).multiplyScalar(-(34 * k + 6) / 0.7).addScaledVector(off, -k / 0.7), { color: 0xff8a2a, size: 1.1 - k * 0.7, to: 0.3, life: 0.7, glow: 1, power: 2 }) } break }
+      case 'charged': this.dust.add(this.muzzle.getWorldPosition(v3()), v3(), { color: 0xffd23a, size: 0.35, to: 0.7, life: 0.16, glow: 1, power: 2.5 }); break
+      case 'cash': for (let i = 0; i < Math.min(7, 2 + e.n / 6); i++) { const b = this.bit(e.at, 0xf0b838, 0.055, this.any(2.4).addScaledVector(this.up, 3), 0.6); if (b) b.mesh.scale.set(0.07, 0.07, 0.018) } break
+      case 'drop': this.burst(e.at.clone().addScaledVector(this.up, 0.6), RARITIES[e.rarity].color, 8 + e.rarity * 10, 4 + e.rarity * 2, 0.07); if (e.rarity === 4) this.shake += 0.6; break
       case 'throw': this.kick = 1.3; this.shake += 0.25; break
       case 'slam': this.shake += 1; this.burst(e.at, 0xffb040, 26, 11, 0.12, 12); this.cloud(e.at, 9, 4, 0.8); break
       case 'down': this.shake += 1.3; break
@@ -620,7 +641,7 @@ export class View {
       return true
     })
 
-    this.warnings(g, up); this.flung(g, dt)
+    this.warnings(g, up); this.flung(g, dt); this.flying(g, dt)
 
     // The gun in your hand.
     const p = g.player, held = p.empty ? this.lastArm : p.held, d = held.def, a = this.arm(held), long = !a.parts || a.parts.long, loot = p.loot && !p.stolen ? p.loot : null
@@ -690,6 +711,17 @@ export class View {
     }
   }
 
+  private shot = new Map<object, THREE.Mesh>()
+  /** Grenades in the air, darts in people, and whoever is on fire. */
+  private flying(g: Game, dt: number) {
+    const { shells, darts } = g.guns, live = new Set<object>([...shells, ...darts])
+    for (const [k, m] of this.shot) if (!live.has(k)) { this.scene.remove(m); this.shot.delete(k) }
+    const get = (k: object, color: number, sx: number, sz: number) => { let m = this.shot.get(k); if (!m) { m = new THREE.Mesh(PEBBLE, new THREE.MeshBasicMaterial({ color })); m.scale.set(sx, sx, sz); this.scene.add(m); this.shot.set(k, m) } return m }
+    for (const s of shells) { const c = s.def.element ? ELEMENTS[s.def.element].color : 0xffc040, m = get(s, c, 0.13, 0.2); m.position.copy(s.pos).add(g.center); m.lookAt(v3().copy(m.position).add(s.vel)); if (dt > 0) this.dust.add(m.position, v3(), { color: c, size: 0.42, to: 0.08, life: 0.3, glow: 1, power: 1.7 }) }
+    for (const d of darts) { const m = get(d, 0xf59ab0, 0.05, 0.05); m.position.copy(g.guns.where(d)).add(g.center); m.scale.setScalar(0.05 + 0.018 * Math.sin(this.time * 12 + d.at.x * 9)) }
+    for (const e of g.grunts[g.body]) if (e.burning > 0 && e.real && Math.random() < 0.6) this.flame(e.pos.clone().add(g.center).addScaledVector(e.up, 0.4 + Math.random() * 1.1), e.up, 0.7)
+  }
+
   /** Lower the drawing resolution when frames are slow, and raise it again when there is room. */
   private adapt(dt: number) {
     if (!this.adaptive) return
@@ -715,4 +747,5 @@ export class View {
 }
 /** Half the width of the ground that gets shadows, metres. */
 const REACH = 46
+const PEBBLE = new THREE.IcosahedronGeometry(1, 1)
 const BIT = new THREE.BoxGeometry(1, 1, 1), WHITE = new THREE.Color(0xffffff)

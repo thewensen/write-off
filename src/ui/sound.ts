@@ -77,6 +77,14 @@ export class Sound {
         else if (e.kind === 'doorman') { this.hiss(420, 6, 0.4, 0.6 * far); this.tone('square', 95, 150, 0.36, 0.24 * far) }
         else this.tone('sine', 380, 900, 0.38, 0.28 * far)
         break
+      case 'charged': this.tone('sine', 1320, 1330, 0.12, 0.3); this.tone('sine', 1980, 1990, 0.1, 0.16, 0.02); break
+      case 'boom': this.tone('sine', 130, 26, 0.3 + e.size * 0.07, (0.5 + e.size * 0.2) * far); this.hiss(1000, 0.4, 0.2 + e.size * 0.08, 0.9 * far, 0, 'lowpass'); break
+      case 'meteor': this.tone('sawtooth', 1500, 180, 0.7, 0.28 * far + 0.08); break
+      case 'marked': this.tone('sine', 700, 690, 0.06, 0.14); break
+      case 'cash': [1760, 2349].forEach((f, i) => this.tone('sine', f, f, 0.09, 0.09 * far + 0.03, i * 0.05)); break
+      case 'drop': [523, 659, 784, 988, 1319].slice(0, 1 + e.rarity).forEach((f, i) => this.tone('triangle', f, f, 0.35, 0.22 * far + 0.06, i * 0.09)); if (e.rarity === 4) this.tone('sawtooth', 98, 196, 1.2, 0.3); break
+      case 'took': this.hiss(1500, 4, 0.08, 0.5); this.tone('triangle', 330, 494, 0.14, 0.25, 0.06); break
+      case 'mended': [0, 0.14, 0.28].forEach((t) => this.hiss(2600, 8, 0.05, 0.6, t)); this.tone('triangle', 294, 588, 0.3, 0.3, 0.4); break
       case 'blocked': this.tone('square', 1250, 900, 0.05, 0.12); this.hiss(3400, 7, 0.09, 0.35); break
       case 'grab': this.tone('sawtooth', 160, 900, 0.16, 0.35); this.hiss(1400, 3, 0.18, 0.6); this.tone('triangle', 130, 60, 0.2, 0.9, 0.05); this.tone('sine', 880, 1320, 0.12, 0.2, 0.18); break
       case 'grabMiss': this.tone('square', 180, 140, 0.09, 0.14); break

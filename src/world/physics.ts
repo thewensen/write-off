@@ -59,9 +59,11 @@ export class PlanetPhysics {
     if (b < a) { normal?.copy(o).addScaledVector(dir, b).normalize(); return b }
     return a
   }
-  sees(a: V3, b: V3): boolean {
+  /** `from` skips the first metres, for blasts that start inside something. */
+  sees(a: V3, b: V3, from = 0): boolean {
     const d = v3().subVectors(b, a), len = d.length()
     d.divideScalar(len || 1)
+    if (from) { if (len < from) return true; a = a.clone().addScaledVector(d, from) }
     return this.rayProps(a, d, len) === Infinity && this.planet.rayGround(a, d, len, 3) === Infinity
   }
   /** Nearest prop surface to p: distance (0 when inside) and the way out. */

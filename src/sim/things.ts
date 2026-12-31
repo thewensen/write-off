@@ -1,4 +1,5 @@
 import type { V3 } from '../core/math'
+import type { Recipe } from './loot'
 import type { Game } from './game'
 
 /** Anything you can walk up to: a locker, a person, a tape, a gun on the ground. */
@@ -21,6 +22,8 @@ export interface Thing {
   high: number
   /** Happens by itself when you come near. */
   auto?: boolean
+  /** The gun this is, when it is one. */
+  gun?: Recipe
   /** Anything a model or a rule needs to know. */
   data?: unknown
   /** Seconds it has existed. */

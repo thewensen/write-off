@@ -12,6 +12,7 @@ export class Controls {
   sensitivity = 1
   yaw = 0; pitch = 0
   onPause: () => void = () => {}
+  onBag: () => void = () => {}
   private keys = new Set<string>()
   private pressed = new Set<string>()
   private fire = false
@@ -24,6 +25,7 @@ export class Controls {
     addEventListener('keydown', (e) => {
       if (!this.playing || e.metaKey || (e.target as HTMLElement).tagName === 'INPUT') return
       if (e.code === 'Escape') { if (!this.locked) this.pause(); return }
+      if (e.code === 'Tab') { e.preventDefault(); this.onBag(); return }
       if (!e.repeat) this.pressed.add(e.code)
       this.keys.add(e.code)
       if (!/^F\d+$/.test(e.code)) e.preventDefault()
