@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "trip": "node scripts/trip.mjs",
     "typecheck": "tsc --noEmit",
-    "touch": "node scripts/touch.mjs"
+    "touch": "node scripts/touch.mjs",
+    "visuals": "node scripts/visuals.mjs"
   },
   "keywords": [],
   "author": "",

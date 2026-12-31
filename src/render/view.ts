@@ -5,7 +5,7 @@ import { PISTOL, SHIP } from '../data/tuning'
 import type { Game, GameEvent } from '../sim/game'
 import type { Grunt } from '../sim/grunt'
 import { GRID, type Planet, type Prop } from '../world/planet'
-import { PRESETS, type Fx } from './fx'
+import { LEVELS, PRESETS, type Fx } from './fx'
 import { Mirror } from './mirror'
 import { Particles } from './particles'
 import { Post } from './post'
@@ -226,8 +226,22 @@ export class View {
     this.gun.traverse((o) => o.layers.set(1)); this.dust.motes.layers.set(1); this.camera.layers.enable(1)
     this.mirror = new Mirror(this.renderer, this.scene)
     this.post = new Post(this.renderer, this.scene, this.camera)
-    this.setFx(phone ? PRESETS.medium : PRESETS.high)
+    this.phone = phone
+    this.quality(0)
   }
+
+  private phone = false; private level = 2; private auto = true
+  /** Effects switched on or off by hand, over whatever the level says. */
+  private own: Partial<Fx> = {}
+  onFx = () => {}
+  /** 0 picks a level by itself and steps down when frames are slow. 1 to 3 are low, medium and high. */
+  quality(choice: number, own: Partial<Fx> = {}) {
+    this.auto = choice === 0; this.own = own
+    this.level = choice ? choice - 1 : this.phone ? 1 : 2
+    this.setFx({ ...PRESETS[LEVELS[this.level]], ...own })
+  }
+
+  setOwn(own: Partial<Fx>) { this.own = own; this.setFx({ ...PRESETS[LEVELS[this.level]], ...own }) }
 
   setFx(change: Partial<Fx>) {
     const fx = Object.assign(this.fx, change)
@@ -240,6 +254,7 @@ export class View {
     this.dust.density = fx.particles / 2
     this.mirror.part = [0, 0.3, 0.5][fx.mirror]; this.mirror.resize()
     this.post.set(fx)
+    this.onFx()
   }
 
   private bit(at: V3, color: number, size: number, vel: V3, life: number, grow = 0, geo: THREE.BufferGeometry = BIT) {
@@ -405,7 +420,10 @@ export class View {
   private adapt(dt: number) {
     if (!this.adaptive) return
     if (dt > 1 / 45) { this.slow += dt; this.quick = 0 } else { this.quick += dt; this.slow = Math.max(0, this.slow - dt * 0.5) }
-    if (this.slow > 1.5 && this.scale > 0.55) { this.scale *= 0.85; this.slow = 0; this.resize() }
+    // Once the picture would get too coarse, give up some effects instead.
+    if (this.slow > 1.5 && this.scale < 0.75 && this.auto && this.level > 0) {
+      this.level--; this.slow = 0; this.scale = 0.85; this.setFx({ ...PRESETS[LEVELS[this.level]], ...this.own }); this.resize()
+    } else if (this.slow > 1.5 && this.scale > 0.55) { this.scale *= 0.85; this.slow = 0; this.resize() }
     if (this.quick > 12 && this.scale < 1) { this.scale = Math.min(1, this.scale * 1.12); this.quick = 0; this.resize() }
   }
   resize() {

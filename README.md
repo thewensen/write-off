@@ -11,7 +11,8 @@ Milestone 1 of 6: two round planets, one gun, one enemy and a ship, with no load
     npm run trip     # plays the built page in a real browser, saves pictures to shots/
 
     npm run touch    # plays it with simulated thumbs at iPhone size
+    npm run visuals  # pictures of fixed spots and the cost of a frame, for before and after
 
 - `src/data` numbers and content. Tune and add things here.
 - `src/world` planets, ground and collision. `src/sim` the game itself, with no drawing or browser code.
-- `src/render/view.ts` the only file that draws the 3D world. `src/ui` controls, heads-up display, sound.
+- `src/render` draws the 3D world: `view.ts` puts it together, `surface.ts` is the one material everything uses, `sky.ts` the sky and its light, `mirror.ts` lakes, `particles.ts` dust and smoke, `post.ts` what happens to the finished picture, `fx.ts` the graphics levels. `src/ui` controls, heads-up display, sound.

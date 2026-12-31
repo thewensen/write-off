@@ -6,3 +6,9 @@ export const PRESETS = {
   high: { noise: 1, normals: 1, rough: 1, ao: 2, sky: 1, shadows: 2, mirror: 2, sss: 1, particles: 2, rays: 2, blur: 2, grade: 1 },
 } satisfies Record<string, Fx>
 export type Preset = keyof typeof PRESETS
+export const LEVELS: Preset[] = ['low', 'medium', 'high']
+/** What the menu calls each effect. */
+export const FX_NAMES: Record<keyof Fx, string> = {
+  noise: 'Surface texture', normals: 'Bumps', rough: 'Shine and wear', ao: 'Contact shading', sky: 'Clouds', shadows: 'Soft shadows',
+  mirror: 'Lake reflections', sss: 'Glowing leaves', particles: 'Dust and smoke', rays: 'Light shafts', blur: 'Motion blur', grade: 'Color grade',
+}

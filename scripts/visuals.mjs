@@ -22,7 +22,7 @@ try {
     const { game: g, view, v3, manual } = writeOff
     manual(); document.getElementById('menu').hidden = true
     view.adaptive = false
-    if (fx) view.setFx?.(JSON.parse(fx))
+    if (fx) { const o = JSON.parse(fx); view.quality(o.level ?? 3, o) } // for example '{"level":1}' or '{"ao":0}'
     const Q = g.ship.quat.constructor, M = view.camera.matrix.constructor, planet = (b) => g.bodies[b].planet
     const look = (from, to, up) => new Q().setFromRotationMatrix(new M().lookAt(from, to, up))
     // Stand on planet b in direction d, eye height h, facing tangent t, tilted up by `tilt`.
@@ -69,6 +69,17 @@ rays: () => { // The sun half hidden behind a treetop.
     }
     window.spotNames = Object.keys(spots)
   }, fx)
+  if (label === 'cost') { // What each effect adds: draw with everything on, then without it.
+    console.log(await page.evaluate(() => {
+      const { view } = writeOff, gl = view.renderer.getContext(), px = new Uint8Array(4), out = {}
+      const time = (n) => { const { draw } = shoot(n), done = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); draw(2); done(); let best = 1e9; for (let i = 0; i < 4; i++) { const t = performance.now(); draw(1); done(); best = Math.min(best, performance.now() - t) } return Math.round(best) }
+      for (const l of [1, 2, 3]) { view.quality(l); out['level ' + l] = ['start', 'shore'].map(time) }
+      const all = out['level 3']
+      for (const k of Object.keys(view.fx)) { view.quality(3, { [k]: 0 }); out[k] = ['start', 'shore'].map((n, i) => all[i] - time(n)) }
+      return out
+    }))
+    process.exit()
+  }
   const names = only ? only.split(',') : await page.evaluate(() => spotNames), cost = {}
   for (const n of names) {
     cost[n] = await page.evaluate((n) => {

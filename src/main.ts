@@ -3,6 +3,7 @@ import { flatten, v3 } from './core/math'
 import { ASSIST } from './data/tuning'
 import { TOUCH_WORDS, WORDS } from './data/words'
 import { GUIDE } from './data/guide'
+import { FX_NAMES, type Fx } from './render/fx'
 import { View } from './render/view'
 import { Bot } from './sim/bot'
 import { Game, TICK } from './sim/game'
@@ -22,13 +23,27 @@ async function boot() {
 
   // Settings, remembered in this browser.
   const saved = (() => { try { return JSON.parse(localStorage.getItem('write-off/settings') ?? '{}') as Record<string, string> } catch { return {} } })()
+  const store = () => { try { localStorage.setItem('write-off/settings', JSON.stringify(saved)) } catch { /* private window */ } }
   const setting = (id: string, use: (v: number) => void) => {
     const el = $<HTMLInputElement>(id)
     if (saved[id]) el.value = saved[id]
     use(+el.value)
-    el.addEventListener('input', () => { use(+el.value); saved[id] = el.value; try { localStorage.setItem('write-off/settings', JSON.stringify(saved)) } catch { /* private window */ } })
+    el.addEventListener('input', () => { use(+el.value); saved[id] = el.value; store() })
   }
   setting('sens', (v) => (controls.sensitivity = v)); setting('fov', (v) => (view.baseFov = v)); setting('shake', (v) => (view.shakeScale = v)); setting('vol', (v) => sound.setVolume(v))
+
+  // Graphics: a level, and a switch for each effect on top of it. Picking a level clears the switches.
+  const own = (() => { try { return JSON.parse(saved.fx ?? '{}') as Partial<Fx> } catch { return {} } })()
+  const level = $<HTMLSelectElement>('gfx'), boxes = new Map<keyof Fx, HTMLInputElement>()
+  for (const [k, name] of Object.entries(FX_NAMES) as [keyof Fx, string][]) {
+    const label = document.createElement('label'), box = document.createElement('input')
+    box.type = 'checkbox'; label.append(box, name); $('fx').append(label); boxes.set(k, box)
+    box.addEventListener('input', () => { own[k] = box.checked ? Math.max(1, view.fx[k]) : 0; view.setOwn(own); saved.fx = JSON.stringify(own); store() })
+  }
+  view.onFx = () => { for (const [k, box] of boxes) box.checked = view.fx[k] > 0 }
+  if (saved.gfx) level.value = saved.gfx
+  view.quality(+level.value, own)
+  level.addEventListener('input', () => { for (const k of boxes.keys()) delete own[k]; view.quality(+level.value, own); saved.gfx = level.value; saved.fx = '{}'; store() })
 
   play.disabled = false; play.textContent = 'Play'
   const keyWords = { ...WORDS }

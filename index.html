@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Write-Off</title>
-<meta name="claude:search" content="Write-Off, a first-person looter-shooter prototype on small round planets. Milestone 1 test build: walk around a tiny world, clear a camp with one pistol, board a ship, fly to a second planet and land with no loading screen. Plays on desktop with keyboard and mouse, or on a phone with touch controls, simple flat-coloured shapes.">
+<meta name="claude:search" content="Write-Off, a first-person looter-shooter prototype on small round planets. Milestone 1 test build: walk around a tiny world, clear a camp with one pistol, board a ship, fly to a second planet and land with no loading screen. Plays on desktop with keyboard and mouse, or on a phone with touch controls.">
 <style>
 :root{color-scheme:dark;--ink:#fff8e7;--gold:#f7b92b;--red:#e2452f;--dark:#1d2430}
 *{box-sizing:border-box;margin:0}
@@ -44,6 +44,8 @@ button{font-family:inherit;font-weight:800;font-size:20px;line-height:1;color:#1
 button:hover{background:#ffd05e}button:disabled{opacity:.6;cursor:wait}button.plain{background:#ffffff22;color:var(--ink);font-size:16px}
 button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .set{display:flex;flex-wrap:wrap;gap:10px 26px;margin-top:20px;font-size:14px;font-weight:500}.set label{display:flex;align-items:center;gap:9px;min-height:32px}.set input{accent-color:var(--gold);width:120px}
+#menu select{font:inherit;color:var(--ink);background:#2c3648;border:1px solid #ffffff44;border-radius:5px;padding:7px 10px}.set input[type=checkbox]{width:18px;height:18px}
+#menu details{margin-top:12px;font-size:14px}#menu summary{cursor:pointer;min-height:32px;display:list-item;font-weight:500}#fx{margin-top:6px;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:4px 16px}
 #touch{position:fixed;inset:0;touch-action:none;display:none}
 .touch #hud:not([hidden])~#touch{display:block}
 #touch button{position:absolute;padding:0;border-radius:50%;background:#1d243088;color:#fff;border:2px solid #ffffffaa;font-size:14px;width:64px;height:64px;touch-action:none}
@@ -104,8 +106,10 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
     <label for="shake">Screen shake <input id="shake" type="range" min="0" max="1.5" step="0.05" value="1"></label>
     <label for="vol">Volume <input id="vol" type="range" min="0" max="1" step="0.05" value="0.7"></label>
   </div>
+  <div class="set"><label for="gfx">Graphics <select id="gfx"><option value="0">Automatic</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label></div>
+  <details><summary>Choose effects one by one</summary><div class="set" id="fx"></div></details>
   <p id="note" hidden></p>
-  <p id="build">Build 3, <span class="keys">keyboard and mouse</span><span class="thumbs">touch controls</span></p>
+  <p id="build">Build 4, new graphics, <span class="keys">keyboard and mouse</span><span class="thumbs">touch controls</span></p>
 </div></div>
 <script type="module" src="/src/main.ts"></script>
 </body>
