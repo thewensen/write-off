@@ -4,7 +4,8 @@ import { POINTS, wave, type Style } from '../data/arena'
 import { PLANETS } from '../data/planets'
 import { ARENA, GUNS, PLAYER, SLOTS, type FoeId } from '../data/tuning'
 import type { Game } from './game'
-import { Grunt, coverSpots } from './grunt'
+import { makeFoe } from './foes'
+import { coverSpots } from './grunt'
 import type { Input } from './input'
 import { issue, type Held } from './player'
 
@@ -89,8 +90,8 @@ export class Arena {
       const near = Math.min(14, ...g.grunts[0].map((e) => e.pos.distanceTo(pos))), you = pos.distanceTo(g.player.pos), s = near + Math.min(you, 30) - Math.max(0, you - 42) + this.rng() * 8
       if (s > score) { score = s; best = pos }
     }
-    const e = new Grunt(this.ids++, who.replace('+', '') as FoeId, best, this.covers!, makeRng(`arena-${this.ids}`))
-    e.plate = who.endsWith('+'); e.awake = true; e.camp = false; e.arrive = ARENA.warn
+    const e = makeFoe(this.ids++, who.replace('+', '') as FoeId, best, this.covers!, makeRng(`arena-${this.ids}`))
+    if (who.endsWith('+')) e.plate = true; e.awake = true; e.camp = false; e.arrive = ARENA.warn
     g.grunts[0].push(e)
     g.events.push({ type: 'arrive', at: best.clone().add(g.center) })
   }

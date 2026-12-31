@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from 'vitest'
 import { v3 } from '../src/core/math'
-import { FOES, GUNS, HOOK, type FoeId, type GunId } from '../src/data/tuning'
+import { GUNS, HOOK, type FoeId, type GunId } from '../src/data/tuning'
 import { Bot } from '../src/sim/bot'
 import { Game } from '../src/sim/game'
 import { Grunt } from '../src/sim/grunt'
@@ -79,7 +79,7 @@ test('a door stops bullets from the front and not from behind', () => {
 
 test('ordinary enemies die in 1 to 2.5 seconds of accurate fire', () => {
   const rows: string[] = []
-  for (const kind of Object.keys(FOES) as FoeId[]) for (const [gun, d] of [['pistol', 14], ['shotgun', 5], ['rifle', 14]] as [GunId, number][]) {
+  for (const kind of ['rusher', 'doorman', 'longshot'] as FoeId[]) for (const [gun, d] of [['pistol', 14], ['shotgun', 5], ['rifle', 14]] as [GunId, number][]) {
     const { g, list: [e], at } = ring([kind], d); e.door = false
     g.player.slot = ['pistol', 'shotgun', 'rifle'].indexOf(gun)
     let t = 0

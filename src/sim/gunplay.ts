@@ -83,10 +83,10 @@ export class Gunplay {
     if (h.ammo <= 0 && !d.price) return
     if (d.price && !p.stolen) { if (g.cash < d.price) part *= COIN.credit; g.cash = Math.max(0, g.cash - d.price) } else h.ammo--
     if (d.legend === 'deductible') p.health = Math.max(4, p.health - 7)
-    this.count++
+    this.count++; g.hear(p.pos, 1); g.rules.fired(d, p.aim())
     const aim = p.aim(), eye = p.eye(), help = g.assistTarget()
     // A shot already on target is left alone, so heads can still be aimed for.
-    if (help && !g.onFoe(eye, aim)) aim.lerp(help, ASSIST.bend).normalize()
+    if (help && !g.onFoe(eye, aim)) aim.lerp(help, g.rules.magnets.length ? 1 : ASSIST.bend).normalize()
     const right = v3().crossVectors(p.facing, p.up), s = d.spread + p.bloom
     g.shotBy.clear(); g.paid.clear()
     if (d.shell) {
@@ -105,22 +105,28 @@ export class Gunplay {
 
   /** One line of fire. `again` marks the part after a bounce. */
   private line(from: V3, dir: V3, d: GunDef, first: boolean, part: number, sure: boolean, again = false) {
-    const { g } = this, far = again ? BOUNCE.range : d.range, wall = Math.min(g.phys.ray(from, dir, far), far), solid = wall < far
+    for (const [i, s] of this.g.rules.path(from, dir, again ? BOUNCE.range : d.range).entries()) if (this.piece(s.from, s.dir, s.len, d, first && i === 0, part, sure, again, first)) return
+  }
+  /** One straight piece of a line. True when it ended here. */
+  private piece(from: V3, dir: V3, far: number, d: GunDef, first: boolean, part: number, sure: boolean, again: boolean, lead: boolean): boolean {
+    const { g } = this, wall = Math.min(g.phys.ray(from, dir, far), far), solid = wall < far, eye0 = again ? from : g.player.eye()
     const hits = g.foes.map((e) => ({ e, ...g.meets(from, dir, e) })).filter((h) => h.d < wall).sort((a, b) => a.d - b.d)
     let end = wall, stopped = false
     const at = (n: number) => v3().copy(from).addScaledVector(dir, n).add(g.center)
     for (const { e, d: n, crit } of hits) {
       if (e.blocks(dir) && !d.through) { end = Math.max(0, n - 0.3); stopped = true; g.events.push({ type: 'blocked', at: at(end) }); e.flinch = Math.max(e.flinch, 0.3); break }
-      const fade = n <= d.fade[0] ? 1 : Math.max(0.33, 1 - (0.67 * (n - d.fade[0])) / (d.fade[1] - d.fade[0])), c = crit || sure
+      const m = Math.max(n, eye0.distanceTo(from) + n), fade = m <= d.fade[0] ? 1 : Math.max(0.33, 1 - (0.67 * (m - d.fade[0])) / (d.fade[1] - d.fade[0])), c = crit || sure
       this.land(e, d.damage * part * fade * (again ? BOUNCE.damage : 1), c, dir, at(n), d)
       if (!d.through) { end = n; stopped = true; break }
     }
     g.events.push({ type: 'shot', from: from.clone().add(g.center), to: at(end), solid: solid && !stopped, first: first && !again, bounced: again, element: d.element })
-    if (first && !again && d.legend === 'nature' && this.count % 4 === 0) this.meteor(from.clone().addScaledVector(dir, Math.max(0.5, end - 0.3)), d)
-    if (stopped || !solid) return
+    if (lead && (solid || stopped) && !again && d.legend === 'nature' && this.count % 4 === 0) this.meteor(from.clone().addScaledVector(dir, Math.max(0.5, end - 0.3)), d)
+    if (d.element === 'shock' && (stopped || solid)) g.rules.shocked(from.clone().addScaledVector(dir, end))
+    if (stopped || !solid) return stopped
     const hit = from.clone().addScaledVector(dir, wall - 0.15)
     if (d.sticky && !p0(this.darts.length)) this.darts.push({ on: null, at: hit, damage: d.damage * part, def: d, age: 0 })
-    if (d.bounce && !again) { const to = this.nearest(hit, BOUNCE.range); if (to) this.line(hit, to.chest().sub(hit).normalize(), d, first, part, sure, true) }
+    if (d.bounce && !again) { const to = this.nearest(hit, BOUNCE.range); if (to) this.line(hit, to.chest().sub(hit).normalize(), d, lead, part, sure, true) }
+    return true
   }
   private nearest(from: V3, range: number, not?: Grunt) {
     let best: Grunt | null = null, d = range
@@ -164,7 +170,7 @@ export class Gunplay {
   /** An explosion. `self` is what it does to you at the middle of it. */
   boom(at: V3, size: number, damage: number, d?: GunDef, self = 0, crit = false) {
     const { g } = this, p = g.player
-    g.shotBy.clear()
+    g.shotBy.clear(); g.hear(at, 1); if (d?.element === 'shock') g.rules.shocked(at)
     for (const e of g.foes) {
       const n = Math.min(e.chest().distanceTo(at), e.pos.distanceTo(at) + 0.3)
       if (n > size || !g.phys.sees(at, e.chest(), 0.5)) continue
@@ -181,7 +187,7 @@ export class Gunplay {
     for (const l of [...this.later]) if ((l.t -= dt) <= 0) { this.later.splice(this.later.indexOf(l), 1); l.run() }
     this.darts = this.darts.filter((x) => { x.age += dt; return x.age < 12 && !(x.on && x.on.gone > 1.2) })
     this.shells = this.shells.filter((s) => {
-      const len = s.vel.length() * dt, dir = s.vel.clone().normalize()
+      const len = s.vel.length() * dt, dir = s.vel.clone().normalize(); g.rules.bend(s.pos, dir, len); s.vel.copy(dir).multiplyScalar(len / dt)
       let wall = g.phys.ray(s.pos, dir, len), foe: Grunt | null = null
       for (const e of g.foes) { const n = Math.min(raySphere(s.pos, dir, e.chest(), 0.6), raySphere(s.pos, dir, e.head(), 0.4)); if (n < Math.min(wall, len)) { wall = n; foe = e } }
       if (wall <= len) {

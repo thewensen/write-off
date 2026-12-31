@@ -89,7 +89,7 @@ async function run(name, width, height) {
   await page.tap('[data-b=pause]'); await page.tap('#arena'); await wait(300); check(`${name}: leaves the arena`, await page.evaluate(() => !writeOff.game.arena.on)); await wait(900)
   check(`${name}: the story picks up where it was`, await page.evaluate(() => writeOff.game.story.mission?.id === 'declared-dead'))
   await page.evaluate(() => { const g = writeOff.game; g.story.mission = null; g.talk.hush(); g.shipOpen = true; g.things.length = 0 })
-  await page.tap('[data-b=bag]'); await wait(200); check(`${name}: Bag opens the guns`, await page.isVisible('#guns')); await page.tap('#gunsBack'); await wait(200); check(`${name}: and back`, !(await page.isVisible('#guns')) && await page.evaluate(() => writeOff.controls.playing))
+  await page.evaluate(() => writeOff.game.take(writeOff.roll('t', 1))); await page.tap('[data-b=bag]'); await wait(200); check(`${name}: Bag opens the guns`, await page.isVisible('#guns')); await page.tap('#gunsBack'); await wait(200); check(`${name}: and back`, !(await page.isVisible('#guns')) && await page.evaluate(() => writeOff.controls.playing))
   // Ship: stand next to it and use the buttons a player would.
   await page.evaluate(() => { const { game: g } = writeOff; g.grunts[0] = []; g.player.place(g.ship.pos.clone().sub(g.center).addScaledVector(g.ship.ahead(), 6)) })
   await wait(300); check(`${name}: Board appears`, (await s()).use === 'Board')
@@ -100,7 +100,7 @@ async function run(name, width, height) {
   await down(4, 80, height - 90); await move(4, 80, height - 140); await wait(1200)
   check(`${name}: stick flies`, (await s()).speed > 15, (await s()).speed.toFixed(0) + ' m/s')
   await page.screenshot({ path: `shots/${name}-fly.png` })
-  await up(4); await page.tap('[data-b=use]'); await wait(4200)
+  await up(4); await page.tap('[data-b=use]'); for (let i = 0; i < 24 && (await s()).ship !== 'parked'; i++) await wait(500)
   check(`${name}: lands`, (await s()).ship === 'parked', (await s()).ship)
   await page.tap('[data-b=use]'); await wait(300); check(`${name}: gets out`, !(await s()).aboard)
   await page.tap('[data-b=pause]'); await wait(200); check(`${name}: pauses`, await page.isVisible('#menu'))

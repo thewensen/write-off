@@ -30,7 +30,7 @@ export const RARITIES: Rarity[] = [
   { name: 'Legendary', mark: '★', color: 0xffa020, css: '#ffb648', odds: 0.6, damage: 1.32 },
 ]
 /** Where a gun comes from shifts the odds. Each number multiplies one rarity. */
-export const LUCK = { ground: [1, 1, 1, 1, 1], chest: [0.45, 1.1, 1.8, 2.4, 2.6], named: [0, 0.6, 2, 4, 8] }
+export const LUCK = { ground: [1, 1, 1, 1, 1], chest: [0.45, 1.1, 1.8, 2.4, 2.6], named: [0, 0.6, 2, 4, 8], prize: [0.1, 1, 2.2, 3.2, 3.6] }
 export type Luck = keyof typeof LUCK
 export const DROPS = { gun: 0.2, cash: [5, 13], keep: 120, pack: 12, crate: 250, level: 1.1, spread: 0.06 }
 

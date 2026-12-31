@@ -1,15 +1,16 @@
 import { mission } from '../data/missions'
 import type { Game } from './game'
+import type { Not } from './dealer'
 import { starter, type Recipe } from './loot'
 import { carry } from './player'
 import type { GunType } from '../data/tuning'
 
 /** Bump this when the shape changes, and teach `load` the old one. */
 const VERSION = 2
-interface Saved { v: number; mission: string | null; step: number; guns: Recipe[]; pack: Recipe[]; cash: number; level: number; mood: Record<string, number>; flags: string[]; heard: string[]; kills: number }
+interface Saved { v: number; mission: string | null; step: number; guns: Recipe[]; pack: Recipe[]; cash: number; level: number; mood: Record<string, number>; flags: string[]; heard: string[]; kills: number; contracts?: number; last?: Not; salt?: string }
 
 export function save(g: Game): string {
-  const s: Saved = { v: VERSION, mission: g.story.mission?.id ?? null, step: g.story.check, guns: g.player.guns.map((h) => h.made!), pack: g.pack, cash: g.cash, level: g.level, mood: g.talk.mood, flags: [...g.talk.flags], heard: [...g.talk.heard], kills: g.kills }
+  const s: Saved = { v: VERSION, mission: g.story.mission?.id ?? null, step: g.story.check, guns: g.player.guns.map((h) => h.made!), pack: g.pack, cash: g.cash, level: g.level, mood: g.talk.mood, flags: [...g.talk.flags], heard: [...g.talk.heard], kills: g.kills, contracts: g.contracts, last: g.last, salt: g.salt }
   return JSON.stringify(s)
 }
 /** Older saves, brought up to date. */
@@ -25,6 +26,7 @@ export function load(g: Game, text: string): boolean {
     const guns = s.guns.map(carry)
     g.player.guns = guns; g.pack = s.pack; g.cash = s.cash; g.level = s.level
     Object.assign(g.talk.mood, s.mood); g.talk.flags = new Set(s.flags); g.talk.heard = new Set(s.heard); g.kills = s.kills
+    g.contracts = s.contracts ?? 0; g.last = s.last ?? {}; g.salt = s.salt ?? 'a'
     g.next = { mission: m, from: Math.min(s.step, m.steps.length - 1) }
     return true
   } catch { return false }

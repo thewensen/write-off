@@ -24,6 +24,8 @@ export interface Step {
   hear?: boolean
   done?: (g: Game) => boolean
   start?: (g: Game) => void
+  /** Runs all the while. */
+  tick?: (g: Game, dt: number) => void
   end?: (g: Game) => void
   /** Progress is saved here, and this is where you come back if you have no ship. */
   check?: Spot
@@ -78,6 +80,7 @@ export class Story {
       if (left.length && left.length <= 2) return left.sort((a, b) => a.pos.distanceTo(g.player.pos) - b.pos.distanceTo(g.player.pos))[0].head().add(g.center)
     }
     if (s.use) { const t = g.things.find((x) => x.id === s.use); if (t && !t.gone) return t.pos.clone().addScaledVector(t.up, 1.6).add(g.bodies[t.body].planet.center) }
+    const lost = g.things.find((x) => x.id === 'safe' && !x.gone && !!x.data); if (lost && !g.player.load && g.job === lost.body) return lost.pos.clone().addScaledVector(lost.up, 1.6).add(g.bodies[lost.body].planet.center)
     const at = this.place(s.at)
     if (!at) return null
     return at.clone().addScaledVector(at.clone().normalize(), 2.5).add(s.at === 'ship' ? g.center : g.bodies[g.job].planet.center)
@@ -85,7 +88,7 @@ export class Story {
   private finished(s: Step) {
     const { g } = this, p = g.player
     if (s.done) return s.done(g)
-    if (s.kill) return this.t > 0.2 && g.group(s.kill).every((e) => !e.alive)
+    if (s.kill) return this.t > 0.2 && g.group(s.kill).every((e) => !e.alive && e.waits <= 0)
     if (s.use) return this.used.has(s.use)
     if (s.reach) { const at = this.place(s.at); return !g.aboard && g.body === g.job && !!at && p.pos.distanceTo(at) < s.reach }
     if (s.ship) return s.ship === 'board' ? g.aboard : s.ship === 'fly' ? g.aboard && g.ship.state === 'flying' : s.ship === 'arrive' ? g.body === g.job : s.ship === 'land' ? g.body === g.job && g.ship.state === 'parked' : !g.aboard
@@ -96,8 +99,8 @@ export class Story {
   tick(dt: number) {
     const m = this.mission, s = this.step
     if (!m || !s) return
-    this.t += dt
-    if (!this.finished(s)) return
+    this.t += dt; s.tick?.(this.g, dt)
+    if (this.mission !== m || !this.finished(s)) return
     s.end?.(this.g)
     if (this.mission !== m) return // the end of this step began another mission
     this.n++; this.g.events.push({ type: 'goal' })

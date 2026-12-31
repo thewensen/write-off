@@ -31,6 +31,8 @@ export class PlanetPhysics {
   }
 
   free() { this.world.free() }
+  /** Something built after the planet was printed. */
+  addBox(pos: V3, quat: Quaternion, half: V3) { this.world.createCollider(RAPIER.ColliderDesc.cuboid(half.x, half.y, half.z).setTranslation(pos.x, pos.y, pos.z).setRotation(quat)); this.world.step() }
 
   private notBody = (c: RAPIER.Collider) => c.handle !== this.body.handle
 

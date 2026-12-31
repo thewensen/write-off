@@ -4,7 +4,7 @@ export const PLAYER = {
   jumpSpeed: 7.9, airJump: 7.6, coyote: 0.12, jumpBuffer: 0.13,
   health: 60, shield: 50, shieldDelay: 2.8, shieldRate: 28, respawn: 1.6,
   /** Seconds to get a kill once you are down, and how you stand up. */
-  down: 6, downWalk: 1.8, downEye: 0.6, standHealth: 0.5,
+  down: 6, downWalk: 1.8, loadWalk: 4.9, downEye: 0.6, standHealth: 0.5,
   /** Health back for every kill: going forward heals, hiding does not. */
   killHeal: 7,
 }
@@ -48,19 +48,28 @@ export const LAUNCHER: GunDef = { name: 'Return to Sender', damage: 105, pellets
 export const HANDS: GunDef = { ...GUNS.pistol, name: 'Empty hands', look: undefined, mag: 0, damage: 0, fade: [0, 1] }
 export const SLOTS: GunId[] = ['pistol', 'shotgun', 'rifle']
 
-export type FoeId = 'rusher' | 'doorman' | 'longshot'
+export type FoeId = 'rusher' | 'doorman' | 'longshot' | 'clerk' | 'notary' | 'bailiff' | 'skitter' | 'burrower'
+/** Whose side it is on. Beasts are on nobody's. */
+export type Team = 'gang' | 'company' | 'beast'
 export interface FoeDef {
   name: string; health: number; speed: number; run: number; turn: number
   /** Where it likes to fight from. */
   near: number; far: number
   burst: number; pellets: number; shotGap: number; windup: number; rest: number
-  bulletSpeed: number; bulletDamage: number; spread: number; gun: GunId
+  bulletSpeed: number; bulletDamage: number; spread: number; gun: GunId; team: Team
 }
 /** Three jobs in a fight: make you move, block your shots, and punish open ground. */
 export const FOES: Record<FoeId, FoeDef> = {
-  rusher: { name: 'Rusher', health: 125, speed: 6.6, run: 8.4, turn: 9, near: 3.5, far: 9, burst: 1, pellets: 5, shotGap: 0.2, windup: 0.42, rest: 0.75, bulletSpeed: 30, bulletDamage: 5.5, spread: 0.085, gun: 'scatter' },
-  doorman: { name: 'Doorman', health: 200, speed: 3.6, run: 4.6, turn: 1.7, near: 6, far: 17, burst: 4, pellets: 1, shotGap: 0.17, windup: 0.5, rest: 1.3, bulletSpeed: 40, bulletDamage: 6.5, spread: 0.034, gun: 'carbine' },
-  longshot: { name: 'Long Shot', health: 115, speed: 5.2, run: 7.2, turn: 6, near: 18, far: 44, burst: 1, pellets: 1, shotGap: 0.3, windup: 1.35, rest: 1.6, bulletSpeed: 170, bulletDamage: 38, spread: 0, gun: 'rail' },
+  rusher: { name: 'Rusher', health: 125, speed: 6.6, run: 8.4, turn: 9, near: 3.5, far: 9, burst: 1, pellets: 5, shotGap: 0.2, windup: 0.42, rest: 0.75, bulletSpeed: 30, bulletDamage: 5.5, spread: 0.085, gun: 'scatter', team: 'gang' },
+  doorman: { name: 'Doorman', health: 200, speed: 3.6, run: 4.6, turn: 1.7, near: 6, far: 17, burst: 4, pellets: 1, shotGap: 0.17, windup: 0.5, rest: 1.3, bulletSpeed: 40, bulletDamage: 6.5, spread: 0.034, gun: 'carbine', team: 'gang' },
+  longshot: { name: 'Long Shot', health: 115, speed: 5.2, run: 7.2, turn: 6, near: 18, far: 44, burst: 1, pellets: 1, shotGap: 0.3, windup: 1.35, rest: 1.6, bulletSpeed: 170, bulletDamage: 38, spread: 0, gun: 'rail', team: 'gang' },
+  // The company
+  clerk: { name: 'Clerk', health: 42, speed: 7, run: 9, turn: 8, near: 6, far: 14, burst: 3, pellets: 1, shotGap: 0.16, windup: 0.4, rest: 1.6, bulletSpeed: 34, bulletDamage: 3.5, spread: 0.04, gun: 'carbine', team: 'company' },
+  notary: { name: 'Notary', health: 105, speed: 4.6, run: 6.4, turn: 7, near: 15, far: 30, burst: 0, pellets: 0, shotGap: 1, windup: 0.6, rest: 5, bulletSpeed: 0, bulletDamage: 0, spread: 0, gun: 'carbine', team: 'company' },
+  bailiff: { name: 'Bailiff', health: 520, speed: 2.9, run: 3.4, turn: 1.5, near: 4, far: 40, burst: 4, pellets: 3, shotGap: 0.3, windup: 0.75, rest: 1.9, bulletSpeed: 30, bulletDamage: 6, spread: 0.02, gun: 'carbine', team: 'company' },
+  // Whatever lives there
+  skitter: { name: 'Skitter', health: 52, speed: 9, run: 10.5, turn: 11, near: 1, far: 5, burst: 1, pellets: 1, shotGap: 1, windup: 0.32, rest: 1.4, bulletSpeed: 0, bulletDamage: 8, spread: 0, gun: 'carbine', team: 'beast' },
+  burrower: { name: 'Burrower', health: 300, speed: 8, run: 9.5, turn: 9, near: 0, far: 3, burst: 1, pellets: 1, shotGap: 1, windup: 0.95, rest: 2.4, bulletSpeed: 0, bulletDamage: 32, spread: 0, gun: 'carbine', team: 'beast' },
 }
 /** After losing its gun an enemy has nothing but a small one. */
 export const SIDEARM = { burst: 2, pellets: 1, shotGap: 0.24, windup: 0.5, rest: 1.4, bulletSpeed: 34, bulletDamage: 4, spread: 0.05 }

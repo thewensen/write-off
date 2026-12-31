@@ -3,6 +3,8 @@ import { flatten, v3 } from './core/math'
 import { ASSIST } from './data/tuning'
 import { TOUCH_WORDS, WORDS } from './data/words'
 import { ACT1 } from './data/missions'
+import { contract } from './sim/jobs'
+import { deal } from './sim/dealer'
 import { load, save } from './sim/save'
 import { FX_NAMES, type Fx } from './render/fx'
 import { View } from './render/view'
@@ -155,8 +157,8 @@ async function boot() {
     if (controls.touching) {
       const p = game.player, wait = (t: number, s: string) => (t > 0 ? Math.ceil(t) : s), over = game.arena.over, thing = game.nearThing()
       controls.touch.show({
-        aboard: game.aboard, use: over ? 'Again' : thing ? thing.verb : game.aboard ? (game.ship.state === 'parked' ? 'Get out' : game.ship.canLand(game.phys) ? 'Land' : '') : game.nearShip() && !p.dead && !p.down ? 'Board' : '',
-        dash: p.grounded || p.sliding ? 'Slide' : 'Dash', grab: p.loot ? 'Throw' : wait(p.repoRest, 'Steal'), hook: wait(p.hookRest, 'Hook'), target: !!p.loot || (p.repoRest <= 0 && !game.aboard && !!game.grabTarget()),
+        aboard: game.aboard, war: game.aboard && game.sky.busy, carry: !!p.load, use: over ? 'Again' : thing ? thing.verb : game.aboard ? (game.ship.state === 'parked' ? 'Get out' : game.ship.canLand(game.phys) ? 'Land' : '') : game.nearShip() && !p.dead && !p.down ? 'Board' : '',
+        dash: p.grounded || p.sliding ? 'Slide' : 'Dash', grab: p.load ? 'Drop' : p.loot ? 'Throw' : wait(p.repoRest, 'Steal'), hook: wait(p.hookRest, 'Hook'), target: !!p.loot || (p.repoRest <= 0 && !game.aboard && !!game.grabTarget()),
       })
     }
     sound.hum(controls.playing && game.aboard && game.ship.state !== 'parked' ? 0.15 + Math.min(0.85, game.ship.vel.length() / 420) : 0)
@@ -177,6 +179,8 @@ async function boot() {
   requestAnimationFrame(loop)
 
   // For automated runs: drive the real page frame by frame.
-  Object.assign(window, { writeOff: { game, view, controls, ACT1, roll, stats, bot: new Bot(game), frame, manual: () => { manual = true }, v3 } })
+  Object.assign(window, { writeOff: { game, view, controls, ACT1, find, roll, stats, bot: new Bot(game), frame, manual: () => { manual = true }, v3 } })
 }
+/** For automated runs: a contract by rule and job, such as echo-raid. */
+function find(name: string) { const [rule, job] = name.split('-'); for (let i = 0; i < 500; i++) { const h = deal('c' + i); if (h.rule === rule && (!job || h.job === job)) return contract(h) } return null }
 boot().catch((e: Error) => { $('play').textContent = 'Could not start'; $('note').hidden = false; $('note').textContent = `The game could not start in this browser: ${e.message}` })

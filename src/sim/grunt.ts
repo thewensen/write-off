@@ -5,7 +5,8 @@ import { walk, type PlanetPhysics, type Walker } from '../world/physics'
 
 export type Mood = 'idle' | 'advance' | 'shoot' | 'toCover' | 'hide' | 'home' | 'scramble'
 export interface Target { pos: V3; eye: V3; vel: V3; alive: boolean; down: boolean }
-export interface Shot { dir: V3; speed: number; damage: number }
+export interface Shot { dir: V3; speed: number; damage: number; /** Not a bullet: hits everything this near. */ melee?: number; /** Misses anybody in the air. */ jumpable?: boolean; /** What it does to other enemies. */ mauls?: number }
+export interface Ball { c: V3; r: number; crit: boolean }
 
 /** Turn a wanted direction into one that goes round props. Shared with the test bot. */
 export function steer(phys: PlanetPhysics, pos: V3, up: V3, want: V3, side: { v: number; t: number }, look = 2.6): V3 {
@@ -48,11 +49,16 @@ export class Grunt implements Walker {
   crouch = 0
   flinch = 0
   gone = 0 // seconds since death
+  /** Seconds until it gets up again, and whether it already did. */
+  waits = 0; risen = false
   windup = 0
   awake = false
   armed = true
   door: boolean
-  plate = false
+  plates = 0
+  get plate() { return this.plates > 0 }
+  set plate(on: boolean) { this.plates = on ? 1 : 0 }
+  readonly team
   /** Seconds until it has properly arrived. It can't be seen or hurt before that. */
   arrive = 0
   /** Lives in a camp and goes home to it. */
@@ -63,18 +69,18 @@ export class Grunt implements Walker {
   laser: V3 | null = null
   locked = false
   readonly home: V3
-  private t = 0
+  protected t = 0
   private shots = 0
   private lost = 0
   private spot: V3 | null = null
-  private side = { v: 0, t: 0 }
-  private seen = false
-  private look = 0
+  protected side = { v: 0, t: 0 }
+  protected seen = false
+  protected look = 0
   private strafe = 1
   private stuck = 0
 
-  constructor(readonly id: number, readonly kind: FoeId, pos: V3, readonly covers: V3[], private rng: Rng) {
-    this.def = FOES[kind]; this.health = this.most = this.def.health; this.door = kind === 'doorman'
+  constructor(readonly id: number, readonly kind: FoeId, pos: V3, readonly covers: V3[], protected rng: Rng) {
+    this.def = FOES[kind]; this.team = this.def.team; this.health = this.most = this.def.health; this.door = kind === 'doorman'
     this.pos.copy(pos); this.home = pos.clone(); this.up.copy(pos).normalize()
     this.facing = anyTangent(this.up).applyAxisAngle(this.up, rng() * 6.28)
     this.t = rng() * 2; this.strafe = rng() < 0.5 ? 1 : -1
@@ -89,6 +95,27 @@ export class Grunt implements Walker {
   /** Would the door stop something flying along `dir`? Not from the side, from behind, or from well above. */
   blocks(dir: V3) { return this.door && this.alive && !this.open && -dir.dot(this.facing) > 0.5 }
 
+  /** The parts a shot can hit. */
+  balls(): Ball[] { return [{ c: this.head(), r: 0.27, crit: true }, { c: this.chest(), r: 0.46, crit: false }, { c: this.chest().addScaledVector(this.up, -0.5 + this.crouch * 0.2), r: 0.42, crit: false }, { c: this.pos.clone().addScaledVector(this.up, 0.3), r: 0.32, crit: false }] }
+
+  // Shared by the kinds in foes.ts
+  protected panic() { this.robbed = true; this.awake = true; this.flinch = 1; this.set('scramble', FOE.scramble) }
+  protected watch(phys: PlanetPhysics, target: Target, d: number, dt: number) {
+    if ((this.look -= dt) > 0) return
+    this.look = 0.12 + this.rng() * 0.08; this.seen = target.alive && d < FOE.leash && phys.sees(this.head(), target.eye)
+    if (this.seen && d < FOE.see) this.awake = true
+  }
+  protected spray(at: V3, s: number) { const d = v3().subVectors(at, this.chest()).normalize(); d.x += range(this.rng, -s, s); d.y += range(this.rng, -s, s); d.z += range(this.rng, -s, s); return d.normalize() }
+  protected turn(face: V3, most: number) {
+    const f = flatten(face.clone(), this.up).normalize(), angle = Math.atan2(v3().crossVectors(this.facing, f).dot(this.up), this.facing.dot(f))
+    this.facing.applyAxisAngle(this.up, clamp(angle, -most, most)); flatten(this.facing, this.up).normalize()
+  }
+  protected go(vel: V3, phys: PlanetPhysics, gravity: number, dt: number) {
+    const rise = this.vel.dot(this.up), flat = flatten(this.vel.clone(), this.up)
+    flat.lerp(vel.multiplyScalar(1 - this.flinch * 0.4), damp(this.grounded ? 9 : 2, dt)); this.vel.copy(flat).addScaledVector(this.up, rise)
+    walk(this, phys, gravity, dt, [this.facing])
+  }
+
   hurt(n: number) {
     this.health -= n; this.flinch = 1; this.awake = true
     if (!this.alive) { this.laser = null; return }
@@ -96,7 +123,7 @@ export class Grunt implements Walker {
   }
   /** What could be taken from it, best first. */
   get has(): 'door' | 'plate' | 'gun' | null { return this.door ? 'door' : this.plate ? 'plate' : this.armed ? 'gun' : null }
-  rob() {
+  rob(): 'door' | 'plate' | 'gun' | null {
     const what = this.has
     if (what === 'door') this.door = false; else if (what === 'plate') this.plate = false; else if (what === 'gun') this.armed = false
     this.robbed = true; this.took = what
@@ -108,7 +135,7 @@ export class Grunt implements Walker {
   giveBack() { const w = this.took; if (!w) return false; this.took = null; this.robbed = false; if (w === 'door') this.door = true; else if (w === 'plate') this.plate = true; else this.armed = true; return true }
   /** Stronger the further you get. */
   grow(k: number) { this.health *= k; this.most *= k }
-  private set(m: Mood, t = 0) {
+  protected set(m: Mood, t = 0) {
     this.mood = m; this.t = t
     if (m === 'toCover') this.spot = null
     if (m === 'shoot') this.shots = 0; else { this.laser = null; this.locked = false; this.windup = 0 }

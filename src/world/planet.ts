@@ -147,6 +147,7 @@ export class Planet {
 
   private placeProps(rng: () => number) {
     for (const s of this.sites) LAYOUT[s.kind]?.({ s, rng, at: (x, z) => this.onSite(s, x, z).up, put: (k, d, h, yaw = 0, tint, sink) => this.put(k, d, h, yaw + s.yaw, tint, sink) })
+    for (const p of this.def.posts ?? []) this.put('panel', this.onSite(this.site(p.site), p.x, p.z).up, v3((p.w ?? 0.44) / 2, (p.h ?? 4.4) / 2, (p.w ?? 0.44) / 2), 0, p.w ? 11 : 7, 0.1)
     // Scatter: enough on every horizon that you can feel your own speed.
     for (let n = 0; n < 900; n++) {
       const d = v3(rng() * 2 - 1, rng() * 2 - 1, rng() * 2 - 1)

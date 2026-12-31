@@ -8,20 +8,27 @@ import type { Style } from '../data/arena'
 import { PlanetPhysics } from '../world/physics'
 import { Planet } from '../world/planet'
 import { Arena } from './arena'
-import { Grunt, coverSpots } from './grunt'
+import { Burrower, Skitter, makeFoe } from './foes'
+import { coverSpots, type Grunt, type Shot, type Target } from './grunt'
 import { PRESSES, noInput, type Input } from './input'
 import { Player, carry, issue, type Loot, type Moved } from './player'
+import { Rules } from './rules'
 import { Ship } from './ship'
+import { Space } from './space'
+import { deal, type Not } from './dealer'
+import { between, contract } from './jobs'
 import { BURN, DROPS, ELEMENTS, type Element, type Luck } from '../data/guns'
 import { Gunplay } from './gunplay'
 import { power, roll, worth, type Recipe, type Want } from './loot'
 import { Story, type Mission, type Spot } from './story'
-import { Talk, type Who } from './talk'
+import { L, Talk, pick, type Who } from './talk'
+import { JOBS } from '../data/deal'
+import { RULES } from '../data/rules'
 import type { Thing } from './things'
 import { chatter } from './chatter'
 
 export const TICK = 1 / 60
-export interface Bullet { pos: V3; vel: V3; life: number; damage: number; kind: FoeId }
+export interface Bullet { pos: V3; vel: V3; life: number; damage: number; kind: FoeId; from: Grunt | null }
 /** Something you threw. */
 export interface Thrown { pos: V3; vel: V3; life: number; loot: Loot }
 /** Things that happened this tick, for the picture and the sound to react to. Positions are global. */
@@ -36,8 +43,11 @@ export type GameEvent =
   | { type: 'down' } | { type: 'up' }
   | { type: 'spark'; at: V3 } | { type: 'dry' } | { type: 'reload' } | { type: 'reloaded' } | { type: 'swap' }
   | { type: 'moved'; how: Moved } | { type: 'land'; speed: number } | { type: 'step' }
+  | { type: 'maul'; at: V3; size: number; kind: FoeId }
   | { type: 'grab'; at: V3; id: number; what: Loot['what'] } | { type: 'grabMiss' } | { type: 'throw' } | { type: 'slam'; at: V3 } | { type: 'spent' }
   | { type: 'arrive'; at: V3 } | { type: 'wave'; n: number } | { type: 'settled' } | { type: 'over'; best: boolean } | { type: 'style'; styles: Style[]; points: number }
+  | { type: 'omen'; what: 'storm' | 'night' | 'alarm' }
+  | { type: 'bolt'; at: V3; mine: boolean } | { type: 'skyHit'; at: V3; kill: boolean } | { type: 'aimed'; at: V3 } | { type: 'hull'; left: number } | { type: 'zap'; at: V3; size: number }
   | { type: 'board' } | { type: 'exit' } | { type: 'touchdown' } | { type: 'takeoff' } | { type: 'noSpot' } | { type: 'bump' }
   | { type: 'goal' } | { type: 'line'; who: Who; text: string } | { type: 'used'; look: string; at: V3 } | { type: 'memory'; text: string }
 
@@ -73,6 +83,8 @@ export class Game {
   /** Shoot by itself while an enemy is on the crosshair. Touch screens only. */
   autoFire = false
   readonly guns = new Gunplay(this)
+  /** What is different about this planet. */
+  readonly rules = new Rules(this)
   /** Money. Lowball guns shoot it. */
   cash = 40
   /** How far along you are. Enemies and new guns grow with it. */
@@ -85,6 +97,39 @@ export class Game {
   private late = noInput()
   /** Who this pull of the trigger has hit, and who has paid for it. */
   readonly shotBy = new Set<Grunt>(); readonly paid = new Set<Grunt>()
+
+  readonly sky = new Space(this)
+  /** For jobs: how far along it is, and seconds until the next people turn up. */
+  work = 0; chase = 0; jam = 0
+  /** Contracts finished, and what the last one was, so that the next one differs. */
+  contracts = 0; last: Not = {}
+  /** Nothing is going on: pick something at the board. */
+  choose() { this.job = this.body; this.story.start(between) }
+  /** Three contracts to pick from. */
+  offer() {
+    if (this.next) return
+    const hands = [0, 1, 2].map((i) => deal(`${this.salt}-${this.contracts}-${i}`, i ? { ...this.last } : this.last))
+    for (let i = 1; i < 3; i++) for (let k = 0; k < 20 && hands.slice(0, i).some((h) => h.job === hands[i].job || h.rule === hands[i].rule || h.claim === hands[i].claim); k++) hands[i] = deal(`${this.salt}-${this.contracts}-${i}-${k}`, this.last)
+    this.talk.play([pick(...hands.map((h) => ({ say: `${JOBS[h.job].name} · ${RULES[h.rule].name} · ${h.claim.name}`, act: () => { this.next = { mission: contract(h), from: 0 } }, then: [L('fp', JOBS[h.job].ask), L('fp', RULES[h.rule].law)] })))], true)
+  }
+  /** Different for every player, so that no two people get the same list. */
+  salt = 'a'
+  /** Somebody by the ship has something to say. */
+  chat(w: Who) { this.talk.bark('chat', { to: w }) }
+  /** The edge of what is left, while a planet is being deleted. Planet-local. */
+  edge: { at: V3; r: number } | null = null
+  private bite = 0
+  /** Have the ship brought to flat ground near a spot. */
+  bringShip(near: V3) {
+    const phys = this.bodies[this.job], at = this.ship.findSpot(phys, near) ?? near
+    this.ship.park(phys, at, v3(near.y, near.z, -near.x))
+  }
+  /** Put down what you carry. */
+  putDown() {
+    const p = this.player, id = p.load; if (!id) return
+    p.load = ''; this.thing(id, id, () => p.pos.clone().addScaledVector(p.facing, 1.3), {}); const t = this.things.find((x) => x.id === id)!
+    t.gone = false; t.spent = false; t.pos.copy(p.pos).addScaledVector(p.facing, 1.3); t.up.copy(t.pos).normalize(); t.pos.copy(t.up).multiplyScalar(this.phys.planet.ground(t.up)); this.events.push({ type: 'throw' })
+  }
 
   constructor() {
     this.bodies = PLANETS.map((d) => new PlanetPhysics(new Planet(d)))
@@ -113,7 +158,7 @@ export class Game {
     for (let i = 0; this.grunts[b].length < camp.grunts && i < 200; i++) {
       const a = rng() * 6.28, r = range(rng, 3, camp.radius * 0.7), { pos, up } = phys.planet.onSite(camp, Math.cos(a) * r, Math.sin(a) * r)
       if (phys.nearest(pos.clone().addScaledVector(up, 0.9)) < 0.8 || this.grunts[b].some((g) => g.pos.distanceTo(pos) < 5)) continue
-      this.grunts[b].push(new Grunt(b * 100 + i, CAMP[this.grunts[b].length % CAMP.length], pos, covers, makeRng(phys.planet.def.seed + i)))
+      this.grunts[b].push(makeFoe(b * 100 + i, CAMP[this.grunts[b].length % CAMP.length], pos, covers, makeRng(phys.planet.def.seed + i)))
     }
   }
 
@@ -129,9 +174,9 @@ export class Game {
   begin() {
     const n = this.next
     if (!n) return
-    this.next = null
+    this.next = null; this.edge = null; this.player.load = ''
     const slot = n.mission.home ?? 1 - this.body
-    this.print(slot, n.mission.planet); this.job = slot
+    this.print(slot, n.mission.planet); this.job = slot; this.rules.start()
     this.story.start(n.mission, n.from)
   }
 
@@ -147,6 +192,9 @@ export class Game {
   // For missions
   group(name: string) { return this.grunts[this.job].filter((g) => g.group === name) }
   private ids = 5000
+  nextId() { return this.ids++ }
+  /** Enemies keep up with you. */
+  toughen(g: Grunt) { g.grow(power(this.level)); g.hits = 1 + Math.min(0.6, (this.level - 1) * 0.035) }
   spot(s: Spot) { return this.story.place(s)! }
   /** Put a group of enemies round a spot. A plus sign means a plate. `drop` makes them arrive with a warning. */
   spawn(group: string, s: Spot, kinds: string[], o: { spread?: number; awake?: boolean; drop?: boolean } = {}) {
@@ -155,8 +203,8 @@ export class Game {
     for (const kind of kinds) for (let i = 0; i < 80; i++) {
       const d = mid.clone().addScaledVector(side.clone().applyAxisAngle(up, rng() * 6.28), Math.sqrt(rng()) * spread * (1 + i / 40)).normalize(), pos = d.clone().multiplyScalar(phys.planet.ground(d))
       if (phys.nearest(pos.clone().addScaledVector(d, 0.9)) < 0.8 || made.some((g) => g.pos.distanceTo(pos) < 2.2)) continue
-      const g = new Grunt(this.ids++, kind.replace('+', '') as FoeId, pos, covers, makeRng(this.ids))
-      g.group = group; g.plate = kind.endsWith('+'); g.awake = !!o.awake; g.camp = !o.awake; g.grow(power(this.level)); g.hits = 1 + Math.min(0.6, (this.level - 1) * 0.035)
+      const g = makeFoe(this.ids++, kind.replace('+', '') as FoeId, pos, covers, makeRng(this.ids))
+      g.group = group; if (kind.endsWith('+')) g.plate = true; g.awake = !!o.awake; g.camp = !o.awake; this.toughen(g)
       if (o.drop) { g.arrive = 0.8 + made.length * 0.25; if (b === this.body) this.events.push({ type: 'arrive', at: pos.clone().add(phys.planet.center) }) }
       made.push(g); this.grunts[b].push(g); break
     }
@@ -167,8 +215,8 @@ export class Game {
     if (old) return old
     const pos = this.spot(s).clone(), up = pos.clone().normalize(), phys = this.bodies[this.job]
     // Stand on whatever is there.
-    const drop = phys.rayProps(pos.clone().addScaledVector(up, 3), up.clone().negate(), 3.2)
-    if (drop < 3) pos.addScaledVector(up, 3 - drop)
+    const from = o.data === 'roof' ? 16 : 3, drop = phys.rayProps(pos.clone().addScaledVector(up, from), up.clone().negate(), from + 0.2)
+    if (drop < from && drop > 0) pos.addScaledVector(up, from - drop)
     const site = typeof s === 'object' ? phys.planet.site(s.site) : null
     const facing = flatten((site ? v3(0, 0, -1).applyQuaternion(site.quat) : v3(up.y, up.z, -up.x)), up).normalize().applyAxisAngle(up, o.turn ?? 0)
     const t: Thing = { id, look, body: this.job, pos, up, facing, verb: '', spent: false, gone: false, reach: 2.6, high: 1, age: 0, ...o }
@@ -224,10 +272,14 @@ export class Game {
     if (p.dead > 0) { if (this.arena.on) p.dead = 1; else if ((p.dead -= dt) <= 0) this.respawn() }
     else if (this.aboard) this.fly(inp, dt)
     else this.onFoot(inp, dt)
+    this.sky.tick(inp, dt)
     this.enemies(dt)
     this.moveBullets(dt)
+    if (this.edge && !this.aboard && this.body === this.job && (this.bite -= dt) < 0 && p.pos.distanceTo(this.edge.at) > this.edge.r) { this.bite = 0.4; this.hurtPlayer(9, p.pos.clone().add(p.pos).sub(this.edge.at).add(this.center)) }
+    if (this.edge) for (const g of this.foes) if (g.pos.distanceTo(this.edge.at) > this.edge.r + 1) { g.health = 0; g.waits = 0; g.gone = 1.2 }
     this.moveThrown(dt)
     this.guns.tick(dt)
+    this.rules.tick(dt)
     if (this.arena.on) this.arena.tick(inp, dt)
     else this.story.tick(dt)
     this.talk.tick(dt)
@@ -238,7 +290,7 @@ export class Game {
     const p = this.player, live = p.loot && !p.loot.spent
     p.timers(dt)
     if (live && p.loot?.spent) this.events.push({ type: 'spent' })
-    if (p.down > 0 && (p.down -= dt) <= 0) { p.down = 0; p.dead = PLAYER.respawn; p.loot = null; this.events.push({ type: 'died' }); return }
+    if (p.down > 0 && (p.down -= dt) <= 0) { this.putDown(); p.down = 0; p.dead = PLAYER.respawn; p.loot = null; this.events.push({ type: 'died' }); return }
     if (this.autoFire && !inp.fire && this.onCrosshair()) inp.fire = this.guns.auto()
     for (const how of p.move(inp, this.phys, this.phys.planet.def.gravity, dt)) this.events.push({ type: 'moved', how })
     if (p.landed > 3) this.events.push({ type: 'land', speed: p.landed })
@@ -275,7 +327,7 @@ export class Game {
       const to = g.chest().sub(eye), d = to.length()
       if (d > far || g.blocks(to.clone().divideScalar(d))) continue
       const a = aim.angleTo(to)
-      if (a < off && this.phys.sees(eye, g.chest())) { off = a; best = to.divideScalar(d) }
+      if (a < off && this.phys.sees(eye, g.chest())) { off = a; best = this.rules.magnets.length ? this.rules.aimFor(eye, g.chest()) : to.divideScalar(d) }
     }
     return best
   }
@@ -283,9 +335,10 @@ export class Game {
   /** Every way of hurting an enemy ends here. */
   damage(g: Grunt, n: number, dir: V3, at: V3, crit = false, how?: Style, el?: Element, quiet = false) {
     if (!g.real) return
+    if (!g.awake && !quiet) n *= SURPRISE // it was not expecting you
     const E = el && ELEMENTS[el], plated = g.plate && !crit && !how
     n *= (plated ? Math.min(1, FOE.plate * (E?.armor ?? 1)) : 1) * (g.mood === 'scramble' ? FOE.scrambleHurt : 1)
-    if (g.plate && el === 'corrode' && (g.tough -= n / 90) <= 0) g.plate = false
+    if (g.plate && el === 'corrode' && (g.tough -= n / 90) <= 0) { g.plates--; g.tough = 1 }
     if (g.shield > 0) { // somebody is vouching for it
       const s = Math.min(g.shield, n * (E?.shield ?? 1)); g.shield -= s
       this.events.push({ type: 'blocked', at }); n -= s / (E?.shield ?? 1)
@@ -303,9 +356,9 @@ export class Game {
     this.events.push({ type: 'hit', at, damage: n, crit, kill, id: g.id, weak: plated, element: el })
     if (!kill) return
     const p = this.player, styles: Style[] = how ? [how] : p.stolen ? ['stolen'] : []
-    this.kills++
+    this.kills++; this.rules.died(g)
     const made = p.held.made; if (made && !how) { made.kills++; const w = this.phys.planet.def.name; if (!made.worlds.includes(w)) made.worlds.push(w) }
-    this.reward(g)
+    if (!g.risen) this.reward(g)
     if (crit) styles.push('head')
     if (p.hook) styles.push('hook'); else if (p.sliding) styles.push('slide'); else if (!p.grounded) styles.push('air')
     if (g.pos.distanceTo(p.pos) < 3.2 && !how) styles.push('close')
@@ -363,8 +416,8 @@ export class Game {
 
   /** Where a line meets an enemy, and whether it is the head. */
   meets(eye: V3, dir: V3, g: Grunt) {
-    const h = raySphere(eye, dir, g.head(), 0.27)
-    const b = Math.min(raySphere(eye, dir, g.chest(), 0.46), raySphere(eye, dir, g.chest().addScaledVector(g.up, -0.5 + g.crouch * 0.2), 0.42), raySphere(eye, dir, g.pos.clone().addScaledVector(g.up, 0.3), 0.32))
+    let h = Infinity, b = Infinity
+    for (const x of g.balls()) { const n = raySphere(eye, dir, x.c, x.r); if (x.crit) h = Math.min(h, n); else b = Math.min(b, n) }
     return { d: Math.min(h, b), crit: h <= b + 0.12 && h < Infinity }
   }
 
@@ -372,17 +425,23 @@ export class Game {
   grabTarget(): Grunt | null {
     const p = this.player, eye = p.eye(), aim = p.aim()
     let best: Grunt | null = null, off = REPO.cone
-    for (const g of this.foes) {
+    for (const g of [...this.foes, ...this.bodiesDown()]) {
       if (!g.has) continue
-      const to = g.chest().sub(eye), a = aim.angleTo(to), d = to.length()
-      if (d <= REPO.range && a < off + 0.35 / Math.max(1, d) && this.phys.sees(eye, g.chest())) { best = g; off = a }
+      const body = this.holdOf(g), to = body.clone().sub(eye), a = aim.angleTo(to), d = to.length()
+      if (d <= REPO.range && a < off + (g.alive ? 0.35 : 0.8) / Math.max(1, d) && this.phys.sees(eye, body)) { best = g; off = a }
     }
     return best
   }
 
+  /** The dead who would get up again if you left them their things. */
+  bodiesDown() { return this.grunts[this.body].filter((g) => !g.alive && g.waits > 0) }
+  /** Where you take hold of somebody. */
+  holdOf(g: Grunt) { return g.alive ? g.chest() : g.pos.clone().addScaledVector(g.up, 0.45) }
+
   /** Repossess: take what they are using. Pressed again, throw it. */
   private grab() {
     const p = this.player
+    if (p.load) { this.putDown(); return }
     if (p.loot) {
       const dir = p.aim(), eye = p.eye()
       // Throws are generous: the nearest person to the crosshair is what you meant.
@@ -395,8 +454,8 @@ export class Game {
     }
     const g = p.repoRest > 0 ? null : this.grabTarget()
     if (!g) { this.events.push({ type: 'grabMiss' }); return }
-    const what = g.rob()!, at = g.chest().add(this.center)
-    p.repoRest = REPO.rest; p.reloading = 0; p.raising = 0.12
+    const dead = !g.alive, what = g.rob()!, at = this.holdOf(g).add(this.center)
+    g.waits = 0; p.repoRest = REPO.rest * (dead ? 0.35 : 1); p.reloading = 0; p.raising = 0.12
     p.loot = { what, gun: what === 'gun' ? issue(g.def.gun) : undefined, left: REPO.hold, spent: false }
     p.shield = Math.max(p.shield, Math.min(PLAYER.shield + REPO.plateShield, p.shield + (what === 'plate' ? REPO.plateShield : REPO.shield)))
     g.vel.addScaledVector(p.aim(), -4)
@@ -428,11 +487,14 @@ export class Game {
   onCrosshair() {
     const eye = this.player.eye(), aim = this.player.aim(), far = this.reach
     if (this.assistTarget()) return true
+    if (this.rules.magnets.length) return this.onFoe(eye, aim) // round a corner counts as well
     return this.foes.some((g) => g.pos.distanceTo(eye) < far && (this.player.gun.through || !g.blocks(aim)) && this.onFoe(eye, aim, [g]) && this.phys.sees(eye, g.chest()))
   }
 
   onFoe(eye: V3, dir: V3, among = this.foes) {
-    return among.some((g) => Math.min(raySphere(eye, dir, g.head(), 0.27), raySphere(eye, dir, g.chest(), 0.46)) < Infinity)
+    if (!this.rules.magnets.length) return among.some((g) => this.meets(eye, dir, g).d < Infinity)
+    for (const s of this.rules.path(eye, dir, this.reach)) { if (among.some((g) => this.meets(s.from, s.dir, g).d <= s.len)) return true; if (this.phys.ray(s.from, s.dir, s.len) < s.len) return false }
+    return false
   }
 
   private enemies(dt: number) {
@@ -440,26 +502,55 @@ export class Game {
     const pos = this.aboard ? v3().subVectors(this.ship.pos, this.center) : p.pos
     const target = { pos, eye: this.aboard ? pos.clone() : p.eye(), vel: p.vel, alive: !p.dead && !this.aboard, down: p.down > 0 }
     const all = this.grunts[this.body]
+    if (this.noise && (this.noise.loud -= dt * 0.22) <= 0) this.noise = null
     for (const g of all) {
       if (!g.alive) { g.gone += dt; continue }
       if (g.pos.distanceTo(pos) > 260) continue // too far to matter
       if (g.burning > 0) { g.burning -= dt; g.ember += dt; if (g.ember > 0.5) { g.ember = 0; this.shotBy.add(g); this.damage(g, g.burn * 0.5, g.up, g.chest().add(this.center), false, undefined, 'burn', true); if (!g.alive) continue } }
       if (g.arrive > 0) { g.arrive -= dt; continue }
-      const w = g.windup, shots = g.think(phys, gravity, target, all, dt)
+      if (g instanceof Burrower) g.noise = this.noise
+      if (g instanceof Skitter) g.shy = this.lamps
+      const w = g.windup, shots = g.think(phys, gravity, this.aimOf(g, target, all), all, dt)
       if (w <= 0 && g.windup > 0) this.events.push({ type: 'windup', at: g.head().add(this.center), kind: g.kind, armed: g.armed })
       shots.forEach((s, i) => {
+        if (s.melee) { this.maul(g, s); return }
         const at = g.head().addScaledVector(g.up, -0.25).addScaledVector(s.dir, 0.7)
-        this.bullets.push({ pos: at, vel: s.dir.multiplyScalar(s.speed), life: 3, damage: s.damage * g.hits, kind: g.kind })
-        this.events.push({ type: 'enemyShot', at: at.clone().add(this.center), kind: g.kind, armed: g.armed, first: i === 0 })
+        this.bullets.push({ pos: at, vel: s.dir.multiplyScalar(s.speed), life: 3, damage: s.damage * g.hits, kind: g.kind, from: g })
+        if (i === 0) this.hear(g.pos, 0.6); this.events.push({ type: 'enemyShot', at: at.clone().add(this.center), kind: g.kind, armed: g.armed, first: i === 0 })
       })
-      if (g.awake) for (const o of all) if (!o.awake && o.pos.distanceTo(g.pos) < 14) o.awake = true
+      if (g.awake && g.team !== 'beast') for (const o of all) if (!o.awake && o.team === g.team && o.pos.distanceTo(g.pos) < 14) o.awake = true
     }
+  }
+
+  /** The loudest thing lately. Burrowers come to it. */
+  noise: { pos: V3; loud: number } | null = null
+  /** Something made a noise. Louder and newer wins. */
+  hear(pos: V3, loud: number) { if (!this.noise || loud >= this.noise.loud) this.noise = { pos: pos.clone(), loud } }
+  /** Lit places that skitters stay out of. */
+  lamps: { at: V3; r: number }[] = []
+
+  /** Who an enemy is fighting. Beasts take whoever is nearest; everybody else ignores you for a beast at their feet. */
+  private aimOf(g: Grunt, you: Target, all: Grunt[]): Target {
+    if (g.team !== 'beast' && !this.beasts) return you
+    let best: Grunt | null = null, d = g.team === 'beast' ? (you.alive ? you.pos.distanceTo(g.pos) : 60) : 11
+    for (const o of all) { if (o.team === g.team || !o.real || (o.team !== 'beast' && g.team !== 'beast')) continue; const n = o.pos.distanceTo(g.pos); if (n < d) { d = n; best = o } }
+    if (best) g.awake = true
+    return best ? { pos: best.pos, eye: best.chest(), vel: best.vel, alive: true, down: false } : you
+  }
+  private get beasts() { return this.grunts[this.body].some((g) => g.team === 'beast' && g.real) }
+  /** Teeth and feet. */
+  private maul(g: Grunt, s: Shot) {
+    const p = this.player, r = s.melee!, at = g.pos
+    this.events.push({ type: 'maul', at: at.clone().add(this.center), size: r, kind: g.kind })
+    if (!this.aboard && p.pos.distanceTo(at) < r && !(s.jumpable && p.pos.length() - this.phys.planet.ground(p.up) > 0.7) && p.dashing <= 0) { this.hurtPlayer(s.damage * g.hits, g.chest().add(this.center)); if (r > 3) p.vel.addScaledVector(p.up, 6) }
+    this.shotBy.clear()
+    for (const o of this.foes) if (o !== g && o.team !== g.team && o.pos.distanceTo(at) < r) this.damage(o, s.mauls ?? s.damage * 1.6, o.pos.clone().sub(at).addScaledVector(o.up, 1).normalize(), o.chest().add(this.center), false, 'lured')
   }
 
   private moveBullets(dt: number) {
     const p = this.player
     this.bullets = this.bullets.filter((b) => {
-      const len = b.vel.length() * dt, dir = b.vel.clone().normalize()
+      const len = b.vel.length() * dt, dir = b.vel.clone().normalize(); this.rules.bend(b.pos, dir, len); b.vel.copy(dir).multiplyScalar(len / dt)
       if (!this.aboard && !p.dead) {
         const c = p.pos.clone().addScaledVector(p.up, p.eyeH * 0.58), half = p.eyeH * 0.28
         const d = Math.min(raySphere(b.pos, dir, c.clone().addScaledVector(p.up, half), 0.42), raySphere(b.pos, dir, c.addScaledVector(p.up, -half), 0.42))
@@ -471,6 +562,7 @@ export class Game {
           return false
         }
       }
+      if (b.from && this.beasts) for (const o of this.foes) if (o.team !== b.from.team && (o.team === 'beast' || b.from.team === 'beast') && this.meets(b.pos, dir, o).d < len) { this.damage(o, b.damage * 2, dir, b.pos.clone().add(this.center), false, 'lured'); return false }
       const wall = this.phys.ray(b.pos, dir, len)
       if (wall < Infinity) { this.events.push({ type: 'spark', at: b.pos.clone().addScaledVector(dir, wall).add(this.center) }); return false }
       b.pos.addScaledVector(dir, len)
@@ -495,6 +587,7 @@ export class Game {
       if (s.canLand(this.phys) && !s.land(this.phys)) this.events.push({ type: 'noSpot' })
     }
     s.step(inp, this.phys, this.bodies, dt)
+    if (was === 'parked' && s.state === 'rising') { this.things = this.things.filter((t) => !t.id.startsWith('crew-')) }
     if (was === 'parked' && s.state === 'rising') this.events.push({ type: 'takeoff' })
     if (was === 'landing' && s.state === 'parked') this.events.push({ type: 'touchdown' })
     if (s.bump > bump) this.events.push({ type: 'bump' })
@@ -537,6 +630,8 @@ export class Game {
   }
 }
 
+/** Hurting somebody who has not noticed you. */
+const SURPRISE = 2.2
 /** Who lives in a camp, in order of arrival. */
 const CAMP: FoeId[] = ['rusher', 'longshot', 'doorman', 'rusher', 'rusher']
 

@@ -4,6 +4,7 @@ import { makeRng } from '../core/rng'
 import { SHIP, type FoeId, type GunId } from '../data/tuning'
 import type { Game, GameEvent, Thrown } from '../sim/game'
 import { issue, type Held, type Loot } from '../sim/player'
+import { Bailiff, Burrower, Notary } from '../sim/foes'
 import type { Grunt } from '../sim/grunt'
 import { GRID, type Planet, type Prop } from '../world/planet'
 import { LEVELS, PRESETS, type Fx } from './fx'
@@ -11,13 +12,15 @@ import { Mirror } from './mirror'
 import { Particles } from './particles'
 import { Post } from './post'
 import { Sky } from './sky'
-import { ground, ink, inked, outline, surf } from './surface'
+import { OtherView, type FoeView } from './foes'
+import { ground, ink, inked, outline, cutWorld, surf } from './surface'
 import { build, built } from '../art/camp'
 import { buildArm, buildDoor, buildGrunt, buildPlate, CREWS, HELD, JOINTS, type GruntParts } from '../art/grunt'
 import { buildGun, buildHands, type GunParts } from '../art/gun'
 import { Kit } from '../art/kit'
 import { buildLitter, buildRocks, buildStack, buildTrees } from '../art/nature'
 import { buildPerson, buildThing, NECK } from '../art/things'
+import { buildSpace } from '../art/space'
 import { ELEMENTS, RARITIES } from '../data/guns'
 import { build as fit } from '../sim/loot'
 import type { Thing } from '../sim/things'
@@ -189,7 +192,7 @@ class PlanetView {
 }
 
 /** Which body each kind of enemy has. The outline says what it does. */
-const SORT: Record<FoeId, number> = { doorman: 0, rusher: 1, longshot: 2 }
+const SORT: Partial<Record<FoeId, number>> = { doorman: 0, rusher: 1, longshot: 2 }
 /** Shapes that are built the first time they are needed. */
 const shelf = new Map<string, THREE.BufferGeometry>()
 const shape = (k: string, make: () => THREE.BufferGeometry) => { if (!shelf.has(k)) shelf.set(k, make()); return shelf.get(k)! }
@@ -228,6 +231,9 @@ class ThingView {
     this.root.visible = !t.gone && t.look !== 'nothing'
     if (this.state !== this.key) { this.state = this.key; this.root.remove(this.mesh); this.mesh = this.make(); this.root.add(this.mesh) }
     if (t.gun) this.mesh.children[0].rotation.y = time * 0.9
+    if (t.look === 'floater') { this.mesh.position.y = 1.6 + ((t.pos.x * 3) % 1) + Math.sin(time * 0.5 + t.pos.z) * 0.7; this.mesh.rotation.set(time * 0.13, time * 0.2 + t.pos.x, 0.3) }
+    if (t.look === 'turret') this.root.quaternion.copy(frame(t.up, t.facing))
+    if (t.look === 'drill') { this.mesh.position.set(0, 0, 0); if (!t.verb) this.mesh.position.x = Math.sin(time * 60) * 0.02 }
     if (t.look === 'panel' && !t.spent) fire(this.root.position.clone().addScaledVector(t.up, 1.35))
     if (t.look === 'memory') { this.mesh.position.y = 1.3 + Math.sin(time * 1.6) * 0.12; this.mesh.rotation.y = time; if (Math.random() < 0.4) dust(this.root.position.clone().addScaledVector(t.up, 0.6 + Math.random() * 1.4), t.up) }
     if (this.head) { // people look at you, and shift their weight
@@ -237,6 +243,7 @@ class ThingView {
     }
   }
 }
+const POOL = (() => { const s = new THREE.Shape(); for (let i = 0; i <= 28; i++) { const a = (i / 28) * Math.PI * 2, r = 1 + Math.sin(a * 3 + 1) * 0.09 + Math.sin(a * 5) * 0.06; if (i) s.lineTo(Math.cos(a) * r, Math.sin(a) * r); else s.moveTo(Math.cos(a) * r, Math.sin(a) * r) } return new THREE.ShapeGeometry(s, 1).rotateX(-Math.PI / 2) })()
 const BEAM = new THREE.CylinderGeometry(1, 1.5, 1, 10, 1, true)
 const PEOPLE = new Map<string, ReturnType<typeof buildPerson>>()
 
@@ -244,7 +251,7 @@ const crowd = new Map<string, GruntParts>()
 const partsOf = (sort: number, crew: number) => { const k = `${sort}-${crew}`; if (!crowd.has(k)) crowd.set(k, buildGrunt(sort, CREWS[crew % CREWS.length])); return crowd.get(k)! }
 const THIGH = JOINTS.knee, SHIN = JOINTS.hip - JOINTS.knee
 
-class GruntView {
+class GruntView implements FoeView {
   readonly root = new THREE.Group()
   private torso: THREE.Mesh; private head: THREE.Mesh
   private legs: { thigh: THREE.Mesh; shin: THREE.Mesh }[]
@@ -257,7 +264,7 @@ class GruntView {
   private gun: THREE.Mesh; private door: THREE.Mesh | null = null; private plate: THREE.Mesh | null = null
   private swing = 0; private pop = 0
   constructor(kind: FoeId, crew: number) {
-    const sort = SORT[kind]
+    const sort = SORT[kind]!
     const p = partsOf(sort, crew), part = (g: THREE.BufferGeometry) => ink(new THREE.Mesh(g, this.skin))
     this.torso = part(p.torso); this.head = part(p.head); this.head.position.y = JOINTS.neck; this.torso.add(this.head)
     this.glow = new THREE.Mesh(new THREE.OctahedronGeometry(0.15), new THREE.MeshBasicMaterial({ color: 0xffa21f })); this.glow.position.set(0.076, 0.28, -0.78); this.torso.add(this.glow)
@@ -298,6 +305,7 @@ class GruntView {
     this.glow.scale.setScalar(1.8 - g.windup * 2); this.glow.rotation.z = this.age * 9
     this.skin.userData.own.uFlash.value = g.flinch > 0.55 ? 0.9 : 0
     if (!g.alive) { // over backwards, limbs everywhere
+      if (g.waits > 0 && g.waits < 1.3) this.torso.rotation.x += Math.sin(this.age * 40) * 0.12 // it is remembering itself
       const k = Math.min(1, g.gone * 3.2), fall = k * k
       this.root.rotateX(fall * 1.5); this.root.translateY(Math.sin(k * 3.1) * 0.35)
       this.torso.rotation.z = fall * 0.5; this.head.rotation.x = 0.7 * fall
@@ -326,7 +334,7 @@ export class View {
   baseFov = 80
   private scene = new THREE.Scene()
   private planets: PlanetView[]
-  private grunts = new Map<Grunt, GruntView>()
+  private grunts = new Map<Grunt, FoeView>()
   private ship = shipModel()
   private hemi = new THREE.HemisphereLight(0xffffff, 0x8a7d72, 0.25)
   private sun = new THREE.DirectionalLight(0xffe2b8, 3.4)
@@ -505,6 +513,10 @@ export class View {
         break
       }
       case 'meteor': { const off = this.any(6); for (let i = 0; i < 40; i++) { const k = i / 40; this.dust.add(e.at.clone().addScaledVector(this.up, 34 * k + 6).addScaledVector(off, k), v3().copy(this.up).multiplyScalar(-(34 * k + 6) / 0.7).addScaledVector(off, -k / 0.7), { color: 0xff8a2a, size: 1.1 - k * 0.7, to: 0.3, life: 0.7, glow: 1, power: 2 }) } break }
+      case 'maul': this.shake += Math.min(1, e.size / 5) / (1 + e.at.distanceTo(this.camera.position) * 0.05); if (e.size > 3) { this.cloud(e.at, 14, 6, 1.1, undefined, 1.2, 0.7); this.burst(e.at, this.game.phys.planet.def.colors.rock, 10, 8, 0.12, 14) } break
+      case 'zap': this.shake += 0.12 / (1 + e.at.distanceTo(this.camera.position) * 0.05); break
+      case 'skyHit': this.burst(e.at, 0xffc060, 8, 14, 0.5, 0); break
+      case 'hull': this.shake += 0.5; break
       case 'charged': this.dust.add(this.muzzle.getWorldPosition(v3()), v3(), { color: 0xffd23a, size: 0.35, to: 0.7, life: 0.16, glow: 1, power: 2.5 }); break
       case 'cash': for (let i = 0; i < Math.min(7, 2 + e.n / 6); i++) { const b = this.bit(e.at, 0xf0b838, 0.055, this.any(2.4).addScaledVector(this.up, 3), 0.6); if (b) b.mesh.scale.set(0.07, 0.07, 0.018) } break
       case 'drop': this.burst(e.at.clone().addScaledVector(this.up, 0.6), RARITIES[e.rarity].color, 8 + e.rarity * 10, 4 + e.rarity * 2, 0.07); if (e.rarity === 4) this.shake += 0.6; break
@@ -513,7 +525,7 @@ export class View {
       case 'down': this.shake += 1.3; break
       case 'up': this.rush = 1; this.shake += 0.6; break
       case 'arrive': for (let i = 0; i < 34; i++) this.dust.add(e.at.clone().addScaledVector(this.up, Math.random() * 14), v3().copy(this.up).multiplyScalar(-9 - Math.random() * 6), { color: 0xff8a3a, size: 0.5, to: 0.1, life: 0.5 + Math.random() * 0.4, glow: 1, power: 1.6 }); this.cloud(e.at, 6, 3, 0.6, undefined, 1.1); break
-      case 'enemyShot': { if (!e.first) break; let who: GruntView | null = null, near = 9; for (const v of this.grunts.values()) { const d = v.root.position.distanceTo(e.at); if (d < near) { near = d; who = v } } if (who) who.kick = 1 } this.dust.add(e.at, v3(), { color: 0xffa030, size: e.kind === 'longshot' && e.armed ? 2.6 : 1.3, to: 0.4, life: 0.12, glow: 1, power: 3 }); break
+      case 'enemyShot': { if (!e.first) break; let who: FoeView | null = null, near = 9; for (const v of this.grunts.values()) { const d = v.root.position.distanceTo(e.at); if (d < near) { near = d; who = v } } if (who) who.kick = 1 } this.dust.add(e.at, v3(), { color: 0xffa030, size: e.kind === 'longshot' && e.armed ? 2.6 : 1.3, to: 0.4, life: 0.12, glow: 1, power: 3 }); break
       case 'spark': this.burst(e.at, 0xff9a3a, 6, 5, 0.06); this.cloud(e.at, 2, 1.5, 0.25, 0xcdb89a, 0.6); break
       case 'hurt': this.shake += e.shield ? 0.35 : 0.65; break
       case 'land': this.dip = Math.min(1, e.speed / 14); this.cloud(this.feet(), Math.min(10, 2 + e.speed * 0.6), 2.2, 0.35); break
@@ -593,10 +605,11 @@ export class View {
     const sd = v3().copy(this.sunDir), low = smooth(620, 60, alt)
     if (sd.dot(up) < 0.35 && low > 0) sd.addScaledVector(up, (0.35 - sd.dot(up)) * low).normalize()
     this.time += dt
-    const out = this.sky.update(this.scene, g.phys.planet, v3().subVectors(cam.position, g.center), up, sd, alt, this.time)
+    const out = this.sky.update(this.scene, g.phys.planet, v3().subVectors(cam.position, g.center), up, sd, alt, this.time, g.rules.dark * (1 - smooth(200, 700, alt)), g.edge ? 0.86 : 0)
+    { const k = g.rules.dark; this.sun.intensity = 3.4 * (1 - k * 0.86); this.sun.color.set(0xffe2b8).lerp(MOON, k); this.hemi.intensity = 0.25 + k * 0.12 + out * 0.9 }
     this.fog.color.copy(this.sky.haze)
     this.fog.near = lerp(110, 4000, out); this.fog.far = lerp(620, 14000, out)
-    this.stars.position.copy(cam.position); (this.stars.material as THREE.PointsMaterial).opacity = out * 0.95
+    this.stars.position.copy(cam.position); (this.stars.material as THREE.PointsMaterial).opacity = Math.max(out, g.rules.dark) * 0.95
     this.hemi.position.copy(up); this.hemi.color.set(g.phys.planet.def.colors.sky).lerp(WHITE, 0.55)
     const mid = g.aboard ? at.ship : cam.position
     // Look mostly ahead, and move the shadow picture in whole pixels, or its edges would crawl as you walk.
@@ -623,7 +636,7 @@ export class View {
     for (const [k, v] of this.grunts) if (!live.has(k)) { this.scene.remove(v.root); this.grunts.delete(k) }
     for (const e of live) {
       let v = this.grunts.get(e)
-      if (!v) { v = new GruntView(e.kind, crew); this.grunts.set(e, v); this.scene.add(v.root) }
+      if (!v) { v = SORT[e.kind] === undefined ? new OtherView(e.kind, crew) : new GruntView(e.kind, crew); this.grunts.set(e, v); this.scene.add(v.root) }
       v.update(e, g.center, at.grunt(e), dt)
     }
     g.bullets.forEach((b, i) => {
@@ -641,7 +654,7 @@ export class View {
       return true
     })
 
-    this.warnings(g, up); this.flung(g, dt); this.flying(g, dt)
+    this.warnings(g, up); this.flung(g, dt); this.flying(g, dt); this.omens(g, dt); this.laws(g, dt, up); this.heavens(g, dt)
 
     // The gun in your hand.
     const p = g.player, held = p.empty ? this.lastArm : p.held, d = held.def, a = this.arm(held), long = !a.parts || a.parts.long, loot = p.loot && !p.stolen ? p.loot : null
@@ -661,8 +674,10 @@ export class View {
     } else this.muzzle.position.set(0, 0.075, held.id === 'rail' ? -1 : -0.55)
     // The other hand steadies the gun, fetches the magazine, or holds what you took.
     const [lx, ly, lz] = a.parts?.left ?? [0.004, 0.02, -0.24]
-    this.left.visible = !loot
+    this.left.visible = !loot && !p.load
     this.left.position.set(lx - swap * 0.03, ly - swap * 0.19, lz + swap * 0.05); this.left.rotation.set(0, 0, swap * 0.25)
+    if (p.load && !this.box) { this.box = ink(new THREE.Mesh(shape('thing-safe|true', () => buildThing('safe', true)), stuff), false); this.box.traverse((o) => o.layers.set(1)); this.box.scale.setScalar(0.42); cam.add(this.box) }
+    if (this.box) { this.box.visible = !!p.load && !g.aboard; this.box.position.set(-0.4 * clamp(cam.aspect, 0.55, 1.2) + Math.sin(this.bob) * 0.02 * sway, -0.5 + Math.abs(Math.cos(this.bob)) * 0.03 * sway, -0.72); this.box.rotation.set(0.1, 0.5, 0.12) }
     if (loot !== this.offWhat) { this.offWhat = loot; this.off.clear(); if (loot) { const m = this.lootMesh(loot, g.phys.planet.def.biome); m.traverse((o) => o.layers.set(1)); this.off.add(m) } }
     this.off.visible = !!loot && this.gun.visible && !this.tug
     if (loot) {
@@ -711,6 +726,80 @@ export class View {
     }
   }
 
+  private rings: THREE.Mesh[] = []
+  /** Dirt thrown up by something underground, the place it will come out, and where a foot is about to land. Ropes from a notary to its wards. */
+  private omens(g: Game, dt: number) {
+    let n = 0, w = 0
+    const ring = (at: V3, up: V3, r: number, k: number, color: number) => {
+      const m = (this.rings[n++] ??= (() => { const m = new THREE.Mesh(RING, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide })); this.scene.add(m); return m })())
+      m.visible = true; m.position.copy(at).add(g.center).addScaledVector(up, 0.12); m.quaternion.setFromUnitVectors(v3(0, 1, 0), up); m.scale.set(r, 1, r); const mt = m.material as THREE.MeshBasicMaterial; mt.color.set(color); mt.opacity = 0.35 + 0.5 * k
+    }
+    for (const e of g.grunts[g.body]) {
+      if (!e.alive || e.pos.distanceTo(g.player.pos) > 120) continue
+      if (e instanceof Burrower) { if (e.rise > 0) { ring(e.pos, e.up, 3.4, 1 - e.rise, 0xff5a2a); if (dt > 0) this.cloud(e.pos.clone().add(g.center).add(this.any(1.4)), 2, 4, 0.5) } else if (e.out <= 0 && dt > 0 && Math.random() < 0.6) this.cloud(e.pos.clone().add(g.center), 1, 1.8, 0.7, undefined, 1.1, 0.7) }
+      if (e instanceof Bailiff && e.stomping > 0) ring(e.pos, e.up, 6.5, 1 - e.stomping, 0xff5a2a)
+      if (e instanceof Notary && e.real) for (const t of e.wards) if (w < 6) this.span((this.vows[w] ??= (() => { const m = new THREE.Mesh(BIT, new THREE.MeshBasicMaterial({ color: 0x7fd8ff, transparent: true, opacity: 0.7 })); this.scene.add(m); return m })()), e.pos.clone().addScaledVector(e.up, 2.05).add(g.center), t.chest().add(g.center), 0.035 + 0.015 * Math.sin(this.time * 9)), w++
+      if (e.shield > 0 && e.real && Math.random() < 0.5) this.dust.add(e.chest().add(g.center).add(this.any(0.6)), v3(), { color: 0x7fd8ff, size: 0.16, to: 0.03, life: 0.35, glow: 1, power: 1.8 })
+    }
+    for (; n < this.rings.length; n++) this.rings[n].visible = false
+    for (; w < this.vows.length; w++) this.vows[w].visible = false
+  }
+  private pools: THREE.Mesh[] = []; private dots: THREE.Mesh[] = []; private drop = 0
+  private poolMat = new THREE.MeshStandardMaterial({ color: 0x5aa7c4, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.82, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+  private hotMat = new THREE.MeshBasicMaterial({ color: 0xbfeaff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+  /** What a planet's rule looks like: puddles, pylons drawing drops of light round themselves, lamps, dust in low gravity, the edge of a deleted world. */
+  private laws(g: Game, dt: number, up: V3) {
+    const id = g.rules.id, eye = this.camera.position, tick = dt > 0
+    const wet = id === 'static' ? g.rules.puddles : []
+    wet.forEach((p, i) => {
+      const m = (this.pools[i] ??= (() => { const m = new THREE.Mesh(POOL, this.poolMat); m.receiveShadow = true; this.scene.add(m); return m })()), n = p.at.clone().normalize()
+      m.visible = true; m.material = p.hot && Math.sin(this.time * 50 + i) > -0.4 ? this.hotMat : this.poolMat; m.position.copy(p.at).add(g.center).addScaledVector(n, 0.07); m.quaternion.setFromUnitVectors(v3(0, 1, 0), n); m.scale.set(p.r, 1, p.r)
+      if (tick && (p.hot || g.rules.warning) && m.position.distanceTo(eye) < 90) for (let k = 0; k < (p.hot ? 3 : 1); k++) { const o = this.any(1).cross(n).normalize().multiplyScalar(p.r * Math.random()); this.dust.add(m.position.clone().add(o).addScaledVector(n, 0.1 + Math.random() * (p.hot ? 1.3 : 0.3)), n.clone().multiplyScalar(2), { color: 0x9fe0ff, size: p.hot ? 0.34 : 0.16, to: 0.03, life: 0.16, glow: 1, power: 2.4 }) }
+    })
+    for (let i = wet.length; i < this.pools.length; i++) this.pools[i].visible = false
+    if (tick) this.drop += dt
+    if (this.drop > 0.05) {
+      this.drop = 0
+      for (const m of g.rules.magnets) { const at = m.clone().add(g.center); if (at.distanceTo(eye) > 70) continue; const n = m.clone().normalize(), o = this.any(1).cross(n).normalize(), r = 2 + Math.random() * 4; this.dust.add(at.clone().addScaledVector(o, r).addScaledVector(n, (Math.random() - 0.5) * 2), o.clone().cross(n).multiplyScalar(3.2).addScaledVector(o, -r * 0.7), { color: 0xffb060, size: 0.2, to: 0.05, life: 1.1, glow: 1, power: 1.7 }) }
+      if (id === 'light' && g.phys.planet.altitude(v3().subVectors(eye, g.center)) < 60) this.dust.add(eye.clone().add(this.any(18)), up.clone().multiplyScalar(0.7), { color: 0xffffff, size: 0.1, to: 0.06, life: 3, alpha: 0.8 })
+      const horn = g.things.find((t) => t.look === 'bait' && !!t.data && t.body === g.body); if (horn) this.dust.add(horn.pos.clone().add(g.center).addScaledVector(horn.up, 1.3), this.any(2).addScaledVector(horn.up, 3), { color: 0xffe080, size: 0.3, to: 1.2, life: 0.5, glow: 1, power: 1 })
+    }
+    if (id === 'echo' && tick) for (const e of g.grunts[g.body]) if (!e.alive && e.waits > 0) { const c = e.has ? 0xffd23a : 0x9fd8ff; if (Math.random() < 0.9) { const a = Math.random() * 6.28, q = 1.2 * (e.waits / 4.4) + 0.2, o = v3(e.up.y, e.up.z, -e.up.x).cross(e.up).normalize().applyAxisAngle(e.up, a).multiplyScalar(q); this.dust.add(e.pos.clone().add(g.center).add(o).addScaledVector(e.up, 0.15), e.up.clone().multiplyScalar(1.6), { color: c, size: 0.2, to: 0.05, life: 0.7, glow: 1, power: 1.8 }) } }
+    // Where a shot would go, on a planet that bends it.
+    let n = 0
+    if (g.rules.magnets.length && !g.aboard && !g.player.dead && !g.player.empty) {
+      const p = g.player, segs = g.rules.path(p.eye(), p.aim(), 46)
+      for (let i = 3; i < segs.length && n < 22; i += 1) {
+        const s = segs[i], m = (this.dots[n] ??= (() => { const m = new THREE.Mesh(BIT, new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.75, depthWrite: false })); this.scene.add(m); return m })())
+        m.visible = true; m.position.copy(s.from).add(g.center); m.scale.setScalar(0.035 + 0.0032 * i); n++
+        if (g.phys.ray(s.from, s.dir, s.len) < s.len) break
+      }
+    }
+    for (; n < this.dots.length; n++) this.dots[n].visible = false
+    if (id === 'day') for (const t of g.things) if (t.look === 'lamp' && t.body === g.body && !!t.data && tick && Math.random() < 0.5) this.dust.add(t.pos.clone().add(g.center).addScaledVector(t.up, 4).addScaledVector(t.facing, 0.4), v3(), { color: 0xffd890, size: 1.5, to: 1.1, life: 0.16, glow: 1, power: 0.9 + g.rules.dark })
+    // The edge moves in camera space, because that is where the pictures are drawn.
+    const e = g.edge, u = surf.uEdge.value; cutWorld(!!e)
+    if (!e) { u.set(0, 0, 0, 1e9); return }
+    this.camera.updateMatrixWorld(); const c = e.at.clone().add(g.bodies[g.job].planet.center).applyMatrix4(this.camera.matrixWorldInverse); u.set(c.x, c.y, c.z, e.r)
+    if (tick && !g.aboard) for (let i = 0; i < 4; i++) { const me = v3().subVectors(eye, g.center), d = me.clone().sub(e.at); d.addScaledVector(up, -d.dot(up)).normalize().applyAxisAngle(up, (Math.random() - 0.5) * 1.6); const q = e.at.clone().addScaledVector(d, e.r - 0.5).normalize(); q.multiplyScalar(g.phys.planet.ground(q)); this.dust.add(q.add(g.center), up.clone().multiplyScalar(2 + Math.random() * 5), { color: 0xff8a2a, size: 0.5, to: 0.05, life: 1.2, glow: 1, power: 1.8 }) }
+  }
+  private birds = new Map<object, THREE.Object3D>(); private streaks: THREE.Mesh[] = []
+  /** Everything between the planets. */
+  private heavens(g: Game, dt: number) {
+    const live = new Set<object>([...g.sky.skiffs, ...g.sky.drifts.filter((d) => !d.gone)])
+    for (const [k, m] of this.birds) if (!live.has(k)) { this.scene.remove(m); this.birds.delete(k) }
+    const get = (k: object, make: () => THREE.Object3D) => { let m = this.birds.get(k); if (!m) { m = make(); this.scene.add(m); this.birds.set(k, m) } return m }
+    for (const k of g.sky.skiffs) {
+      const m = get(k, () => { const own = inked({ uFill: { value: 7 } }), o = new THREE.Mesh(shape('skiff', () => buildSpace('skiff')), own); o.scale.setScalar(1.9); return ink(o, false) }) as THREE.Mesh
+      m.position.copy(k.pos); m.quaternion.copy(k.quat); (m.material as THREE.Material).userData.own.uFlash.value = k.flash > 0.4 ? 1 : 0
+      if (dt > 0) this.dust.add(k.pos.clone().add(v3(0, 0, 3.6).applyQuaternion(k.quat)), k.vel.clone().multiplyScalar(0.8), { color: 0xff7a3a, size: 1.6, to: 0.2, life: 0.3, glow: 1, power: 1.6 })
+    }
+    for (const d of g.sky.drifts) if (!d.gone) { const m = get(d, () => ink(new THREE.Mesh(shape('space-' + d.look, () => buildSpace(d.look)), inked({ uFill: { value: 6 } })), false)); m.position.copy(d.pos); m.quaternion.copy(d.quat); m.rotateY(this.time * (d.look === 'crate' ? 0.6 : 0.05)); if (d.look === 'crate' && Math.random() < 0.3) this.dust.add(d.pos.clone().add(this.any(2.5)), v3(), { color: 0x7dffd0, size: 1.2, to: 0.2, life: 0.6, glow: 1, power: 1.6 }) }
+    g.sky.bolts.forEach((b, i) => { const m = (this.streaks[i] ??= (() => { const m = new THREE.Mesh(BIT, new THREE.MeshBasicMaterial({ fog: false })); this.scene.add(m); return m })()); m.visible = true; (m.material as THREE.MeshBasicMaterial).color.set(b.mine ? 0x9ff0ff : 0xff6a2a); m.position.copy(b.pos); m.scale.set(0.22, 0.22, b.mine ? 7 : 4); m.lookAt(v3().copy(b.pos).add(b.vel).sub(g.ship.vel)) })
+    for (let i = g.sky.bolts.length; i < this.streaks.length; i++) this.streaks[i].visible = false
+  }
+  private box: THREE.Mesh | null = null
+  private vows: THREE.Mesh[] = []
   private shot = new Map<object, THREE.Mesh>()
   /** Grenades in the air, darts in people, and whoever is on fire. */
   private flying(g: Game, dt: number) {
@@ -747,5 +836,6 @@ export class View {
 }
 /** Half the width of the ground that gets shadows, metres. */
 const REACH = 46
+const RING = new THREE.RingGeometry(0.93, 1, 40).rotateX(-Math.PI / 2)
 const PEBBLE = new THREE.IcosahedronGeometry(1, 1)
-const BIT = new THREE.BoxGeometry(1, 1, 1), WHITE = new THREE.Color(0xffffff)
+const BIT = new THREE.BoxGeometry(1, 1, 1), WHITE = new THREE.Color(0xffffff), MOON = new THREE.Color(0x8fb4ff)

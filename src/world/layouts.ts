@@ -1,19 +1,17 @@
 import { v3, type V3 } from '../core/math'
 import { range, type Rng } from '../core/rng'
 import type { Prop, Site } from './planet'
+import { CLAIM_PLACES, LANDMARKS, YARDS } from './places'
 
 /** What a layout may use: the site, its dice, ground directions in metres right and back, and `put`. */
 export interface Lay { s: Site; rng: Rng; at: (x: number, z: number) => V3; put: (kind: Prop['kind'], dir: V3, half: V3, yaw?: number, tint?: number, sink?: number) => void }
 /** Colours a plain panel can have, by number. The number is the prop's tint. */
-export const PANELS = [0x2f6fb0, 0xe6d9b8, 0x8d6a4a, 0xb63c28, 0x7f8a90, 0x3b8a88, 0xeaa92a, 0x3a3d42]
+export const PANELS = [0x2f6fb0, 0xe6d9b8, 0x8d6a4a, 0xb63c28, 0x7f8a90, 0x3b8a88, 0xeaa92a, 0x3a3d42, 0xf4f0e6, 0x4f8a4a, 0xdf8f98, 0x9a5a44]
 
 /** Every kind of place, and how it is built. */
 export const LAYOUT: Record<string, (l: Lay) => void> = {
   pad({ s, put }) { put('pad', s.dir, v3(6, 0.3, 6), 0, 0.5, 0.45) },
-  landmark({ s, at, put }) {
-    put('plinth', s.dir, v3(4, 5, 4), 0.3, 0.6)
-    for (let i = 0; i < 6; i++) put('wall', at(Math.cos(i * 1.047) * 13, Math.sin(i * 1.047) * 13), v3(1.4, 2.2, 0.5), -i * 1.047 + 1.57, 0.5)
-  },
+  landmark: LANDMARKS.memorial.build,
   arena({ s, at, put }) {
     // Levels to jump between, towers to swing from, and nowhere that is safe from every side.
     put('slab', s.dir, v3(4, 0.75, 4), 0.785, 0.2)
@@ -49,3 +47,6 @@ export const LAYOUT: Record<string, (l: Lay) => void> = {
     for (const [x, z, t] of [[8, -7, 0.2], [-7, -20.5, 0.7], [12, -24, 0.4]]) put('crate', at(x, z), v3(1, 1, 1), x, t)
   },
 }
+for (const [k, f] of Object.entries(CLAIM_PLACES)) LAYOUT['claim-' + k] = f
+for (const [k, l] of Object.entries(LANDMARKS)) LAYOUT['mark-' + k] = l.build
+Object.assign(LAYOUT, YARDS)

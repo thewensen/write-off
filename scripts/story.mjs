@@ -17,15 +17,16 @@ try {
     await page.waitForFunction(() => window.writeOff && !document.getElementById('play').disabled, null, { timeout: 60000 })
     await page.selectOption('#gfx', gfx); await page.evaluate(() => writeOff.manual())
     if (phone) await page.tap('#play'); else await page.click('#play')
-    const t = await page.evaluate(([mission, step, wait, dx, dy]) => {
-      const { game: g, bot, frame, ACT1 } = writeOff
-      g.next = { mission: ACT1.find((m) => m.id === mission), from: +step }; for (let i = 0; i < 5; i++) frame(0.016)
+    const t = await page.evaluate(([mission, step, wait, dx, dy, pre]) => {
+      const { game: g, bot, frame, ACT1 } = writeOff; g.crew.add('od'); g.crew.add('dez'); g.salt = 'x'
+      g.next = { mission: ACT1.find((m) => m.id === mission) ?? writeOff.find(mission), from: +step }; for (let i = 0; i < 5; i++) frame(0.016)
       const n = +wait * 60, free = +wait < 0
       for (let i = 0; i < Math.abs(n); i++) { g.tick(free ? { ...bot.play(), x: 0, z: 0 } : bot.play()); if (i < Math.abs(n) - 25) g.events.length = 0 }
+      if (pre) new Function('g', 'w', pre)(g, writeOff)
       g.look(-dx, -dy)
       for (let i = 0; i < 4; i++) frame(0.017, () => ({ ...bot.play(), fire: false, x: 0, z: 0, jump: false }))
       return `${g.story.n} ${g.story.text}`
-    }, [mission, step, wait, dx, dy])
-    await page.screenshot({ path: `shots/${mission}-${step}${phone ? '-phone' : ''}.png` }); console.log(stop, t); await ctx.close()
+    }, [mission, step, wait, dx, dy, process.env.PRE ?? ''])
+    await page.screenshot({ path: `shots/${mission}-${step}${phone ? '-phone' : ''}${process.env.TAG ?? ''}.png` }); console.log(stop, t); await ctx.close()
   }))
 } finally { await browser.close(); server.close(); console.log('errors:', errors); if (errors.length) process.exitCode = 1 }

@@ -5,6 +5,7 @@ import { buildGun, buildHands } from '../src/art/gun'
 import { buildShip } from '../src/art/ship'
 import { build } from '../src/art/camp'
 import { buildPerson, buildThing, NECK, THINGS } from '../src/art/things'
+import { buildBailiff, buildBurrower, buildClerk, buildNotary, buildSkitter } from '../src/art/foes'
 import { Kit } from '../src/art/kit'
 import { buildLitter, buildRocks, buildStack, buildTrees } from '../src/art/nature'
 import { Signs } from '../src/art/signs'
@@ -25,6 +26,10 @@ export const MODELS: Record<string, (m: THREE.Material, ink: Ink) => THREE.Objec
     return all
   },
   people: (m, ink) => { const all = new THREE.Group(); ['od', 'dez'].forEach((w, i) => { const p = buildPerson(w), g = new THREE.Group(), h = ink(new THREE.Mesh(p.head, m)); h.position.y = NECK[w]; g.add(ink(new THREE.Mesh(p.body, m)), h); g.position.x = i - 0.5; all.add(g) }); return all },
+  foes: (m, ink) => { const all = new THREE.Group(), add = (x: number, ...gs: [THREE.BufferGeometry, number, number, number][]) => { const g = new THREE.Group(); for (const [geo, a, b, c] of gs) { const o = ink(new THREE.Mesh(geo, m)); o.position.set(a, b, c); g.add(o) } g.position.x = x; all.add(g) }
+    const c = buildClerk(), n = buildNotary(), b = buildBailiff(), s = buildSkitter(0x8a5a3a), w = buildBurrower(0x8a5a3a)
+    add(3.6, [c.body, 0, 1.6, 0], [c.rotor, -0.52, 1.75, 0], [c.rotor, 0.52, 1.75, 0]); add(2.2, [n.body, 0, 0, 0], [n.seal, 0.34, 1.75, -0.16]); add(0, [b.torso, 0, 1.1, 0], [b.leg, -0.32, 1, 0], [b.leg, 0.32, 1, 0], [b.chest, 0, 1.1, -0.36], [b.shoulder, -0.68, 2.2, 0], [b.shoulder, 0.68, 2.2, 0])
+    add(-2.2, [s.body, 0, 0, 0], ...[0, 1, 2].map((i): [THREE.BufferGeometry, number, number, number] => [s.leg, 0.2, 0.38, -0.2 + i * 0.26])); add(-4.6, ...[0, 1, 2, 3].map((i): [THREE.BufferGeometry, number, number, number] => [w.ring, 0, 0.1 + i * 0.44, 0]), [w.mouth, 0, 1.9, 0], [w.jaw, 0, 1.9, 0]); return all },
   things: (m, ink) => { const all = new THREE.Group(); THINGS.forEach((w, i) => { const o = ink(new THREE.Mesh(buildThing(w, true), m)); o.position.set(-(i % 5 - 2) * 3.4, 0, Math.floor(i / 5) * -3.4); all.add(o) }); return all },
   gun: (m, ink) => gunRack(m, ink, [0, 1, 2, 3].map((t) => [t, 0, 0])),
   makers: (m, ink) => gunRack(m, ink, [1, 2, 3, 4, 5].map((k) => [(k + 1) % 4, k, k % 3])),

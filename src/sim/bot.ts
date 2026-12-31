@@ -21,6 +21,9 @@ export class Bot {
   walkTo(to: V3, sprint = true): Input {
     const { g } = this, p = g.player, i = noInput()
     const want = flatten(v3().subVectors(to, p.pos), p.up).normalize()
+    // Going round in circles: pick another way for a while, and jump at it.
+    const d = to.distanceTo(p.pos); this.lost += 1 / 60; if (d < this.best - 1 || Math.abs(d - this.best) > 25) { this.best = d; this.lost = 0 }
+    if (this.lost > 7) { const k = Math.floor(this.lost / 2); if (this.lost > 40) this.lost = 0; if (k % 2) { want.applyAxisAngle(p.up, 1.2 + (k % 5)); i.jump = Math.floor(this.lost * 60) % 40 === 0 } }
     this.side.t -= 1 / 60
     this.face(steer(g.phys, p.pos, p.up, want, this.side, 3.2), 0.35)
     i.z = 1; i.sprint = sprint
@@ -41,7 +44,7 @@ export class Bot {
       if (p.held.ammo < p.gun.mag * 0.5) i.reload = true
       return n && move ? { ...this.walkTo(n.pos, false), reload: i.reload } : i
     }
-    const aim = t.chest().sub(eye), d = aim.length()
+    const aim = t.chest().sub(eye), d = aim.length(); if (g.rules.magnets.length) aim.copy(g.rules.aimFor(eye, t.chest())).multiplyScalar(d)
     // A slow grenade needs to be aimed high and ahead.
     const s = p.gun.shell; if (s) { const t0 = d / s.speed; aim.addScaledVector(t.vel, t0 * 0.8).addScaledVector(p.up, Math.max(-1, 5.5 * t0 * t0 - 2.2 * t0 * Math.min(1, 40 / s.speed)) - 0.5) }
     // People do not aim perfectly: the point they aim at wanders about.
@@ -71,6 +74,7 @@ export class Bot {
     const like = d < 9 ? ['shotgun', 'rifle', 'pistol', 'launcher'] : d < 26 ? ['rifle', 'launcher', 'pistol', 'shotgun'] : ['rifle', 'pistol', 'launcher', 'shotgun'], g = this.g.player.guns
     return g.map((h, i) => ({ i, n: like.indexOf(h.id) + (h.ammo > 0 || h.def.price ? 0 : 5) })).sort((a, b) => a.n - b.n)[0]?.i ?? 0
   }
+  private lost = 0; private best = 1e9
   private wander = 0; private think = 0; private air = 0
   private walled(i: Input) {
     const p = this.g.player, d = v3().crossVectors(p.facing, p.up).multiplyScalar(i.x).normalize()
@@ -92,6 +96,7 @@ export class Bot {
     const other = 1 - g.body, away = g.body !== g.job
     if (g.aboard) {
       if (s.ship === 'board') return i
+      if (s.ship === 'out' && g.ship.state === 'parked') { i.interact = true; return i }
       if (s.ship === 'fly' || (!s.at && !away)) return this.flyTo(other, g.bodies[other].planet.sites[0].dir)
       const at = s.at && s.at !== 'ship' ? g.story.place(s.at) : null, dir = (at ?? g.bodies[g.job].planet.sites[0].dir.clone()).clone().normalize()
       if (!away && g.ship.state === 'parked') { i.interact = s.ship !== 'arrive' && s.ship !== 'land'; return i }
@@ -99,8 +104,11 @@ export class Bot {
     }
     if (p.down > 0) return this.fight(false)
     const near = g.grunts[g.body].filter((e) => e.real && e.pos.distanceTo(p.pos) < (s.kill && e.group === s.kill ? 55 : e.awake ? 32 : 14))
-    if (near.length && !p.empty) return this.free(this.fight())
+    if (near.length && !p.empty && !(p.load && g.time % 5 > 1.5)) return this.free(this.fight())
+    const jammed = g.things.find((t) => t.id === 'drill' && t.verb === 'Restart the drill'); if (jammed) { if (g.nearThing() === jammed) { i.interact = true; return i } return this.free(this.walkTo(jammed.pos)) }
     const goal = away || s.ship === 'board' ? g.story.place('ship') : s.use ? g.things.find((t) => t.id === s.use && !t.gone)?.pos : s.at ? g.story.place(s.at) : null
+    const safe = g.things.find((t) => t.id === 'safe' && !t.gone && !!t.data)
+    if (safe && !p.load && !s.use) { if (g.nearThing() === safe) { i.interact = true; return i } return this.free(this.walkTo(safe.pos)) }
     const foe = s.kill ? g.group(s.kill).filter((e) => e.real).sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos))[0] : null
     const to = foe?.pos ?? goal
     if (!to) return i

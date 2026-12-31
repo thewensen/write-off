@@ -1,7 +1,7 @@
 import type { Game } from './game'
 
 export type Who = 'fp' | 'od' | 'dez' | 'pell' | 'you' | 'gang' | 'tape'
-export interface Choice { say: string; then?: Line[]; mood?: Partial<Record<Who, number>>; set?: string }
+export interface Choice { say: string; then?: Line[]; mood?: Partial<Record<Who, number>>; set?: string; act?: (g: Game) => void }
 export interface Line { who: Who; text: string; pick?: Choice[]; /** Runs when the line starts. */ act?: (g: Game) => void }
 /** Short way to write a line in the data files. */
 export const L = (who: Who, text: string, act?: (g: Game) => void): Line => ({ who, text, act })
@@ -37,6 +37,7 @@ export class Talk {
     if (!c) return
     for (const [w, n] of Object.entries(c.mood ?? {})) this.mood[w] = (this.mood[w] ?? 0) + n!
     if (c.set) this.flags.add(c.set)
+    c.act?.(this.g)
     this.queue.unshift({ who: 'you', text: c.say }, ...(c.then ?? [])); this.now = null
   }
   /** Skip to the next line. */

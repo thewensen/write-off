@@ -11,7 +11,7 @@ import { earth } from './noise'
 const CLOUDS = 210 // height of the cloud layer, metres
 const FRAG = /* glsl */ `
   varying vec3 vDir;
-  uniform vec3 uUp, uSun, uHaze, uDeep, uGround, uEye; uniform float uShell, uOut, uTime, uBake, uClouds; uniform sampler2D uNoiseTex;
+  uniform vec3 uUp, uSun, uHaze, uDeep, uGround, uEye; uniform float uShell, uOut, uTime, uBake, uClouds, uNight; uniform sampler2D uNoiseTex;
   float puff(vec3 p, vec3 w) { return texture2D(uNoiseTex, p.zy).r * w.x + texture2D(uNoiseTex, p.xz).r * w.y + texture2D(uNoiseTex, p.xy).r * w.z; }
   void main() {
     vec3 d = normalize(vDir);
@@ -27,7 +27,7 @@ const FRAG = /* glsl */ `
       float cover = smoothstep(0.56, 0.585, n) * smoothstep(-0.02, 0.16, high) * air;
       float lit = puff((p + uSun * 26.0) / 290.0 - uTime * 0.0009, w) * 0.34 + puff((p + uSun * 26.0) / 900.0 + uTime * 0.0006, w) * 0.66;
       vec3 cloud = mix(uHaze * 0.72, vec3(1.25, 1.18, 1.05), 0.25 + 0.4 * smoothstep(-0.012, -0.004, n - lit) + 0.35 * smoothstep(0.02, 0.028, n - lit)) + vec3(1.0, 0.8, 0.5) * pow(near, 12.0) * 0.8;
-      c = mix(c, cloud, cover * 0.88);
+      c = mix(c, cloud * (1.0 - 0.84 * uNight), cover * 0.88);
     }
     if (uBake > 0.5) c = mix(c, uGround, (1.0 - smoothstep(-0.12, 0.02, high))); // light bounced up off the land
     else c += vec3(1.0, 0.86, 0.62) * (smoothstep(0.99925, 0.99965, near) * 40.0 + pow(near, 1500.0) * 3.0); // the sun itself
@@ -35,6 +35,7 @@ const FRAG = /* glsl */ `
     #include <colorspace_fragment>
   }`
 
+const NIGHT = new THREE.Color()
 export class Sky {
   readonly mesh: THREE.Mesh
   /** Colour at the horizon, which the fog has to match. */
@@ -45,7 +46,7 @@ export class Sky {
   private space = new THREE.Color(0x05060f)
 
   constructor(private renderer: THREE.WebGLRenderer, planets: Planet[], sun: V3) {
-    this.u = { uUp: { value: v3(0, 1, 0) }, uSun: { value: sun.clone() }, uHaze: { value: this.haze }, uDeep: { value: new THREE.Color() }, uGround: { value: new THREE.Color() }, uEye: { value: v3() }, uShell: { value: 0 }, uOut: { value: 0 }, uTime: { value: 0 }, uBake: { value: 0 }, uClouds: { value: 1 }, uNoiseTex: { value: earth } }
+    this.u = { uUp: { value: v3(0, 1, 0) }, uSun: { value: sun.clone() }, uHaze: { value: this.haze }, uDeep: { value: new THREE.Color() }, uGround: { value: new THREE.Color() }, uEye: { value: v3() }, uNight: { value: 0 }, uShell: { value: 0 }, uOut: { value: 0 }, uTime: { value: 0 }, uBake: { value: 0 }, uClouds: { value: 1 }, uNoiseTex: { value: earth } }
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), new THREE.ShaderMaterial({
       uniforms: this.u, side: THREE.BackSide, depthWrite: false, fragmentShader: FRAG,
       // Always centred on the eye and always behind everything.
@@ -82,8 +83,8 @@ export class Sky {
     return map
   }
 
-  update(scene: THREE.Scene, planet: Planet, eye: V3, up: V3, sun: V3, alt: number, time: number) {
-    const out = smooth(60, 620, alt), u = this.u
+  update(scene: THREE.Scene, planet: Planet, eye: V3, up: V3, sun: V3, alt: number, time: number, night = 0, least = 0) {
+    const out = Math.max(least, smooth(60, 620, alt)), u = this.u
     this.paint(planet, out)
     u.uUp.value.copy(up); u.uSun.value.copy(sun); u.uEye.value.copy(eye); u.uTime.value = time
     scene.environment = this.light.find((l) => l.planet === planet)!.map
@@ -91,7 +92,8 @@ export class Sky {
     if (side.lengthSq() < 1e-6) side.set(up.y, up.z, up.x).cross(up)
     side.normalize()
     scene.environmentRotation.setFromRotationMatrix(this.turn.makeBasis(side, up, v3().crossVectors(side, up)))
-    scene.environmentIntensity = 0.85 - out * 0.6
+    this.u.uNight.value = night; this.haze.multiply(NIGHT.setRGB(1 - 0.86 * night, 1 - 0.82 * night, 1 - 0.7 * night)); this.u.uDeep.value.multiply(NIGHT)
+    scene.environmentIntensity = (0.85 - out * 0.6) * (1 - night * 0.62)
     return out
   }
 }

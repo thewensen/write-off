@@ -13,6 +13,9 @@ export interface PlanetDef {
   gravity: number
   bumps: number
   sea: number
+  /** Solid posts (pylons, lamps) and pools of water, in metres right and back from a site's middle. */
+  posts?: { site: string; x: number; z: number; w?: number; h?: number }[]
+  pools?: { site: string; x: number; z: number; r: number }[]
   colors: { low: number; mid: number; high: number; rock: number; sea: number; sky: number; leaf: number }
   /** Places, positioned by metres walked from the landing pad at a compass angle. */
   sites: { id: string; kind: string; name: string; distance: number; angle: number; radius: number; grunts?: number; /** The site its front looks at. */ face?: string }[]

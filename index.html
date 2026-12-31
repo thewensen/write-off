@@ -19,6 +19,9 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 #mark b{position:absolute;width:14px;height:3px;background:#fff;left:-7px;top:-1.5px}
 #mark b:nth-child(1){transform:rotate(45deg) translateX(-13px)}#mark b:nth-child(2){transform:rotate(45deg) translateX(13px)}#mark b:nth-child(3){transform:rotate(-45deg) translateX(-13px)}#mark b:nth-child(4){transform:rotate(-45deg) translateX(13px)}
 #goal{top:18px;left:20px;max-width:min(420px,70vw);font-size:18px}
+#rule{position:absolute;right:20px;top:52px;padding:3px 10px;background:#1d2430cc;border-left:4px solid var(--gold);font-size:14px;white-space:nowrap}#rule.bad{background:#a5281acc;border-color:#fff}
+#sight{position:absolute;width:34px;height:34px;margin:-17px;border:2px solid #fffc;border-radius:50%}#sight.on{border-color:var(--gold);border-width:4px}
+.skiff{position:absolute;margin:-23px;width:42px;height:42px;border:2px solid #ff6a3a;font-size:12px;text-align:center;line-height:78px;background:linear-gradient(90deg,#ff6a3a var(--h,100%),#0008 0) bottom/100% 4px no-repeat}
 #goal small{display:block;font-size:14px;opacity:.85}
 #life{left:20px;bottom:20px;width:230px}
 .bar{height:14px;background:#0007;margin-top:5px;border-radius:3px;overflow:hidden}.bar span{display:block;height:100%}
@@ -86,17 +89,19 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 #stick::before{content:"";position:absolute;width:112px;height:112px;left:-56px;top:-56px;border-radius:50%;background:#1d243055;border:2px solid #ffffff77}
 #stick:not([style])::before,#stick:not([style]) i{margin-top:-108px}
 #stick i{position:absolute;width:50px;height:50px;left:-25px;top:-25px;border-radius:50%;background:#ffffffaa}
+.touch #rule{right:auto;left:14px;top:158px;font-size:12px}
 .touch #goal{font-size:16px;top:12px;left:14px;max-width:calc(100vw - 150px)}
 .touch #life{top:66px;bottom:auto;left:14px;width:130px;font-size:13px}.touch #life .bar{height:9px;margin:2px 0 4px}
 .touch #ammo{right:66px;top:12px;bottom:auto;font-size:32px}.touch #ammo small{display:none}
 .touch #fly{bottom:auto;top:92px;left:14px;transform:none;text-align:left;font-size:17px}
 .touch #loot{bottom:auto;top:124px;left:14px;transform:none;width:150px;text-align:left;font-size:13px}.touch #feed{top:44%;margin-left:0;transform:translateX(-50%);text-align:center;font-size:14px}
 .touch #talk{bottom:auto;top:176px;width:min(420px,92vw);font-size:16px;padding:8px 12px;z-index:5}.touch #hud{z-index:2}
-@media(orientation:landscape){.touch #talk{top:10px;left:50%;width:46vw;font-size:14px}.touch #goal{max-width:26vw}.touch #goal small{display:none}}
+@media(orientation:landscape){.touch #rule{left:50%;top:auto;bottom:8px;transform:translateX(-50%)}.touch #talk{top:10px;left:50%;width:46vw;font-size:14px}.touch #goal{max-width:26vw}.touch #goal small{display:none}}
 .touch #memory{place-items:end center;padding-bottom:36vh}
 .touch #cash{right:66px;top:46px;bottom:auto;font-size:14px}.touch #card{right:12px;left:12px;top:134px;width:auto;padding:9px 11px;font-size:13px}.touch #card .name{font-size:17px}
 @media(orientation:landscape){.touch #card{right:auto;left:160px;top:8px;width:calc(50vw - 200px);min-width:185px;font-size:12px}.touch #card .big{font-size:13px}.touch #card .past{display:none}}
 #touch [data-b=bag]{right:12px;top:64px;width:44px;height:44px;font-size:12px}
+@media(orientation:landscape){#touch [data-b=bag]{right:136px;top:12px}}
 .touch #stats{top:66px}.touch #tip{top:30%;width:max-content;max-width:86vw}
 .touch .keys,body:not(.touch) .thumbs{display:none!important}
 @media(orientation:landscape) and (max-height:460px){h1{font-size:40px}#menu{padding:12px 20px}#menu dl,#menu p{margin:8px 0}.set{margin-top:10px}}
@@ -112,7 +117,8 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
   <div id="way"></div>
   <div id="cross"><i></i><i></i><i></i><i></i></div><div id="mark"><b></b><b></b><b></b><b></b></div>
   <div id="goal"></div>
-  <div id="life"><span id="shieldWord">Shield</span><div class="bar"><span id="shield"></span></div>Health<div class="bar"><span id="health"></span></div></div>
+  <div id="life"><span id="shieldWord">Shield</span><div class="bar"><span id="shield"></span></div><div id="healthRow">Health<div class="bar"><span id="health"></span></div></div></div>
+  <div id="rule" hidden></div><div id="sight" hidden></div><div class="skiff" id="skiff0" hidden></div><div class="skiff" id="skiff1" hidden></div><div class="skiff" id="skiff2" hidden></div>
   <div id="ammo"></div><div id="fly"></div><div id="tip"></div><div id="stats" hidden></div>
   <div id="banner" hidden></div><div id="feed"></div>
   <div id="take" hidden><span id="takeWord"></span></div>
@@ -159,7 +165,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
   <div class="set"><label for="gfx">Graphics <select id="gfx"><option value="0">Automatic</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label></div>
   <details><summary>Choose effects one by one</summary><div class="set" id="fx"></div></details>
   <p id="note" hidden></p>
-  <p id="build">Build 9, loot, <span class="keys">keyboard and mouse</span><span class="thumbs">touch controls</span></p>
+  <p id="build">Build 10, planets and jobs, <span class="keys">keyboard and mouse</span><span class="thumbs">touch controls</span></p>
 </div></div>
 <script type="module" src="/src/main.ts"></script>
 </body>

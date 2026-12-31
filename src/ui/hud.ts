@@ -6,6 +6,7 @@ import { clamp, v3, type V3 } from '../core/math'
 import type { Game, GameEvent } from '../sim/game'
 import { CHARGE, ELEMENTS, MAKERS, RAMP } from '../data/guns'
 import { card } from './guns'
+import { RULES } from '../data/rules'
 import type { View } from '../render/view'
 
 const NAMES: Record<Who, string> = { fp: 'Fine Print', od: 'Odalys', dez: 'Dez', pell: 'Lucian Pell', you: 'You', gang: 'Somebody', tape: 'Recording' }
@@ -51,6 +52,8 @@ export class Hud {
     if (e.type === 'took') this.say(`${e.gun.name}. ${MAKERS[e.gun.maker].does}`, 3)
     if (e.type === 'sold') this.say(`Backpack full. Sold one for ${e.n} coins.`)
     if (e.type === 'returned') this.say('They get it back.')
+    if (e.type === 'omen') this.shout({ storm: 'Storm. Get out of the water', night: 'Night is coming', alarm: 'Alarm' }[e.what], 2.2)
+    if (e.type === 'hull') this.hurt = 0.5
     if (e.type === 'noSpot') this.say('Nowhere flat to land here. Try a bit further on.')
     if (e.type === 'memory') { this.memory = 5.5; $('memory').textContent = e.text; $('memory').hidden = false }
   }
@@ -74,9 +77,9 @@ export class Hud {
   private fight(dt: number) {
     const { g } = this, p = g.player, on = !g.aboard && p.dead <= 0
     $('moves').hidden = !on
-    this.text('m-grab', p.loot ? `${p.loot.spent ? 'Throw it' : 'Throw'}` : p.repoRest > 0 ? `Repossess ${Math.ceil(p.repoRest)}` : 'Repossess')
+    this.text('m-grab', p.load ? 'Put it down' : p.loot ? `${p.loot.spent ? 'Throw it' : 'Throw'}` : p.repoRest > 0 ? `Repossess ${Math.ceil(p.repoRest)}` : 'Repossess')
     this.text('m-hook', p.hookRest > 0 ? `Grapple ${Math.ceil(p.hookRest)}` : 'Grapple')
-    $('m-grab').classList.toggle('wait', !p.loot && p.repoRest > 0); $('m-hook').classList.toggle('wait', p.hookRest > 0)
+    $('m-grab').classList.toggle('wait', !p.loot && p.repoRest > 0); $('m-hook').hidden = !!p.load; $('m-hook').classList.toggle('wait', p.hookRest > 0)
     const l = p.loot, bar = $('loot'); bar.hidden = !l || !on
     if (l) { this.text('lootName', l.spent ? `${WORDS.throwIt} (${Math.ceil(l.left)})` : { gun: 'Their gun', door: 'Their door: stops what comes from the front', plate: 'Their plate: extra shield' }[l.what]); $('lootBar').style.width = `${(l.left / (l.spent ? REPO.spare : REPO.hold)) * 100}%` }
     const down = $('down'); down.hidden = p.down <= 0
@@ -84,7 +87,7 @@ export class Hud {
     // A bracket round whoever the tether would take from.
     const t = on && !l && p.repoRest <= 0 ? g.grabTarget() : null, box = $('take')
     box.hidden = !t
-    if (t) { const s = this.view.toScreen(t.chest().add(g.center)); box.style.left = `${s.x * 100}%`; box.style.top = `${s.y * 100}%`; this.text('takeWord', `Take ${t.has}`) }
+    if (t) { const s = this.view.toScreen(g.holdOf(t).add(g.center)); box.style.left = `${s.x * 100}%`; box.style.top = `${s.y * 100}%`; this.text('takeWord', `Take ${t.has}`) }
     if ((this.banner -= dt) <= 0) $('banner').hidden = true
     $('banner').style.opacity = String(clamp(this.banner * 3, 0, 1))
     this.feed = this.feed.filter((f) => { f.t += dt; f.el.style.opacity = String(clamp((2.6 - f.t) * 2, 0, 1)); if (f.t > 2.6) f.el.remove(); return f.t <= 2.6 })
@@ -152,9 +155,16 @@ export class Hud {
       const d = v3().subVectors(this.from, g.center).sub(p.pos), r = v3().crossVectors(p.facing, p.up)
       from.style.transform = `rotate(${Math.atan2(d.dot(r), d.dot(p.facing))}rad)`
     }
-    $('life').hidden = $('ammo').hidden = g.aboard
-    $('shieldWord').textContent = p.shield > PLAYER.shield ? 'Shield, plus plate' : 'Shield'
-    $('shield').style.width = `${Math.min(100, (p.shield / PLAYER.shield) * 100)}%`; $('health').style.width = `${Math.max(0, p.health / PLAYER.health) * 100}%`
+    const hull = g.aboard && (g.sky.busy || g.sky.hull < 99)
+    $('life').hidden = g.aboard && !hull; $('ammo').hidden = g.aboard
+    this.text('shieldWord', g.aboard ? 'Hull' : p.shield > PLAYER.shield ? 'Shield, plus plate' : 'Shield')
+    $('shield').style.width = `${g.aboard ? g.sky.hull : Math.min(100, (p.shield / PLAYER.shield) * 100)}%`; $('health').style.width = `${Math.max(0, p.health / PLAYER.health) * 100}%`; $('healthRow').hidden = g.aboard
+    // The sight in space sits where a shot would meet them.
+    const foe = g.aboard ? g.sky.skiffs.map((k) => ({ k, s: view.toScreen(k.pos), d: k.pos.distanceTo(g.ship.pos) })).sort((a, b) => a.d - b.d) : [], sight = $('sight'); sight.hidden = !g.aboard || !g.sky.busy
+    if (!sight.hidden) { const s = view.toScreen(g.ship.pos.clone().addScaledVector(g.ship.ahead(), 300)); sight.style.left = `${s.x * 100}%`; sight.style.top = `${s.y * 100}%`; sight.classList.toggle('on', !!g.sky.target()) }
+    for (let i = 0; i < 3; i++) { const b = $('skiff' + i), f = foe[i]; b.hidden = !f; if (!f) continue; let x = f.s.x - 0.5, y = f.s.y - 0.5; if (f.s.behind) { x = -x; y = -y } const k = Math.max(Math.abs(x) / 0.44, Math.abs(y) / 0.4, f.s.behind ? 1.0001 : 1); if (f.s.behind) { const l = Math.max(Math.abs(x) / 0.44, Math.abs(y) / 0.4) || 1; x /= l; y /= l } else { x /= k; y /= k } b.style.left = `${(x + 0.5) * 100}%`; b.style.top = `${(y + 0.5) * 100}%`; this.text('skiff' + i, `${Math.round(f.d)}`); b.style.setProperty('--h', `${(f.k.health / f.k.most) * 100}%`) }
+    const R = g.rules.id && !g.aboard ? RULES[g.rules.id] : null; $('rule').hidden = !R
+    if (R) { const st = g.rules, say = R.id === 'static' ? (st.live ? 'Storm: keep out of the water' : st.warning ? 'Storm coming' : `Storm in ${Math.ceil(st.storm)}`) : R.id === 'day' ? (st.dark > 0.5 ? 'Night: stay by a lamp' : `Night in ${Math.max(0, Math.ceil(178 - st.clock))}`) : R.id === 'loud' ? (st.din > 0.55 ? 'Too loud' : st.din > 0.25 ? 'Getting loud' : 'Quiet') : R.id === 'light' ? 'Shoot down to go up' : R.id === 'magnet' ? 'Follow the dots' : 'Rob the dead'; this.text('rule', `${R.name}: ${say}`); $('rule').classList.toggle('bad', (R.id === 'static' && (st.live || st.warning)) || (R.id === 'loud' && st.din > 0.55) || (R.id === 'day' && st.dark > 0.5)) }
     if (p.empty) this.two('ammo', '', '')
     else if (p.stolen) this.two('ammo', `${Math.ceil(p.loot!.left)}s`, p.gun.name)
     else this.two('ammo', p.reloading > 0 ? '…' : p.gun.price ? `${g.cash}` : `${p.held.ammo}`, p.reloading > 0 ? 'Reloading' : p.gun.price ? `coins, ${p.gun.price} a shot  ${p.gun.name}` : `of ${p.gun.mag}  ${p.gun.name}`)

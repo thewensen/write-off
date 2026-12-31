@@ -33,6 +33,8 @@ export class Player implements Walker {
   landed = 0
   loot: Loot | null = null
   repoRest = 0
+  /** Something heavy on your shoulder. You can shoot, but not run. */
+  load = ''
   eyeH = PLAYER.eye
   sliding = false; dashing = 0
   hook: V3 | null = null
@@ -76,6 +78,7 @@ export class Player implements Walker {
 
   move(inp: Input, phys: PlanetPhysics, gravity: number, dt: number): Moved[] {
     const did: Moved[] = [], crawl = this.down > 0
+    if (this.load) inp = { ...inp, sprint: false, dash: false, hook: false }
     const right = v3().crossVectors(this.facing, this.up)
     const wish = v3().addScaledVector(this.facing, inp.z).addScaledVector(right, inp.x)
     if (wish.lengthSq() > 1) wish.normalize()
@@ -130,7 +133,7 @@ export class Player implements Walker {
       s = flat.length(); flat.multiplyScalar(Math.max(0, s - SLIDE.drag * dt) / (s || 1))
       if (s < SLIDE.end || (!this.grounded && this.coyote < 0)) { this.sliding = false; this.slideRest = SLIDE.rest }
     } else {
-      const top = crawl ? PLAYER.downWalk : inp.sprint && inp.z > 0 && !inp.fire ? PLAYER.sprint : PLAYER.walk, s = flat.length()
+      const top = crawl ? PLAYER.downWalk : this.load ? PLAYER.loadWalk : inp.sprint && inp.z > 0 && !inp.fire ? PLAYER.sprint : PLAYER.walk, s = flat.length()
       if (!this.grounded && s > top) {
         // Fast in the air: keep the speed you earned, and only turn it.
         if (going) { flat.addScaledVector(wish, PLAYER.airAccel * dt); const l = flat.length(); if (l > s) flat.multiplyScalar(s / l) }
@@ -169,7 +172,7 @@ export class Player implements Walker {
     return this.health <= 0
   }
   heal() {
-    this.health = PLAYER.health; this.shield = PLAYER.shield; this.dead = this.down = 0; this.reloading = 0; this.raising = 0; this.loot = null; this.repoRest = this.hookRest = 0
+    this.health = PLAYER.health; this.shield = PLAYER.shield; this.dead = this.down = 0; this.reloading = 0; this.raising = 0; this.loot = null; this.load = ''; this.repoRest = this.hookRest = 0
     for (const g of this.guns) g.ammo = g.def.mag
     this.eyeH = PLAYER.eye
   }

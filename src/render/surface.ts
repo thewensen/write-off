@@ -18,12 +18,20 @@ export const surf = {
   uMirror: { value: 0 },
   uReflection: { value: null as THREE.Texture | null },
   uScreen: { value: new THREE.Vector2(1, 1) },
+  /** What is left of a planet that is being deleted: a ball, its middle as the camera sees it. */
+  uEdge: { value: new THREE.Vector4(0, 0, 0, 1e9) },
 }
 export const INK = 0x120d16
+/** Cutting a planet up costs every pixel, so the materials only learn how while one is being deleted. */
+let cutting = false; const all = new Set<THREE.Material>()
+export function cutWorld(on: boolean) { if (on === cutting) return; cutting = on; for (const m of all) m.needsUpdate = true }
+const only = (code: string) => (cutting ? code : '')
 
 const HEAD = /* glsl */ `
-  uniform highp sampler2DArray uSkins; uniform float uNoise, uNormal, uRough, uThin, uToon, uTime;
-  float inkHere = 0.0, thin = 0.0;
+  uniform highp sampler2DArray uSkins; uniform float uNoise, uNormal, uRough, uThin, uToon, uTime; uniform vec4 uEdge;
+  float inkHere = 0.0, thin = 0.0, rim = 0.0;
+  // Beyond the edge there is nothing. Just inside it, the paper is burning.
+  void cut(vec3 eye, vec3 grain) { float d = uEdge.w - length(eye - uEdge.xyz) + sin(grain.x * 1.9) * sin(grain.y * 2.3 + 1.0) * sin(grain.z * 2.1 + uTime * 2.0) * 1.1; if (d < 0.0) discard; rim = uEdge.w > 1e6 ? 0.0 : 1.0 - smoothstep(0.0, 3.2, d); }
   // Rows of slightly shaky pen lines. p in metres.
   float pen(vec2 p, float gap) { float d = length(fwidth(p)) / gap, w = (p.x + p.y * 0.8) / gap + sin(p.x * 1.7 - p.y * 2.3) * 0.22; return (1.0 - smoothstep(0.17, 0.17 + 0.1 + d, abs(fract(w) - 0.5))) * (1.0 - smoothstep(0.3, 0.8, d)); }`
 /** After the lights: turn smooth shading into a comic page. Needs `hatchAt`, a flat position in metres. `dark` and `light` are where the bands change. */
@@ -59,6 +67,7 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec2 vAt; varying vec4 vFin; uniform float uFlash, uFill;${HEAD}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+      ${only('cut(-vViewPosition, vViewPosition);')}
       vec4 sheet = texture(uSkins, vec3(vAt, floor(vFin.x + 0.5)));
       thin = max(0.0, -vFin.w); vec2 hatchAt = vAt * 2.0;
       diffuseColor.rgb *= mix(1.0, 0.45 + sheet.r, uNoise);
@@ -74,10 +83,10 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
         vec2 rise = (sheet.gb * 2.0 - 1.0) * uNormal * 0.8;
         normal = normalize(normal - (T * rise.x + B * rise.y) * big);
       }`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * max(0.0, vFin.w) * 2.2 + vec3(1.0, 0.95, 0.85) * uFlash;')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * max(0.0, vFin.w) * 2.2 + vec3(1.0, 0.95, 0.85) * uFlash + vec3(3.0, 0.9, 0.2) * rim;')
       .replace('#include <lights_fragment_end>', toon(0.05, 0.36, '1.0') + '\nreflectedLight.indirectDiffuse *= uFill;')
   }
-  m.customProgramCacheKey = () => 'inked'
+  m.customProgramCacheKey = () => 'inked' + cutting; all.add(m); m.addEventListener('dispose', () => all.delete(m))
   return m
 }
 
@@ -85,9 +94,11 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
 export const outline = (() => {
   const m = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide })
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uLine: surf.uLine, uScreen: surf.uScreen })
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aOut; uniform float uLine; uniform vec2 uScreen;')
+    Object.assign(s.uniforms, { uLine: surf.uLine, uScreen: surf.uScreen, uEdge: surf.uEdge })
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vEye; uniform vec4 uEdge;').replace('#include <color_fragment>', '#include <color_fragment>\n' + only('if (length(vEye - uEdge.xyz) > uEdge.w) discard;'))
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aOut; uniform float uLine; uniform vec2 uScreen; varying vec3 vEye;')
       .replace('#include <project_vertex>', `#include <project_vertex>
+      vEye = mvPosition.xyz;
       {
         vec3 o = aOut;
         #ifdef USE_INSTANCING
@@ -99,6 +110,7 @@ export const outline = (() => {
         gl_Position.xy += dir / max(length(dir), 1e-5) * wide * 2.0 / uScreen * gl_Position.w;
       }`)
   }
+  m.customProgramCacheKey = () => 'line' + cutting; all.add(m)
   return m
 })()
 /** Adds the outline to a mesh. It stays out of reflections and shadows. */
@@ -129,6 +141,7 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
       vec4 relief(vec3 p, vec3 w) { vec4 a = texture2D(uEarth, p.zy), b = texture2D(uEarth, p.xz), c = texture2D(uEarth, p.xy); return vec4(a.r * w.x + b.r * w.y + c.r * w.z, climb(a, b, c, w)); }
       vec4 page(vec3 p, vec3 w, float n, out vec3 up) { vec4 a = texture(uSkins, vec3(p.zy, n)), b = texture(uSkins, vec3(p.xz, n)), c = texture(uSkins, vec3(p.xy, n)); up = climb(a, b, c, w); return a * w.x + b * w.y + c * w.z; }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+      ${only('cut(-vViewPosition, vP);')}
       vec3 axis = axes(vN), rise; vec2 hatchAt = axis.x > 0.5 ? vP.zy : axis.y > 0.5 ? vP.xz : vP.xy;
       #ifdef FAR
         const float close = 0.0;
@@ -169,8 +182,9 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
         // The reflected world takes the place of the plain sky light. The sun's own glint stays.
         outgoingLight = mix(outgoingLight, totalDiffuse * (1.0 - shine) + reflectedLight.directSpecular + texture2D(uReflection, clamp(uv, 0.002, 0.998)).rgb * shine, wet * uMirror);
       }
+      outgoingLight += vec3(3.0, 0.9, 0.2) * rim;
       #include <opaque_fragment>`)
   }
-  m.customProgramCacheKey = () => `ground${far}`
+  m.customProgramCacheKey = () => `ground${far}${cutting}`; all.add(m); m.addEventListener('dispose', () => all.delete(m))
   return m
 }

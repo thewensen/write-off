@@ -14,6 +14,8 @@ export class Ship {
   speed = 0
   bank = 0
   bump = 0
+  /** Never faster than this, in a fight. */
+  limit = Infinity
   private t = 0
   private spot = { pos: v3(), quat: new Quaternion() }
   private from = { pos: v3(), quat: new Quaternion() }
@@ -110,7 +112,7 @@ export class Ship {
       this.quat.multiply(turn.setFromAxisAngle(v3(0, 0, 1), roll))
       this.bank = lerp(this.bank, clamp((yaw / dt) * 0.35 - inp.x * 0.35, -0.7, 0.7), damp(4, dt))
 
-      const top = lerp(SHIP.cruiseLow, SHIP.cruiseHigh, smooth(60, 1100, alt)) * (inp.sprint ? SHIP.boost : 1)
+      const top = Math.min(this.limit, lerp(SHIP.cruiseLow, SHIP.cruiseHigh, smooth(60, 1100, alt))) * (inp.sprint ? SHIP.boost : 1)
       const wish = inp.brake || inp.z < 0 ? 0 : inp.z > 0 ? top : Math.min(this.speed, top)
       this.speed = lerp(this.speed, wish, damp(this.speed > top ? 2.6 : SHIP.accel, dt))
       const lift = (inp.up ? 1 : 0) - (inp.down ? 1 : 0)
