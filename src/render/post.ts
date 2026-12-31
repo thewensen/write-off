@@ -47,6 +47,10 @@ export class Post {
   /** Where the sun is on the screen, and how strong its shafts are. */
   private sunAt = { value: new THREE.Vector3() }
   private rays = 0
+  /** Takes a point as the camera sees it now to where it was on the screen last frame. */
+  private before = { value: new THREE.Matrix4() }
+  private shutter = { value: 0 }
+  private last = { view: new THREE.Matrix4(), at: new THREE.Vector3() }
   private lens = { value: new THREE.Vector4() }
   /** Anything nearer than this moves with you: the gun, or your own ship. */
   private near = { value: 1.2 }
@@ -98,9 +102,25 @@ export class Post {
         gl_FragColor = vec4(sum / float(STEPS) * uSunAt.z, 1.0);
       }`, { ...share(), uWorld: { value: this.world.target.texture }, uSunAt: this.sunAt }, { STEPS: 24, FADE: '0.965' }), 0.25, THREE.HalfFloatType)
     this.finish = new QuadPass(quad(/* glsl */ `
-      uniform sampler2D uWorld, uShade, uShafts;
+      uniform sampler2D uWorld, uShade, uShafts; uniform mat4 uBefore; uniform float uShutter, uNear;
       void main() {
         vec3 c = texture2D(uWorld, vUv).rgb;
+        #ifdef BLUR
+          // Where was this point on the screen one frame ago? Smear along the way it went. What moves with you stays sharp.
+          vec3 p = place(vUv);
+          vec4 b = uBefore * vec4(p, 1.0);
+          vec2 way = (vUv - (b.xy / b.w * 0.5 + 0.5)) * uShutter;
+          way *= min(1.0, 0.035 / max(length(way), 1e-5));
+          if (-p.z > uNear && length(way * uSize) > 1.0) {
+            float n = 1.0, off = dither(gl_FragCoord.xy) - 0.5;
+            for (int i = 0; i < BLUR; i++) {
+              vec2 at = vUv + way * ((float(i) + 0.5 + off) / float(BLUR) - 0.5);
+              float ok = step(uNear, -place(at).z);
+              c += texture2D(uWorld, at).rgb * ok; n += ok;
+            }
+            c /= n;
+          }
+        #endif
         #ifdef SHADE
           float s = texture2D(uShade, vUv).r;
           c *= mix(vec3(0.13, 0.1, 0.16), vec3(1.0), s); // corners go dark and slightly warm, never black
@@ -111,7 +131,7 @@ export class Post {
         #endif
         gl_FragColor = vec4(c, 1.0);
         #include <colorspace_fragment>
-      }`, { ...share(), uWorld: { value: this.world.target.texture }, uShade: { value: this.soften.target!.texture }, uShafts: { value: this.shafts.target!.texture } }, { SHADE: '' }))
+      }`, { ...share(), uWorld: { value: this.world.target.texture }, uShade: { value: this.soften.target!.texture }, uShafts: { value: this.shafts.target!.texture }, uBefore: this.before, uShutter: this.shutter }, { SHADE: '' }))
     this.composer = new EffectComposer(renderer)
     for (const p of [this.world, this.shade, this.soften, this.shafts, this.finish]) this.composer.addPass(p)
   }
@@ -122,18 +142,24 @@ export class Post {
     m.needsUpdate = true
   }
 
-  set({ ao, rays }: Fx) {
+  set({ ao, rays, blur }: Fx) {
     this.shade.enabled = this.soften.enabled = ao > 0
     this.define(this.finish.material, 'SHADE', ao ? '' : null)
     this.define(this.shade.material, 'TAPS', ao > 1 ? 10 : 6)
     this.rays = rays
+    this.define(this.finish.material, 'BLUR', blur ? [0, 5, 9][blur] : null)
     this.define(this.shafts.material, 'STEPS', rays > 1 ? 24 : 14); this.define(this.shafts.material, 'FADE', rays > 1 ? '0.965' : '0.94')
   }
 
-  render(near: number, sun: THREE.Vector3, air: number) {
+  render(near: number, sun: THREE.Vector3, air: number, dt: number) {
     this.near.value = near
     const c = this.camera, y = Math.tan((c.fov * Math.PI) / 360)
     this.lens.value.set(y * c.aspect, y, c.near, c.far)
+    // The blur is as long as a 1/120 s exposure whatever the frame rate, and a sudden jump of the camera gets none.
+    const eye = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld)
+    this.before.value.multiplyMatrices(this.last.view, c.matrixWorld)
+    this.shutter.value = dt > 0 && eye.distanceTo(this.last.at) < 700 * dt ? Math.min(1, 1 / 120 / dt) : 0
+    this.last.view.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); this.last.at.copy(eye)
     // Shafts fade out as the sun leaves the picture, and are skipped when it is gone.
     const s = sun.clone().transformDirection(c.matrixWorldInverse), facing = -s.z
     let power = 0
