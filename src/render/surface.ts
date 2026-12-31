@@ -6,6 +6,11 @@ export const surf = {
   uNoise: { value: 1 },
   uNormal: { value: 1 },
   uRough: { value: 1 },
+  uTime: { value: 0 },
+  /** Lake reflections: how strong, the mirrored picture, and the size of the screen it is laid over. */
+  uMirror: { value: 0 },
+  uReflection: { value: null as THREE.Texture | null },
+  uScreen: { value: new THREE.Vector2(1, 1) },
 }
 
 export interface Look {
@@ -49,7 +54,7 @@ export function surface({ color = 0xffffff, skin = 'paint', size = 2, grain = 0.
       #endif`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vP; varying vec3 vN; varying mat3 vTurn;
-      uniform sampler2D uSkin; uniform float uSize, uGrain, uNoise, uBump, uNormal, uRough, uSea; uniform vec3 uWater;
+      uniform sampler2D uSkin; uniform float uSize, uGrain, uNoise, uBump, uNormal, uRough, uSea, uTime, uMirror; uniform vec3 uWater; uniform sampler2D uReflection; uniform vec2 uScreen;
       vec3 axes(vec3 n) { n = pow(abs(n), vec3(6.0)); return n / (n.x + n.y + n.z); }
       float gloss, wet = 0.0; // roughness map value, and 1 where there is water
       vec2 slope(vec4 t) { return t.gb * 2.0 - 1.0; }
@@ -72,7 +77,11 @@ export function surface({ color = 0xffffff, skin = 'paint', size = 2, grain = 0.
         float dry = length(vP) - uSea;
         wet = 1.0 - smoothstep(0.03, 0.12, dry);
         diffuseColor.rgb *= 1.0 - 0.35 * (1.0 - smoothstep(0.1, 1.3, dry)); // damp sand along the shore
-        diffuseColor.rgb = mix(diffuseColor.rgb, uWater * (0.9 + (patchy - 0.5) * 0.5 * uNoise), wet); rise *= 1.0 - wet * 0.8;
+        diffuseColor.rgb = mix(diffuseColor.rgb, uWater * (0.9 + (patchy - 0.5) * 0.5 * uNoise), wet); rise *= 1.0 - wet;
+        if (wet > 0.0) { // small waves, two sets drifting across each other
+          float calm = 1.0 - smoothstep(20.0, 160.0, length(vViewPosition)) * 0.8;
+          rise += (relief(vP / 5.3 + uTime * vec3(0.021, 0.013, -0.017), axis).yzw + relief(vP / 12.0 - uTime * vec3(0.009, 0.014, 0.011), axis).yzw) * 0.11 * wet * calm;
+        }
       #else
         diffuseColor.rgb *= 1.0 + uNoise * (lump - 0.6) * uGrain * 1.6;
       #endif`)
@@ -88,6 +97,17 @@ export function surface({ color = 0xffffff, skin = 'paint', size = 2, grain = 0.
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec3 tilt = vTurn * rise * uNormal;
       normal = normalize(normal - (tilt - normal * dot(tilt, normal)));`)
+      .replace('#include <opaque_fragment>', `
+      #ifdef GROUND
+        if (wet * uMirror > 0.0) {
+          vec2 uv = gl_FragCoord.xy / uScreen; uv.x = 1.0 - uv.x;
+          uv += vec2(-tilt.x, tilt.y) * 0.22;
+          float shine = 0.06 + 0.9 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.5);
+          // The reflected world takes the place of the plain sky light. The sun's own glint stays.
+          outgoingLight = mix(outgoingLight, totalDiffuse * (1.0 - shine) + reflectedLight.directSpecular + texture2D(uReflection, clamp(uv, 0.002, 0.998)).rgb * shine, wet * uMirror);
+        }
+      #endif
+      #include <opaque_fragment>`)
   }
   m.customProgramCacheKey = () => `surface${!!ground}${skin}`
   return m

@@ -46,6 +46,11 @@ try {
         return stand(0, camp.dir, 1.7, toCamp) },
       sun: () => { const tr = near(0, 'tree', pad.dir.clone().multiplyScalar(600)), d = tr.pos.clone().normalize(), s = sun(); s.addScaledVector(d, -s.dot(d)).normalize(); return stand(0, d.clone().addScaledVector(s, -7 / 600), 1.7, s, 0.3) },
       lake: () => lake(0),
+      shore: () => { // A tree across the water.
+        const p = planet(0), wet = (d) => p.ground(d) < p.def.radius + p.def.sea + 0.05; let best = null, score = 0
+        for (const t of p.props.filter((x) => x.kind === 'tree')) { const d = t.pos.clone().normalize(); for (let a = 0; a < 6.3; a += 0.4) { const s = v3(1, 0.2, 0.3).cross(d).normalize().applyAxisAngle(d, a), at = d.clone().addScaledVector(s, 34 / 600).normalize(); if (p.ground(at) > p.ground(d) + 1) continue; let n = 0; for (let k = 4; k < 32; k += 2) n += wet(d.clone().addScaledVector(s, k / 600).normalize()) ? 1 : 0; if (n > score) { score = n; best = [at, s.negate()] } } }
+        return stand(0, best[0], 1.9, best[1], -0.05)
+      },
       ship: () => ({ fly: true, ...stand(0, camp.dir.clone().addScaledVector(toCamp, 1), 60, toCamp, -0.25) }),
       second: () => stand(1, planet(1).site('camp').dir.clone().addScaledVector(planet(1).site('pad').dir.clone().sub(planet(1).site('camp').dir), 0.35), 1.7, planet(1).site('camp').dir.clone().sub(planet(1).site('pad').dir)),
       space: () => { const p = planet(0).center.clone().addScaledVector(v3(0.3, 0.5, 1).normalize(), 1900); return { body: 0, fly: true, pos: p, quat: look(p, v3(0, 200, 0), v3(0, 1, 0)) } },

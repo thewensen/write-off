@@ -6,6 +6,7 @@ import type { Game, GameEvent } from '../sim/game'
 import type { Grunt } from '../sim/grunt'
 import { GRID, type Planet, type Prop } from '../world/planet'
 import { PRESETS, type Fx } from './fx'
+import { Mirror } from './mirror'
 import { Post } from './post'
 import { Sky } from './sky'
 import { surf, surface, type Look } from './surface'
@@ -18,7 +19,7 @@ const box = (w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z
 class PlanetView {
   readonly root = new THREE.Group()
   private near = new THREE.Group()
-  private chunks: { mesh: THREE.Mesh; dir: V3 }[] = []
+  private chunks: { mesh: THREE.Mesh; dir: V3; wet: boolean }[] = []
   private far: THREE.Mesh
   private halo: THREE.Mesh
   constructor(readonly planet: Planet) {
@@ -31,13 +32,17 @@ class PlanetView {
       planet.gridDir(f, (cx + 0.5) * size, (cy + 0.5) * size, dir)
       const mesh = new THREE.Mesh(geo, land)
       mesh.receiveShadow = true
-      this.near.add(mesh); this.chunks.push({ mesh, dir })
+      this.near.add(mesh); this.chunks.push({ mesh, dir, wet: this.wet(geo) })
     }
     this.far = new THREE.Mesh(this.patch([0, 1, 2, 3, 4, 5], 0, 0, GRID, 4), surface({ skin: 'earth', size: 90, grain: 0.7, bump: 0.8, ground, rough: 0.9, extra: { vertexColors: true, fog: false } }))
     this.halo = new THREE.Mesh(new THREE.SphereGeometry(planet.def.radius * 1.09, 48, 32), new THREE.MeshBasicMaterial({ color: planet.def.colors.sky, transparent: true, opacity: 0.22, side: THREE.BackSide, depthWrite: false, fog: false }))
     this.near.add(...this.props())
     this.root.add(this.near, this.far, this.halo)
   }
+
+  private wet(geo: THREE.BufferGeometry) { const p = geo.getAttribute('position'), a = v3(), sea = this.planet.def.radius + this.planet.def.sea + 0.05; for (let i = 0; i < p.count; i++) if (a.fromBufferAttribute(p, i).length() < sea) return true; return false }
+  /** Is any water on screen? */
+  seesWater(view: THREE.Frustum) { return this.near.visible && this.chunks.some((c) => c.wet && c.mesh.visible && view.intersectsObject(c.mesh)) }
 
   /** Part of the ground mesh. Uses the same vertices, and splits quads the same way, as Planet.ground(). */
   private patch(faces: number[], i0: number, j0: number, size: number, stride: number) {
@@ -178,6 +183,8 @@ export class View {
   private sky: Sky; private time = 0
   private fog = new THREE.Fog(0, 100, 900)
   private post: Post
+  private mirror: Mirror
+  private frustum = new THREE.Frustum()
   readonly fx: Fx = { ...PRESETS.high }
   readonly sunDir = v3(0.62, 0.5, 0.72).normalize()
 
@@ -210,6 +217,9 @@ export class View {
     this.gun.traverse((o) => { o.castShadow = false })
     this.gun.scale.setScalar(0.8)
     this.camera.add(this.gun)
+    // Your own gun is not in reflections.
+    this.gun.traverse((o) => o.layers.set(1)); this.camera.layers.enable(1)
+    this.mirror = new Mirror(this.renderer, this.scene)
     this.post = new Post(this.renderer, this.scene, this.camera)
     this.setFx(phone ? PRESETS.medium : PRESETS.high)
   }
@@ -222,6 +232,7 @@ export class View {
     const map = [1024, 1536, 2560][fx.shadows], shadow = this.sun.shadow
     shadow.radius = [1, 2, 3.6][fx.shadows]
     if (shadow.mapSize.x !== map) { shadow.mapSize.setScalar(map); shadow.map?.dispose(); shadow.map = null }
+    this.mirror.part = [0, 0.3, 0.5][fx.mirror]; this.mirror.resize()
     this.post.set(fx)
   }
 
@@ -339,6 +350,11 @@ export class View {
     this.gun.rotation.set(this.kick * 0.34 - r * 0.9, 0.03, r * 0.5)
     this.slide.position.z = -0.1 + this.kick * 0.09
     this.flash -= dt; this.muzzle.visible = this.flash > 0; this.muzzle.rotation.z = Math.random() * 3; this.muzzle.scale.setScalar(0.8 + Math.random() * 0.8)
+    surf.uTime.value = this.time
+    cam.updateMatrixWorld()
+    const here = this.planets.find((p) => p.planet === g.phys.planet)!, level = g.phys.planet.def.radius + g.phys.planet.def.sea
+    this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
+    this.mirror.draw(cam, v3().copy(g.center).addScaledVector(up, level), up, here.seesWater(this.frustum) ? smooth(260, 120, alt) : 0)
     this.post.render(g.aboard ? 20 : 1.2)
     this.adapt(dt)
   }
@@ -353,7 +369,7 @@ export class View {
   resize() {
     const w = innerWidth, h = innerHeight
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * this.scale)
-    this.renderer.setSize(w, h, false); this.post.resize()
+    this.renderer.setSize(w, h, false); this.post.resize(); this.mirror.resize()
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix()
   }
   /** Global point to screen fractions. z > 0 means behind you. */
