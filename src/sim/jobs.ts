@@ -1,8 +1,9 @@
 import { flatten, frame, v3, type V3 } from '../core/math'
-import { JOBS, type JobId } from '../data/deal'
+import { JOBS, OUTFITS, type JobId } from '../data/deal'
 import { PLANETS } from '../data/planets'
 import { RULES } from '../data/rules'
 import { WORDS } from '../data/words'
+import { worldOf } from './chart'
 import type { Hand } from './dealer'
 import type { Game } from './game'
 import type { Grunt } from './grunt'
@@ -10,17 +11,14 @@ import type { Mission, Spot, Step } from './story'
 import { L, pick, type Line } from './talk'
 import type { Thing } from './things'
 
-/** Who comes, for a fight of this size. Always at least two different jobs in one fight. */
-export function crowd(side: 'gang' | 'company', size: number): string[] {
-  const list = side === 'gang' ? ['rusher', 'longshot', 'rusher', 'doorman', 'rusher', 'longshot', 'doorman+', 'rusher+'] : ['clerk', 'longshot', 'clerk', 'notary', 'clerk', 'bailiff', 'clerk', 'clerk']
-  return list.slice(0, size)
-}
+/** Who comes, for a fight of this size. Every planet has its own people. Always at least two different jobs in one fight. */
+export const crowd = (h: Hand, size: number): string[] => OUTFITS[h.outfit].list.slice(0, size)
 const at = (site: string, x = 0, z = 0): Spot => ({ site, x, z })
 const say = (g: Game, ...l: Line[]) => g.talk.play(l)
 const left = (g: Game, group: string) => g.group(group).filter((e) => e.alive || e.waits > 0).length
 
 /** What a planet's rule puts in each place: something to see, something to use, something that has changed sides. */
-function teach(g: Game, h: Hand) {
+export function teach(g: Game, h: Hand) {
   const r = h.rule
   if (r === 'light') {
     for (const [i, s] of [at('pad', 11, -9), at('pad', -10, -13), at('first', -9, 12)].entries()) g.thing('float-' + i, 'floater', s, {})
@@ -33,8 +31,8 @@ function teach(g: Game, h: Hand) {
 
 /** Turns a hand from the dealer into steps. The same bones every time, and never the same two in a row. */
 export function contract(h: Hand): Mission {
-  const R = RULES[h.rule], J = JOBS[h.job], big = (g: Game) => Math.min(2, Math.floor(g.level / 4)), enemy = h.side === 'gang' ? 'Doorstep' : 'company'
-  const guard = (g: Game, group: string, s: Spot, n: number, o = {}) => { if (!g.group(group).length) g.spawn(group, s, crowd(h.side, n), { spread: 12, ...o }) }
+  const R = RULES[h.rule], J = JOBS[h.job], big = (g: Game) => Math.min(2, Math.floor(g.level / 4)), enemy = OUTFITS[h.outfit].name
+  const guard = (g: Game, group: string, s: Spot, n: number, o = {}) => { if (!g.group(group).length) g.spawn(group, s, crowd(h, n), { spread: 12, ...o }) }
   const steps: Step[] = [
     { text: () => `Go to the ship and ${WORDS.board}`, at: 'ship', ship: 'board', check: 'ship' },
     { text: `Fly to ${h.planet.name}`, at: at('pad'), ship: 'land', start: (g) => { g.sky.plan(h.sky) } },
@@ -68,7 +66,7 @@ export function contract(h: Hand): Mission {
       end(g) { g.level++; g.earn(60 + 15 * g.level, g.player.pos.clone().add(g.center)); g.talk.flags.add('done-' + h.job) },
     },
   ]
-  return { id: h.id, name: `${J.name}: ${h.planet.name}`, planet: h.planet, steps, setup: (g, from) => settle(g, h, from, steps), end: (g) => { g.last = { rule: h.rule, job: h.job, claim: h.claim.id }; g.contracts++; g.choose() } }
+  return { id: h.id, name: `${J.name}: ${h.planet.name}`, planet: h.planet, steps, setup: (g, from) => settle(g, h, from, steps), end: (g) => { const w = worldOf(h.seed); if (w) g.done.add(w.n); g.last = { rule: h.rule, job: h.job, claim: h.claim.id }; g.contracts++; g.choose() } }
 }
 
 /** Put everything where it should be when a job starts, or is picked up again halfway. */
@@ -102,7 +100,7 @@ const WORK: Record<JobId, (h: Hand, guard: Guard) => Step[]> = {
       tick(g) {
         const a = g.things.find((t) => t.id === 'alarm')
         if (!a || a.spent || g.group('job').filter((e) => e.awake && e.alive).length < 2) return
-        a.spent = true; g.events.push({ type: 'omen', what: 'alarm' }); g.spawn('job', at('job', 0, -26), crowd(h.side, 3), { awake: true, drop: true }); say(g, L('fp', 'That was the alarm. They have friends. The friends have doors.'))
+        a.spent = true; g.events.push({ type: 'omen', what: 'alarm' }); g.spawn('job', at('job', 0, -26), crowd(h, 3), { awake: true, drop: true }); say(g, L('fp', 'That was the alarm. They have friends. The friends have doors.'))
       },
     },
     chest(2, 'job', 0, 6),
@@ -122,7 +120,7 @@ const WORK: Record<JobId, (h: Hand, guard: Guard) => Step[]> = {
     {
       text: 'Carry the safe to the ship', at: 'ship', done: (g) => { const s = g.thing('safe', 'safe', at('job', 2.5, 5), { high: 0.6, data: true, verb: 'Lift' }), p = v3().subVectors(g.ship.pos, g.center); return (g.player.load === 'safe' ? g.player.pos : s.pos).distanceTo(p) < 8.5 },
       start(g) { g.chase = 2; g.work = 0 },
-      tick(g, dt) { if (g.work < 5 && (g.chase -= dt) < 0 && left(g, 'chase') < 5) { g.work++; g.chase = 13; const p = g.player, back = flatten(p.pos.clone().sub(v3().subVectors(g.ship.pos, g.center)), p.up).normalize().multiplyScalar(24); g.spawn('chase', () => p.pos.clone().add(back), crowd(h.side, 2 + big(g)), { awake: true, drop: true, spread: 7 }) } },
+      tick(g, dt) { if (g.work < 5 && (g.chase -= dt) < 0 && left(g, 'chase') < 5) { g.work++; g.chase = 13; const p = g.player, back = flatten(p.pos.clone().sub(v3().subVectors(g.ship.pos, g.center)), p.up).normalize().multiplyScalar(24); g.spawn('chase', () => p.pos.clone().add(back), crowd(h, 2 + big(g)), { awake: true, drop: true, spread: 7 }) } },
       end(g) { g.player.load = ''; const s = g.things.find((t) => t.id === 'safe')!; s.gone = true; s.data = null; g.earn(160 * g.level, g.ship.pos); g.drop(v3().subVectors(g.ship.pos, g.center).addScaledVector(g.player.up, -1).addScaledVector(g.player.facing, -4), { luck: 'named' }); say(g, L('fp', 'It contained money, a gun and one photograph of a safe.')) },
     },
     { text: (g) => `Lose the people behind you (${left(g, 'chase')} left)`, kill: 'chase', at: 'ship' },
@@ -141,10 +139,10 @@ const WORK: Record<JobId, (h: Hand, guard: Guard) => Step[]> = {
       start(g) {
         const [e] = g.spawn('named', at('job', 0, -34), [h.wanted.kind], { awake: true, drop: true, spread: 4 })
         if (e) { e.named = h.wanted.name; e.grow(h.wanted.kind === 'bailiff' ? 2 : 5) ; e.plates = Math.max(e.plates, 1) }
-        g.spawn('friends', at('job', 0, -30), crowd(h.side, 2 + big(g)), { awake: true, drop: true })
+        g.spawn('friends', at('job', 0, -30), crowd(h, 2 + big(g)), { awake: true, drop: true })
         say(g, L('gang', `I am ${h.wanted.name}. You will have read about me. I hope they spelled it properly.`))
       },
-      tick(g) { const e = g.group('named')[0]; if (e && e.alive && e.health < e.most * 0.5 && !g.group('more').length) g.spawn('more', at('job', 0, 20), crowd(h.side, 3), { awake: true, drop: true }) },
+      tick(g) { const e = g.group('named')[0]; if (e && e.alive && e.health < e.most * 0.5 && !g.group('more').length) g.spawn('more', at('job', 0, 20), crowd(h, 3), { awake: true, drop: true }) },
       end(g) { say(g, L('gang', h.wanted.last), L('fp', 'Their gun is on the ground. It has a reputation. Please take both.')) },
     },
   ],
@@ -166,7 +164,7 @@ const WORK: Record<JobId, (h: Hand, guard: Guard) => Step[]> = {
         const hp = d.data as number
         if (d.verb) { g.jam += dt; if (d.spent || g.jam > 14) { d.spent = false; d.verb = ''; d.data = 60 } } else { g.work += dt; d.data = Math.min(100, hp - close * 3.2 * dt + (close ? 0 : 1.5 * dt)); if (hp <= 0) { d.data = 0; g.jam = 0; d.verb = 'Restart the drill'; d.spent = false; d.use = (_g, t) => { t.spent = true }; say(g, L('fp', 'The drill has stopped. Hit it until it remembers.')) } }
         if (h.rule === 'loud') g.hear(d.pos, 0.8)
-        if ((g.chase -= dt) < 0 && left(g, 'waves') < 7) { g.chase = 15; const a = g.work * 1.7; g.spawn('waves', at('job', Math.cos(a) * 30, Math.sin(a) * 30), crowd(h.side, 3 + big(g) + (g.work > 40 ? 1 : 0)), { awake: true, drop: true, spread: 8 }) }
+        if ((g.chase -= dt) < 0 && left(g, 'waves') < 7) { g.chase = 15; const a = g.work * 1.7; g.spawn('waves', at('job', Math.cos(a) * 30, Math.sin(a) * 30), crowd(h, 3 + big(g) + (g.work > 40 ? 1 : 0)), { awake: true, drop: true, spread: 8 }) }
         gadgets(g, dt)
       },
       end(g) { say(g, L('fp', 'It found something. It is a deposit box. Somebody buried a bank.')) },
@@ -185,7 +183,7 @@ const WORK: Record<JobId, (h: Hand, guard: Guard) => Step[]> = {
         for (const [i, [x, z]] of HOUSES.entries()) g.chest('loot-' + i, at('job', x, z), 1, 'chest', { use: (g) => { g.work++ } })
         g.work = 0; g.chase = 4; g.bringShip(g.spot(at('job', 0, -42))); g.edge = { at: v3().subVectors(g.ship.pos, g.bodies[g.job].planet.center), r: 170 }
       },
-      tick(g, dt) { const e = g.edge!; e.r = Math.max(11, e.r - dt * (e.r > 60 ? 1.75 : 1.35)); if ((g.chase -= dt) < 0 && left(g, 'late') < 5) { g.chase = 17; g.spawn('late', at('job', 0, 4), crowd(h.side, 3), { awake: true, drop: true, spread: 16 }) } },
+      tick(g, dt) { const e = g.edge!; e.r = Math.max(11, e.r - dt * (e.r > 60 ? 1.75 : 1.35)); if ((g.chase -= dt) < 0 && left(g, 'late') < 5) { g.chase = 17; g.spawn('late', at('job', 0, 4), crowd(h, 3), { awake: true, drop: true, spread: 16 }) } },
       end(g) { say(g, L('fp', `You took ${g.work} of 6. The rest is now a rounding error.`)) },
     },
     { text: () => `${WORDS.takeOff} before it is all gone`, ship: 'fly' },

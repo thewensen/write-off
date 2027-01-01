@@ -2,7 +2,7 @@ import { Quaternion } from 'three'
 import { anyTangent, flatten, frame, smooth, v3, type V3 } from '../core/math'
 import { makeNoise3, makeRng } from '../core/rng'
 import type { PlanetDef } from '../data/planets'
-import { LAYOUT } from './layouts'
+import { LAYOUT, paintOf } from './layouts'
 import { fill, type Near, type Road } from './wilds'
 
 export const GRID = 192
@@ -25,10 +25,19 @@ export interface Prop {
   tint: number
   /** What a panel really is, or which set of loose details to draw (see art/panels.ts). */
   art?: string
+  /** Who built it (see art/builders.ts). */
+  style?: string
   /** Stops nobody. */
   soft?: boolean
 }
 export interface Site { id: string; kind: string; name: string; dir: V3; radius: number; height: number; quat: Quaternion; grunts: number; /** How far it is turned from plain north. */ yaw: number }
+
+/** The hills of a planet before anybody flattened a place to build on: height over its radius in a direction. */
+export function relief(def: PlanetDef, noise: (x: number, y: number, z: number) => number, d: V3, fine = 5): number {
+  let h = 0, amp = 0.62, k = 2.6
+  for (let o = 0; o < fine; o++) { h += amp * noise(d.x * k + 9, d.y * k, d.z * k); amp *= 0.42; k *= 2.15 }
+  return Math.max(h * 1.7 * def.bumps, def.sea)
+}
 
 /**
  * A small round world. All positions here are relative to its centre.
@@ -89,11 +98,7 @@ export class Planet {
     return w < 0.45 ? null : [Math.floor((Math.atan(d.dot(a) / w) / Q + 0.5) * GRID), Math.floor((Math.atan(d.dot(b) / w) / Q + 0.5) * GRID)]
   }
 
-  private rawHeight(d: V3): number {
-    let h = 0, amp = 0.62, k = 2.6
-    for (let o = 0; o < 5; o++) { h += amp * this.noise(d.x * k + 9, d.y * k, d.z * k); amp *= 0.42; k *= 2.15 }
-    return Math.max(h * 1.7 * this.def.bumps, this.def.sea)
-  }
+  private rawHeight(d: V3): number { return relief(this.def, this.noise, d) }
   private height(d: V3): number {
     let h = this.rawHeight(d)
     for (const s of this.sites) {
@@ -153,7 +158,7 @@ export class Planet {
 
   private put(kind: Prop['kind'], up: V3, half: V3, yaw = 0, tint = 0, sink = 0.35, art?: string) {
     const q = frame(up, anyTangent(up)).multiply(new Quaternion().setFromAxisAngle(v3(0, 1, 0), yaw))
-    this.props.push({ kind, pos: up.clone().multiplyScalar(this.ground(up) + half.y - sink), quat: q, half, tint, art, soft: kind === 'deco' })
+    this.props.push({ kind, pos: up.clone().multiplyScalar(this.ground(up) + half.y - sink), quat: q, half, tint: paintOf(this.def.style, kind, tint, art), art, soft: kind === 'deco', style: this.def.style })
   }
 
   private placeProps(rng: () => number) {

@@ -6,6 +6,11 @@ export interface PlanetDef {
   biome: number
   seed: string
   center: [number, number, number]
+  /** It hangs at its own `center` for good, whichever slot holds it. */
+  fixed?: boolean
+  /** How people build here (art/builders.ts) and which clothes they wear. Without one: as on the first planets. */
+  style?: string
+  folk?: number
   /** Direction of the landing pad from the planet's centre. */
   pad: [number, number, number]
   rule?: string
@@ -21,12 +26,12 @@ export interface PlanetDef {
   sites: { id: string; kind: string; name: string; distance: number; angle: number; radius: number; grunts?: number; /** The site its front looks at. */ face?: string }[]
 }
 
-/** A planet is always printed in one of two places, so there is always one to leave and one to go to. */
+/** Two planets are built in full at a time. Those of the story use these two places; the rest have a place of their own (sim/chart.ts). */
 export const SLOTS_AT: [number, number, number][] = [[0, 0, 0], [2804, 2237, 1531]]
 
 export const PLANETS: PlanetDef[] = [
   {
-    id: 'biscuit12', name: 'Biscuit Lake No. 12', biome: 0, seed: 'biscuit-12', center: [0, 0, 0], pad: [0, 1, 0], radius: 600, gravity: 19, bumps: 26, sea: -7,
+    id: 'biscuit12', name: 'Biscuit Lake No. 12', biome: 0, seed: 'biscuit-12', center: [0, 0, 0], fixed: true, pad: [0, 1, 0], radius: 600, gravity: 19, bumps: 26, sea: -7,
     colors: { low: 0x96805f, mid: 0x735b45, high: 0xb5a386, rock: 0x5a463c, sea: 0x46584a, sky: 0xb5a78e, leaf: 0x5b5636, deep: 0x47626e },
     sites: [
       { id: 'pad', kind: 'pad', name: 'Landing pad', distance: 0, angle: 0, radius: 26 },

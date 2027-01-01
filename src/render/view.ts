@@ -21,7 +21,9 @@ import { Sight, sunk } from './cull'
 import { Fauna } from './fauna'
 import { OtherView, type FoeView } from './foes'
 import { grown, grownFirst, grownShade, outlineGrown, pens, ground, puddle, fades, ink, inked, LINED, outlineWhole, cutWorld, SMALL, surf } from './surface'
-import { build, built, dress, hearth } from '../art/camp'
+import type { PlanetDef } from '../data/planets'
+import { Worlds } from './worlds'
+import { build, built, dress, hearth, styled } from '../art/camp'
 import { buildTrim, lay, rubble, TRIM, trim } from '../art/trim'
 import { buildGun, buildHands, type GunParts } from '../art/gun'
 import { Kit, type Mark } from '../art/kit'
@@ -199,7 +201,7 @@ class PlanetView {
   private *quarter(site: Site, i: number, mine: Prop[], mid: V3) {
     const k = new Kit(this.planet.def.seed + site.id + i), signs = new Signs(), at = (p: Prop) => new THREE.Matrix4().compose(p.pos.clone().sub(mid), p.quat, v3(1, 1, 1)); k.marks = []
     for (const p of mine) { const m = at(p); k.frame(m, () => build(k, p, signs.frame(m))); yield }
-    for (const p of mine) { const m = at(p); k.frame(m, () => dress(k, p)); k.frame(m, () => trim(k, p)); yield }
+    for (const p of mine) { const m = at(p); if (styled(p)) continue; k.frame(m, () => dress(k, p)); k.frame(m, () => trim(k, p)); yield }
     const geo = yield* k.slowly(), off = new THREE.Matrix4().makeTranslation(mid)
     return { geo, signs, trims: k.marks.map((o) => { const at = lay(o, off); return { kind: TRIM.indexOf(o.kind as 'bolt'), m: o.m, at } }) }
   }
@@ -445,6 +447,7 @@ const BALL = new THREE.Sphere()
 /** Takes the pictures of far trees. Without one (in tests) trees stay whole. */
 let painter: THREE.WebGLRenderer | null = null
 /** The people of one planet as seen from far off. Those of the next planet are only made once you are on your way there. */
+const folkOf = (d: PlanetDef) => d.folk ?? d.biome
 const crowd = (biome: number) => [0, 1, 2].flatMap((k) => [0, 1, 2].map((w) => () => void bodyOf(k, biome, w)))
 /** Within this distance camps are shown in full. */
 const FULL = 60
@@ -533,6 +536,7 @@ export class View {
   posed = 0
   private scene = new THREE.Scene()
   private planets: PlanetView[]
+  private worlds = new Worlds((look) => ground({ ...look, far: true }), letGo)
   private grunts = new Map<Grunt, FoeView>()
   private ship = shipModel()
   private hemi = new THREE.HemisphereLight(0xffffff, 0x8a7d72, 0.25)
@@ -570,7 +574,7 @@ export class View {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, powerPreference: 'high-performance' })
     painter = this.renderer; this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
-    this.planets = game.bodies.map((b) => new PlanetView(b.planet)); crowd(this.planets[game.body].planet.def.biome).forEach((f) => f())
+    this.planets = game.bodies.map((b) => new PlanetView(b.planet)); crowd(folkOf(this.planets[game.body].planet.def)).forEach((f) => f())
     this.scene.fog = this.fog
     this.sun.castShadow = true
     const phone = matchMedia('(pointer: coarse)').matches
@@ -584,7 +588,7 @@ export class View {
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
     this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, transparent: true, fog: false, depthWrite: false }))
     this.stars.frustumCulled = false
-    this.scene.add(this.stars, this.scraps.mesh)
+    this.scene.add(this.stars, this.scraps.mesh, this.worlds.root)
 
     const h = buildHands(), hold = (geo: THREE.BufferGeometry) => { const o = ink(new THREE.Mesh(geo, stuff), false); o.receiveShadow = true; this.gun.add(o); return o }
     hold(h.right); this.left = hold(h.left)
@@ -613,10 +617,10 @@ export class View {
   }
   private lastArm: Held = issue('pistol')
   private arm(h: Held) {
-    const sort = h.def.look ? undefined : STOLEN[h.id as GunId], key = sort === undefined ? JSON.stringify(h.def.look) : `stolen-${sort}-${this.game.phys.planet.def.biome}`
+    const sort = h.def.look ? undefined : STOLEN[h.id as GunId], key = sort === undefined ? JSON.stringify(h.def.look) : `stolen-${sort}-${folkOf(this.game.phys.planet.def)}`
     if (!this.arms[key]) {
       const g = new THREE.Group(), add = (geo: THREE.BufferGeometry, at: readonly number[]) => { const o = ink(new THREE.Mesh(geo, stuff), false); o.receiveShadow = true; o.position.set(at[0], at[1], at[2]); g.add(o); return o }
-      if (sort !== undefined) { add(arm(sort, this.game.phys.planet.def.biome), [0, 0.065, -0.1]); this.arms[key] = { g, parts: null } } else {
+      if (sort !== undefined) { add(arm(sort, folkOf(this.game.phys.planet.def)), [0, 0.065, -0.1]); this.arms[key] = { g, parts: null } } else {
         const parts = buildGun(h.def.look!), frame = add(parts.frame, [0, 0, 0]), slide = add(parts.slide, parts.slideAt), mag = add(parts.mag, parts.magAt), stock = parts.stock && add(parts.stock, [0, 0, 0])
         for (const [i, o] of [frame, slide, mag, stock].entries()) if (o) fitOut(o, parts.marks[i])
         this.arms[key] = { g, parts, slide, mag, stock }
@@ -720,7 +724,7 @@ export class View {
         if (e.how === 'hook') { this.rush = 0.8; this.shake += 0.2; this.burst(p.hook!.clone().add(this.game.center), 0xffe9a0, 9, 6, 0.06, 3) }
         break
       }
-      case 'grab': { const crew = this.game.phys.planet.def.biome, l = this.game.player.loot!, mesh = this.lootMesh(l, crew); this.scene.add(mesh); if (this.tug) this.scene.remove(this.tug.mesh); this.tug = { from: e.at.clone(), t: 0, mesh }; this.shake += 0.6; this.burst(e.at, 0xffd23a, 14, 8, 0.09, 6); break }
+      case 'grab': { const crew = folkOf(this.game.phys.planet.def), l = this.game.player.loot!, mesh = this.lootMesh(l, crew); this.scene.add(mesh); if (this.tug) this.scene.remove(this.tug.mesh); this.tug = { from: e.at.clone(), t: 0, mesh }; this.shake += 0.6; this.burst(e.at, 0xffd23a, 14, 8, 0.09, 6); break }
       case 'boom': {
         const c = e.element ? ELEMENTS[e.element].color : 0xffa030, n = Math.min(1, e.size / 3.5), near = 1 / (1 + e.at.distanceTo(this.camera.position) * 0.06)
         this.shake += 1.1 * n * near; this.burst(e.at, c, Math.round(8 + 26 * n), 5 + 9 * n, 0.06 + 0.08 * n, Math.round(12 * n)); this.cloud(e.at, Math.round(4 + 8 * n), 2 + 3 * n, 0.4 + 0.7 * n, 0x4a403c, 1, 0.55)
@@ -788,7 +792,7 @@ export class View {
     }
   }
 
-  private chores: (() => void)[] = []; private prepared = -1; private idle = 0
+  private chores: (() => void)[] = []; private prepared: Planet | null = null; private idle = 0
   private stand = new Map<Thing, ThingView>()
   /** Draw whatever planets are printed now. */
   sync() {
@@ -857,6 +861,7 @@ export class View {
     this.sun.target.position.copy(aim); this.sun.position.copy(aim).addScaledVector(sd, 200)
     this.sun.castShadow = alt < 220
     for (const p of this.planets) p.update(cam.position)
+    this.worlds.update(g.distant, cam.position)
 
     this.ship.bolts.visible = at.ship.distanceToSquared(cam.position) < [7, 12, 20][this.fx.parts] ** 2
     this.ship.g.position.copy(at.ship); this.ship.g.quaternion.copy(at.shipQ); this.ship.g.rotateZ(g.ship.bank)
@@ -872,9 +877,9 @@ export class View {
       if (t.body === g.body) v.update(cam.position, this.time, dt, g.talk.now?.who ?? '', (at, u) => this.dust.add(at, this.any(0.2), { color: 0x9fd8ff, size: 0.12, to: 0.02, life: 1.4, glow: 1, power: 1.4, fall: -0.4 }, u), (at) => this.flame(at, t.up))
     }
     // Close-up bodies are made ahead, one every few frames, while nobody is shooting.
-    if (this.prepared !== g.body) { this.prepared = g.body; const b = g.phys.planet.def.biome; this.chores = [...crowd(b), ...chores(b)] }
+    if (this.prepared !== g.phys.planet) { this.prepared = g.phys.planet; const b = folkOf(g.phys.planet.def); this.chores = [...crowd(b), ...chores(b)] }
     if (this.chores.length && ++this.idle % 9 === 0 && !g.grunts[g.body].some((e) => e.awake && e.alive)) this.chores.shift()!()
-    const seen = cam.position.clone().sub(g.center); this.planets[g.body]?.live(seen, this.time, dt); const crew = g.phys.planet.def.biome, live = new Set(g.grunts[g.body])
+    const seen = cam.position.clone().sub(g.center); this.planets[g.body]?.live(seen, this.time, dt); const crew = folkOf(g.phys.planet.def), live = new Set(g.grunts[g.body])
     // From here on it is known what is in view, so nobody has to move properly where nobody looks.
     cam.updateMatrixWorld()
     const here = this.planets.find((p) => p.planet === g.phys.planet)!, level = g.phys.planet.def.radius + g.phys.planet.def.sea
@@ -937,7 +942,7 @@ export class View {
     this.left.position.set(lx - swap * 0.03, ly - swap * 0.19, lz + swap * 0.05); this.left.rotation.set(0, 0, swap * 0.25)
     if (p.load && !this.box) { this.box = ink(new THREE.Mesh(shape('thing-safe|true', () => buildThing('safe', true)), stuff), false); this.box.traverse((o) => o.layers.set(1)); this.box.scale.setScalar(0.42); cam.add(this.box) }
     if (this.box) { this.box.visible = !!p.load && !g.aboard; this.box.position.set(-0.4 * clamp(cam.aspect, 0.55, 1.2) + Math.sin(this.bob) * 0.02 * sway, -0.5 + Math.abs(Math.cos(this.bob)) * 0.03 * sway, -0.72); this.box.rotation.set(0.1, 0.5, 0.12) }
-    if (loot !== this.offWhat) { this.offWhat = loot; this.off.clear(); if (loot) { const m = this.lootMesh(loot, g.phys.planet.def.biome); m.traverse((o) => o.layers.set(1)); this.off.add(m) } }
+    if (loot !== this.offWhat) { this.offWhat = loot; this.off.clear(); if (loot) { const m = this.lootMesh(loot, folkOf(g.phys.planet.def)); m.traverse((o) => o.layers.set(1)); this.off.add(m) } }
     this.off.visible = !!loot && this.gun.visible && !this.tug
     if (loot) {
       const x = clamp(cam.aspect, 0.5, 1.2), wob = Math.sin(this.bob) * 0.012 * sway, give = loot.spent ? 0.09 : 0, late = loot.left < 1.5 ? Math.sin(this.time * 30) * 0.01 : 0
@@ -982,7 +987,7 @@ export class View {
     for (const [t, m] of this.fling) if (!g.thrown.includes(t)) { this.scene.remove(m); this.fling.delete(t) }
     for (const t of g.thrown) {
       let m = this.fling.get(t)
-      if (!m) { m = this.lootMesh(t.loot, g.phys.planet.def.biome); this.fling.set(t, m); this.scene.add(m) }
+      if (!m) { m = this.lootMesh(t.loot, folkOf(g.phys.planet.def)); this.fling.set(t, m); this.scene.add(m) }
       m.position.copy(t.pos).add(g.center); m.rotation.x += dt * 14; m.rotation.y += dt * 5
       if (dt > 0) this.dust.add(m.position, v3(), { color: 0xffd23a, size: 0.35, to: 0.05, life: 0.25, glow: 1, power: 1.5 })
     }

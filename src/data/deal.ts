@@ -39,6 +39,20 @@ export const JOBS: Record<JobId, { name: string; site: string; ask: string; plac
   holdout: { name: 'Holdout', site: 'yard', ask: 'Defend a drill while it works.', place: 'Drill site' },
   foreclosure: { name: 'Foreclosure', site: 'street', ask: 'Loot a street while the planet is being deleted.', place: 'Foreclosed street' },
 }
+/** Who lives on a planet. The list is the order in which they turn up: a small fight takes the first few. */
+export const OUTFITS: Record<string, { side: 'gang' | 'company'; name: string; list: string[] }> = {
+  doorstep: { side: 'gang', name: 'Doorstep', list: ['rusher', 'longshot', 'rusher', 'doorman', 'rusher', 'longshot', 'doorman+', 'rusher+'] },
+  stampede: { side: 'gang', name: 'Doorstep', list: ['rusher', 'rusher+', 'rusher', 'rusher', 'doorman', 'rusher+', 'rusher', 'rusher'] },
+  rooftops: { side: 'gang', name: 'Doorstep', list: ['longshot', 'doorman', 'longshot', 'rusher', 'longshot', 'doorman', 'longshot+', 'rusher'] },
+  doors: { side: 'gang', name: 'Doorstep', list: ['doorman', 'rusher', 'doorman', 'doorman+', 'longshot', 'rusher', 'doorman', 'doorman+'] },
+  office: { side: 'company', name: 'company', list: ['clerk', 'longshot', 'clerk', 'notary', 'clerk', 'bailiff', 'clerk', 'clerk'] },
+  audit: { side: 'company', name: 'company', list: ['clerk', 'notary', 'clerk', 'clerk', 'clerk', 'longshot', 'clerk', 'notary'] },
+  eviction: { side: 'company', name: 'company', list: ['clerk', 'doorman+', 'clerk', 'bailiff', 'clerk', 'notary', 'doorman', 'clerk'] },
+  hired: { side: 'company', name: 'company', list: ['rusher', 'notary', 'longshot', 'rusher+', 'clerk', 'doorman', 'clerk', 'rusher'] },
+}
+/** How people build, see art/builders.ts. 'scrap' is the way of the first planets. */
+export const STYLES = ['timber', 'brick', 'can', 'canvas', 'adobe', 'scrap'] as const
+
 /** People worth hunting. */
 export const WANTED: { name: string; kind: 'rusher' | 'doorman' | 'longshot' | 'bailiff'; about: string; last: string }[] = [
   { name: 'Uncle Refund', kind: 'rusher', about: 'He returns things. Usually at speed, and to the wrong person.', last: 'No receipt, no Refund.' },

@@ -1,5 +1,6 @@
 import type { Prop } from '../world/planet'
 import { deco, gable, panel } from './panels'
+import { BUILDERS } from './builders'
 import { Kit } from './kit'
 import type { Signs } from './signs'
 
@@ -161,7 +162,9 @@ const BUILD: Partial<Record<Prop['kind'], Build>> = {
 }
 export const built = (kind: Prop['kind']) => kind in BUILD
 /** Adds one building to a kit that already stands in the right place. */
-export function build(k: Kit, p: Prop, s: Signs) { BUILD[p.kind]!(k, p.half.x, p.half.y, p.half.z, s, p.tint, p.art) }
+/** Is this built the way of its own planet? Then the trimmings of the first planets would hang in the air beside it. */
+export const styled = (p: Prop) => !!BUILDERS[p.style ?? '']?.[p.kind]
+export function build(k: Kit, p: Prop, s: Signs) { (BUILDERS[p.style ?? '']?.[p.kind] ?? BUILD[p.kind]!)(k, p.half.x, p.half.y, p.half.z, s, p.tint, p.art) }
 
 /**
  * What people leave against the things they use: barrels, sacks, tyres, tools. It stands so close to the solid box that nobody can walk where it is.

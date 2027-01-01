@@ -16,8 +16,9 @@ import { Player, carry, issue, type Loot, type Moved } from './player'
 import { Rules } from './rules'
 import { Ship } from './ship'
 import { Space } from './space'
-import { deal, type Not } from './dealer'
-import { between, contract } from './jobs'
+import type { Hand, Not } from './dealer'
+import { CHART, chart, worldOf, type World } from './chart'
+import { between, contract, crowd, teach } from './jobs'
 import { BURN, DROPS, ELEMENTS, type Element, type Luck } from '../data/guns'
 import { Gunplay } from './gunplay'
 import { power, roll, worth, type Recipe, type Want } from './loot'
@@ -115,9 +116,53 @@ export class Game {
   /** Three contracts to pick from. */
   offer() {
     if (this.next) return
-    const hands = [0, 1, 2].map((i) => deal(`${this.salt}-${this.contracts}-${i}`, i ? { ...this.last } : this.last))
-    for (let i = 1; i < 3; i++) for (let k = 0; k < 20 && hands.slice(0, i).some((h) => h.job === hands[i].job || h.rule === hands[i].rule || h.claim === hands[i].claim); k++) hands[i] = deal(`${this.salt}-${this.contracts}-${i}-${k}`, this.last)
-    this.talk.play([pick(...hands.map((h) => ({ say: `${JOBS[h.job].name} · ${RULES[h.rule].name} · ${h.claim.name}`, act: () => { this.next = { mission: contract(h), from: 0 } }, then: [L('fp', JOBS[h.job].ask), L('fp', RULES[h.rule].law)] })))], true)
+    // Work on three of the planets you can see from here: the nearest ones that differ from each other and from the last job.
+    const here = this.phys.planet, left = this.worlds.filter((w) => w.hand && !this.done.has(w.n) && w.def.id !== here.def.id), far = (w: World) => here.center.distanceTo(v3(...w.def.center))
+    const hands: Hand[] = [], odd = (h: Hand) => [this.last, ...hands.map((x) => ({ job: x.job, rule: x.rule, claim: x.claim.id }))].reduce((n, x) => n + (x.job === h.job ? 3 : 0) + (x.rule === h.rule ? 2 : 0) + (x.claim === h.claim.id ? 2 : 0), 0)
+    for (let i = 0; i < 3; i++) hands.push(left.filter((w) => !hands.includes(w.hand!)).sort((a, b) => odd(a.hand!) - odd(b.hand!) || far(a) - far(b))[0].hand!)
+    this.talk.play([pick(...hands.map((h) => ({ say: `${JOBS[h.job].name} · ${RULES[h.rule].name} · ${h.planet.name}`, act: () => { this.next = { mission: contract(h), from: 0 } }, then: [L('fp', JOBS[h.job].ask), L('fp', RULES[h.rule].law)] })))], true)
+  }
+  /** Planets whose contract is finished, and the ones whose hidden chest you have opened. */
+  done = new Set<number>(); found = new Set<string>()
+  /** Every planet there is to fly to now. The story has its own way of showing planets, so this is for the time after it. */
+  get worlds(): World[] { const m = this.story.mission?.id; return !this.arena.on && (m === 'between' || m?.startsWith('deal|')) ? chart(this.salt, this.done) : [] }
+  /** The one you are at, if it is one of those. */
+  get world() { const d = this.phys.planet.def; return this.worlds.find((w) => w.def.id === d.id) ?? null }
+  /** Those that are not built in full right now. One that would stand inside a planet of the story waits until that is gone. */
+  get distant() { return this.worlds.filter((w) => this.bodies.every((b) => b.planet.def.id !== w.def.id && b.planet.center.distanceTo(v3(...w.def.center)) > 1600)) }
+  private coming: { planet: Planet; wait: number } | null = null
+  /** Build a planet in full when you come near it, and let go of the one you left. Half of the work now and half a moment later, so that neither is felt. */
+  private approach() {
+    const c = this.coming
+    if (c) {
+      if (--c.wait > 0) return
+      this.coming = null; if (!this.distant.some((w) => w.def.id === c.planet.def.id)) return
+      const slot = this.slotFor(); this.install(slot, c.planet); this.settleIn(slot); return
+    }
+    if (this.ship.state !== 'flying' || this.next || Math.round(this.time * 60) % 10) return
+    const w = this.distant.find((w) => this.ship.pos.distanceTo(v3(...w.def.center)) < w.def.radius + CHART.build)
+    if (w) this.coming = { planet: new Planet(w.def), wait: 8 }
+  }
+  /** Which of the two may go: never the one you have a job on, otherwise the one further away. */
+  private slotFor() {
+    if (this.story.mission?.id !== 'between') return 1 - this.job
+    const far = (b: number) => this.ship.pos.distanceTo(this.bodies[b].planet.center), slot = far(0) > far(1) ? 0 : 1
+    if (this.job === slot) this.job = 1 - slot
+    return slot
+  }
+  private install(slot: number, planet: Planet) {
+    this.bodies[slot].free(); this.bodies[slot] = new PlanetPhysics(planet); this.grunts[slot] = []; this.things = this.things.filter((t) => t.body !== slot)
+    if (this.body === slot) { this.bullets = []; this.thrown = []; this.guns.clear() }
+    this.body = this.nearestBody(this.aboard ? this.ship.pos : v3().addVectors(this.player.pos, this.center))
+  }
+  /** Whoever lives on a planet when you come by without a contract for it. */
+  private settleIn(slot: number) {
+    const { def } = this.bodies[slot].planet, h = worldOf(def.seed)?.hand, was = this.job
+    if (!h) { this.populate(slot); for (const g of this.grunts[slot]) this.toughen(g); return }
+    this.job = slot
+    teach(this, h); this.spawn('local-job', { site: 'job', x: 0, z: h.job === 'heist' ? -4 : 0 }, crowd(h, 6), { spread: 18 }); this.spawn('local-claim', { site: 'claim', x: 0, z: 3 }, crowd(h, 3)); this.spawn('local-side', { site: 'side', x: 0, z: 4 }, crowd(h, 2))
+    if (!this.found.has(def.id)) this.chest('find-' + def.id, { site: 'side', x: 3, z: 5 }, 1, 'chest', { use: (g) => { g.found.add(def.id) } })
+    this.job = was
   }
   /** Different for every player, so that no two people get the same list. */
   salt = 'a'
@@ -173,12 +218,18 @@ export class Game {
     }
   }
 
-  /** Print a planet into one of the two places. The one that was there is gone. */
+  /** Build a planet in full in one of the two slots. The one that was there is let go. */
   print(slot: number, def: PlanetDef) {
     const old = this.bodies[slot]
     if (old.planet.def.id === def.id && old.planet.def.seed === def.seed) { this.grunts[slot] = []; return }
+    // It may be there already, in the other place. Then the two change places.
+    const o = 1 - slot, other = this.bodies[o].planet.def
+    if (def.fixed && other.fixed && other.id === def.id && other.seed === def.seed) {
+      this.bodies.reverse(); this.grunts.reverse(); for (const t of this.things) t.body = 1 - t.body
+      this.body = 1 - this.body; this.job = 1 - this.job; this.grunts[slot] = []; return
+    }
     old.free()
-    this.bodies[slot] = new PlanetPhysics(new Planet({ ...def, center: SLOTS_AT[slot] }))
+    this.bodies[slot] = new PlanetPhysics(new Planet({ ...def, center: def.fixed ? def.center : SLOTS_AT[slot] }))
     this.grunts[slot] = []; this.things = this.things.filter((t) => t.body !== slot)
   }
   /** Print the next planet while you are still near the one you left. Once you can reach it, it must not change any more. */
@@ -194,7 +245,10 @@ export class Game {
   begin() {
     const n = this.next
     if (!n) return
-    const early = this.printed ? this.ready!.slot : null
+    this.coming = null
+    const at = n.mission.home === undefined && n.mission.planet.fixed ? this.bodies.findIndex((b) => b.planet.def.id === n.mission.planet.id) : -1 // you have been near it just now
+    if (at >= 0) { this.grunts[at] = []; this.things = this.things.filter((t) => t.body !== at) }
+    const early = this.printed ? this.ready!.slot : at >= 0 ? at : null
     this.next = this.soon = this.ready = null; this.edge = null; this.player.load = ''; this.carried = !!n.on
     const slot = early ?? n.mission.home ?? 1 - this.body
     if (early === null) this.print(slot, n.mission.planet)
@@ -236,7 +290,7 @@ export class Game {
     return made
   }
   thing(id: string, look: string, s: Spot, o: Partial<Thing> & { turn?: number } = {}): Thing {
-    const old = this.things.find((t) => t.id === id)
+    const old = this.things.find((t) => t.id === id && t.body === this.job)
     if (old) return old
     const pos = this.spot(s).clone(), up = pos.clone().normalize(), phys = this.bodies[this.job]
     // Stand on whatever is there.
@@ -296,7 +350,7 @@ export class Game {
     this.ship.dock(this.bodies, this.nearestBody(this.ship.pos))
     const p = this.player
     if (p.dead > 0) { if (this.arena.on) p.dead = 1; else if ((p.dead -= dt) <= 0) this.respawn() }
-    else if (this.aboard) this.fly(inp, dt)
+    else if (this.aboard) { this.fly(inp, dt); this.approach() }
     else this.onFoot(inp, dt)
     this.sky.tick(inp, dt)
     this.enemies(dt)
@@ -408,8 +462,9 @@ export class Game {
   private rolls = 0
   /** Lay a gun on the ground. */
   drop(pos: V3, want: Want & { gun?: Recipe }, seed = `${this.phys.planet.def.seed}-${this.kills}-${this.rolls++}`) {
+    const job = this.job; this.job = this.body // it lies where you are, which need not be where the work is
     const gun = want.gun ?? roll(seed, Math.max(1, this.level + (this.dropDice() < 0.3 ? 1 : 0)), want), t = this.thing('drop-' + seed, 'gun', () => pos, { verb: 'Take', reach: 2.4, high: 0.5, gun, turn: this.dropDice() * 6, use: (g, t) => { t.gone = true; g.take(gun) } })
-    t.body = this.body; this.events.push({ type: 'drop', at: t.pos.clone().add(this.center), rarity: gun.rarity })
+    this.job = job; this.events.push({ type: 'drop', at: t.pos.clone().add(this.center), rarity: gun.rarity })
     return t
   }
   /** Pick a gun up: into an empty hand if you have one, or in place of the one you hold. */

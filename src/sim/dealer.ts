@@ -1,11 +1,11 @@
 import { makeRng, range } from '../core/rng'
-import { CLAIMS, JOBS, PALETTES, PLACE_NAMES, WANTED, type Claim, type JobId } from '../data/deal'
+import { CLAIMS, JOBS, OUTFITS, PALETTES, PLACE_NAMES, STYLES, WANTED, type Claim, type JobId } from '../data/deal'
 import type { PlanetDef } from '../data/planets'
 import { RULES, type RuleId } from '../data/rules'
 import { LANDMARKS } from '../world/places'
 
 /** One hand: everything that makes a planet different from the last one. */
-export interface Hand { id: string; seed: string; claim: Claim; rule: RuleId; job: JobId; side: 'gang' | 'company'; marks: [string, string]; wanted: (typeof WANTED)[number]; planet: PlanetDef; /** What happens on the way. */ sky: 'skiffs' | 'wreck' | 'distress' | 'trap' | 'quiet' }
+export interface Hand { id: string; seed: string; claim: Claim; rule: RuleId; job: JobId; side: 'gang' | 'company'; /** Who lives here (data/deal.ts). */ outfit: string; marks: [string, string]; wanted: (typeof WANTED)[number]; planet: PlanetDef; /** What happens on the way. */ sky: 'skiffs' | 'wreck' | 'distress' | 'trap' | 'quiet' }
 export interface Not { rule?: string; job?: string; claim?: string }
 
 /** Same words in, same planet out. */
@@ -34,6 +34,12 @@ export function deal(seed: string, not: Not = {}): Hand {
   if (rule === 'light') planet.posts = [{ site: 'first', x: 17, z: 12, w: 3.4, h: 11 }, { site: 'claim', x: 18, z: 13, w: 3, h: 8 }, { site: 'job', x: -24, z: 6, w: 3.4, h: 10 }]
   if (rule === 'static') planet.pools = [{ site: 'pad', x: 10, z: -15, r: 3.6 }, { site: 'first', x: -5, z: 14, r: 5 }, ...(['claim', 'job'] as const).flatMap((s) => Array.from({ length: 5 }, (_, i) => { const q = i * 1.26 + rng() * 0.7, r = range(rng, 9, 20); return { site: s, x: Math.cos(q) * r, z: Math.sin(q) * r, r: range(rng, 3, 4.6) } }))]
   const sky = one(['skiffs', 'wreck', 'distress', 'trap', 'skiffs', 'quiet'] as const)
-  return { id: `deal|${seed}|${not.rule ?? ''}|${not.job ?? ''}|${not.claim ?? ''}`, seed, claim, rule, job, side, marks: [a, b], wanted, planet, sky }
+  // Who lives here and how they build. Their own dice, so that older saves keep their planets where they were.
+  const own = makeRng(`folk-${seed}`), some = <T,>(list: readonly T[]) => list[Math.floor(own() * list.length)]
+  const m = /^(.*)-w(\d+)$/.exec(seed), turn = m ? +m[2] + Math.floor(makeRng('turn-' + m[1])() * 30) : Math.floor(own() * 30) // one after another, so neighbours never match
+  const outfit = some(Object.keys(OUTFITS).filter((o) => OUTFITS[o].side === side).filter((_o, i, l) => l.length < 2 || i % 2 === turn % 2))
+  planet.style = STYLES[turn % STYLES.length]; planet.folk = turn % 5 + 1
+  if (job === 'raid') planet.sites[3].kind = `camp-${1 + turn % 5}`
+  return { id: `deal|${seed}|${not.rule ?? ''}|${not.job ?? ''}|${not.claim ?? ''}`, seed, claim, rule, job, side, outfit, marks: [a, b], wanted, planet, sky }
 }
 export function redeal(id: string): Hand { const [, seed, rule, job, claim] = id.split('|'); return deal(seed, { rule, job, claim }) }

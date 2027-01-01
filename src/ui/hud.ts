@@ -164,8 +164,25 @@ export class Hud {
     return Math.abs(dx) < 46 && Math.abs(dy) < 52 ? [x, H / 2 - 62] : [x, y]
   }
 
+  private names: HTMLElement[] = []
+  /** In space: what every planet in view is called, how far it is, and whether its work is done. */
+  private planets() {
+    const { g, view } = this, s = g.ship, high = g.aboard && s.state === 'flying' && g.phys.planet.altitude(v3().subVectors(s.pos, g.center)) > 300 && !g.sky.busy, goal = g.story.marker()
+    let n = 0
+    if (high) for (const w of g.worlds) {
+      const at = v3(...w.def.center), far = at.distanceTo(s.pos) - w.def.radius, job = !!goal && goal.distanceTo(at) < w.def.radius * 1.3; if (far > 9000 || job) continue
+      const q = view.toScreen(at.addScaledVector(s.up(), w.def.radius * 1.12)); if (q.behind || q.x < 0.06 || q.x > 0.94 || q.y < 0.1 || q.y > 0.86) continue
+      const el = (this.names[n] ??= (() => { const e = document.createElement('div'); e.className = 'world out'; $('hud').append(e); return e })()); n++
+      const say = `${w.def.name}|${far > 1000 ? (far / 1000).toFixed(1) + ' km' : Math.round(far) + ' m'}${g.done.has(w.n) ? ', job done' : ''}`
+      if (el.dataset.say !== say) { el.dataset.say = say; const sm = document.createElement('small'); sm.textContent = say.split('|')[1]; el.replaceChildren(w.def.name, sm) }
+      el.hidden = false; el.style.left = `${q.x * 100}%`; el.style.top = `${q.y * 100}%`; el.style.opacity = String(clamp(1.3 - far / 9000, 0.45, 1))
+    }
+    for (let i = n; i < this.names.length; i++) this.names[i].hidden = true
+  }
+
   draw(dt: number) {
     const { g, view } = this, p = g.player
+    this.planets()
     // Waypoint, pinned to the edge of the screen when it is out of view.
     const w = this.wayPoint(), way = $('way')
     way.hidden = !w

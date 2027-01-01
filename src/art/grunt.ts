@@ -10,6 +10,11 @@ export interface Crew { coats: number[]; trim: number; dark: number; cloth: numb
 export const CREWS: Crew[] = [
   { coats: [0x5e2a1e, 0x3d4a46, 0x6b5232], trim: 0xa5742a, dark: 0x2e2725, cloth: 0x5f523e },
   { coats: [0x7a5a2c, 0x3b4c4a, 0x552a30], trim: 0x9a8a52, dark: 0x2b2630, cloth: 0x544a50 },
+  // Those who live on the planets you find yourself: undyed wool, sea blue, moss, chalk
+  { coats: [0x8a7c62, 0x4a3a2e, 0x6e2f24], trim: 0x3f5a5e, dark: 0x332a24, cloth: 0x6b5f4a },
+  { coats: [0x2c4a5e, 0x4e6068, 0x8a6a2c], trim: 0xb0542a, dark: 0x22282e, cloth: 0x46505a },
+  { coats: [0x46552e, 0x6a6238, 0x3a3f36], trim: 0xa8862e, dark: 0x272a22, cloth: 0x55523a },
+  { coats: [0x9a9484, 0x55504c, 0x7a5240], trim: 0x8a2c20, dark: 0x2c2a2c, cloth: 0x77705f },
 ]
 const SKINTONES = [0xb07a56, 0x754830, 0xbd8a6c], STEEL = 0x6f7270, PAPER = 0xc8ba98, GUN = 0x4c5054, GUNDARK = 0x2d2f33, BONE = 0xc9b893, BLOOD = 0x5a1410, PIT = 0x0d0a0b
 
