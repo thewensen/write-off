@@ -58,19 +58,22 @@ export interface FoeDef {
   burst: number; pellets: number; shotGap: number; windup: number; rest: number
   bulletSpeed: number; bulletDamage: number; spread: number; gun: GunId; team: Team
 }
-/** Three jobs in a fight: make you move, block your shots, and punish open ground. */
+/**
+ * Three jobs in a fight: make you move, block your shots, and punish open ground.
+ * `speed` is the walk between firing places, `run` the way in from far off. Both stay under your own walk (6.4), so you can always keep up.
+ */
 export const FOES: Record<FoeId, FoeDef> = {
-  rusher: { name: 'Rusher', health: 125, speed: 6.6, run: 8.4, turn: 9, near: 3.5, far: 9, burst: 1, pellets: 5, shotGap: 0.2, windup: 0.42, rest: 0.75, bulletSpeed: 30, bulletDamage: 5.5, spread: 0.085, gun: 'scatter', team: 'gang' },
-  doorman: { name: 'Doorman', health: 200, speed: 3.6, run: 4.6, turn: 1.7, near: 6, far: 17, burst: 4, pellets: 1, shotGap: 0.17, windup: 0.5, rest: 1.3, bulletSpeed: 40, bulletDamage: 6.5, spread: 0.034, gun: 'carbine', team: 'gang' },
-  longshot: { name: 'Long Shot', health: 115, speed: 5.2, run: 7.2, turn: 6, near: 18, far: 44, burst: 1, pellets: 1, shotGap: 0.3, windup: 1.35, rest: 1.6, bulletSpeed: 170, bulletDamage: 38, spread: 0, gun: 'rail', team: 'gang' },
+  rusher: { name: 'Rusher', health: 125, speed: 3.6, run: 5.6, turn: 9, near: 3.5, far: 9, burst: 1, pellets: 5, shotGap: 0.2, windup: 0.42, rest: 0.75, bulletSpeed: 30, bulletDamage: 5.5, spread: 0.085, gun: 'scatter', team: 'gang' },
+  doorman: { name: 'Doorman', health: 200, speed: 2.6, run: 3.6, turn: 1.7, near: 6, far: 17, burst: 4, pellets: 1, shotGap: 0.17, windup: 0.5, rest: 1.3, bulletSpeed: 40, bulletDamage: 6.5, spread: 0.034, gun: 'carbine', team: 'gang' },
+  longshot: { name: 'Long Shot', health: 115, speed: 3.2, run: 5.4, turn: 6, near: 18, far: 44, burst: 1, pellets: 1, shotGap: 0.3, windup: 1.35, rest: 1.6, bulletSpeed: 170, bulletDamage: 38, spread: 0, gun: 'rail', team: 'gang' },
   // The company
-  clerk: { name: 'Clerk', health: 42, speed: 7, run: 9, turn: 8, near: 6, far: 14, burst: 3, pellets: 1, shotGap: 0.16, windup: 0.4, rest: 1.6, bulletSpeed: 34, bulletDamage: 3.5, spread: 0.04, gun: 'carbine', team: 'company' },
-  notary: { name: 'Notary', health: 105, speed: 4.6, run: 6.4, turn: 7, near: 15, far: 30, burst: 0, pellets: 0, shotGap: 1, windup: 0.6, rest: 5, bulletSpeed: 0, bulletDamage: 0, spread: 0, gun: 'carbine', team: 'company' },
+  clerk: { name: 'Clerk', health: 42, speed: 2.6, run: 6, turn: 8, near: 6, far: 14, burst: 3, pellets: 1, shotGap: 0.16, windup: 0.4, rest: 1.6, bulletSpeed: 34, bulletDamage: 3.5, spread: 0.04, gun: 'carbine', team: 'company' },
+  notary: { name: 'Notary', health: 105, speed: 3.2, run: 4.8, turn: 7, near: 15, far: 30, burst: 0, pellets: 0, shotGap: 1, windup: 0.6, rest: 5, bulletSpeed: 0, bulletDamage: 0, spread: 0, gun: 'carbine', team: 'company' },
   bailiff: { name: 'Bailiff', health: 520, speed: 2.9, run: 3.4, turn: 1.5, near: 4, far: 40, burst: 4, pellets: 3, shotGap: 0.3, windup: 0.75, rest: 1.9, bulletSpeed: 30, bulletDamage: 6, spread: 0.02, gun: 'carbine', team: 'company' },
   assessor: { name: 'Loss Assessor', health: 3900, speed: 3.4, run: 4, turn: 1.4, near: 6, far: 40, burst: 2, pellets: 5, shotGap: 0.5, windup: 0.7, rest: 1.8, bulletSpeed: 24, bulletDamage: 6, spread: 0, gun: 'carbine', team: 'company' },
   // Whatever lives there
-  skitter: { name: 'Skitter', health: 52, speed: 9, run: 10.5, turn: 11, near: 1, far: 5, burst: 1, pellets: 1, shotGap: 1, windup: 0.32, rest: 1.4, bulletSpeed: 0, bulletDamage: 8, spread: 0, gun: 'carbine', team: 'beast' },
-  burrower: { name: 'Burrower', health: 300, speed: 8, run: 9.5, turn: 9, near: 0, far: 3, burst: 1, pellets: 1, shotGap: 1, windup: 0.95, rest: 2.4, bulletSpeed: 0, bulletDamage: 32, spread: 0, gun: 'carbine', team: 'beast' },
+  skitter: { name: 'Skitter', health: 52, speed: 4.6, run: 6, turn: 11, near: 1, far: 5, burst: 1, pellets: 1, shotGap: 1, windup: 0.5, rest: 1.4, bulletSpeed: 0, bulletDamage: 8, spread: 0, gun: 'carbine', team: 'beast' },
+  burrower: { name: 'Burrower', health: 300, speed: 6, run: 7.5, turn: 9, near: 0, far: 3, burst: 1, pellets: 1, shotGap: 1, windup: 0.95, rest: 2.4, bulletSpeed: 0, bulletDamage: 32, spread: 0, gun: 'carbine', team: 'beast' },
 }
 /** After losing its gun an enemy has nothing but a small one. */
 export const SIDEARM = { burst: 2, pellets: 1, shotGap: 0.24, windup: 0.5, rest: 1.4, bulletSpeed: 34, bulletDamage: 4, spread: 0.05 }
@@ -82,6 +85,20 @@ export const FOE = {
   lock: 0.3, lead: 0.32,
   /** Body shots on a plated enemy do this much. */
   plate: 0.35,
+}
+/** How many may attack at the same moment, by kind of attack, and how much being in front of you counts for getting a turn. */
+export const SQUAD = { shoot: 2, long: 1, bite: 2, front: 3, /** Seconds of standing still before two more join in. */ idle: 2.5 }
+export const FIGHT = {
+  /** Seconds standing still at a firing place, and after a burst: your chance. */
+  plant: [0.8, 1.4], after: 0.45,
+  /** How quickly they reach their speed. Lower means you see them lean into it first. */
+  accel: 6,
+  /** This much of its health lost in a short time stops an enemy for a moment, and then not again for a while. */
+  staggerAt: 0.3, stagger: 0.6, staggerRest: 2.5,
+  /** Below this part of its health it breaks off and hides, once. */
+  breaks: 0.35,
+  /** The first burst after spotting you goes past, this wide in metres. */
+  wide: [0.8, 1.2], forget: 4,
 }
 export const ARENA = { most: 6, rest: 3.2, heal: 25, spawnAt: 33, warn: 0.8 }
 export const SHIP = {

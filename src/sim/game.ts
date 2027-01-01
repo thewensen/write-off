@@ -3,7 +3,7 @@ import { flatten, v3, type V3 } from '../core/math'
 import { makeRng, range } from '../core/rng'
 import { PLANETS, SLOTS_AT, type PlanetDef } from '../data/planets'
 import { BARKS } from '../data/barks'
-import { ASSIST, FOE, PAUSE, PLAYER, REPO, SHIP, type FoeId } from '../data/tuning'
+import { ASSIST, FOE, PAUSE, PLAYER, REPO, SHIP, SQUAD, type FoeId } from '../data/tuning'
 import type { Style } from '../data/arena'
 import { PlanetPhysics } from '../world/physics'
 import { Planet } from '../world/planet'
@@ -26,6 +26,7 @@ import { L, Talk, pick, type Who } from './talk'
 import { JOBS } from '../data/deal'
 import { RULES } from '../data/rules'
 import type { Thing } from './things'
+import { Squad } from './squad'
 import { chatter } from './chatter'
 
 export const TICK = 1 / 60
@@ -525,8 +526,11 @@ export class Game {
   private enemies(dt: number) {
     const p = this.player, phys = this.phys, gravity = phys.planet.def.gravity
     const pos = this.aboard ? v3().subVectors(this.ship.pos, this.center) : p.pos
-    const target = { pos, eye: this.aboard ? pos.clone() : p.eye(), vel: p.vel, alive: !p.dead && !this.aboard, down: p.down > 0 }
+    const target = { pos, eye: this.aboard ? pos.clone() : p.eye(), vel: p.vel, alive: !p.dead && !this.aboard, down: p.down > 0, facing: p.facing, ask: (g: Grunt, time: number) => this.squad.ask(g, time, pos, p.facing) }
     const all = this.grunts[this.body]
+    // Stand about and more of them dare to shoot. Moving is what keeps you safe.
+    this.idle = p.vel.length() > 2 || this.aboard ? 0 : this.idle + dt
+    this.squad.tick(dt, all); this.squad.extra = ((this.arena.on ? this.arena.n >= 6 : this.level >= 6) ? 1 : 0) + (this.idle > SQUAD.idle ? 2 : 0)
     if (this.noise && (this.noise.loud -= dt * 0.22) <= 0) this.noise = null
     for (const g of all) {
       if (!g.alive) { g.gone += dt; continue }
@@ -547,6 +551,8 @@ export class Game {
     }
   }
 
+  /** Who may attack right now. */
+  readonly squad = new Squad(); private idle = 0
   /** The loudest thing lately. Burrowers come to it. */
   noise: { pos: V3; loud: number } | null = null
   /** Something made a noise. Louder and newer wins. */
