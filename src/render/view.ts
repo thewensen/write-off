@@ -1,3 +1,4 @@
+import './shadow'
 import * as THREE from 'three'
 import { anyTangent, clamp, damp, flatten, frame, lerp, smooth, v3, Y, type V3 } from '../core/math'
 import { makeRng } from '../core/rng'
@@ -407,6 +408,7 @@ export class View {
   shakeScale = 1
   /** Lower the resolution by itself when frames are slow. */
   adaptive = true
+  private roof = 1
   baseFov = 80
   /** The front page looks through its own lens, with no hands in the picture. Zero in play. */
   posed = 0
@@ -521,7 +523,8 @@ export class View {
   quality(choice: number, own: Partial<Fx> = {}) {
     this.auto = choice === 0; this.own = own
     this.level = choice ? choice - 1 : Math.max(0, (this.phone ? 1 : 2) - this.careful)
-    this.setFx({ ...PRESETS[LEVELS[this.level]], ...own })
+    this.scale = this.phone ? 1 : 0.85; this.roof = 1; this.slow = this.quick = 0
+    this.setFx({ ...PRESETS[LEVELS[this.level]], ...own }); this.resize()
   }
 
   setOwn(own: Partial<Fx>) { this.own = own; this.setFx({ ...PRESETS[LEVELS[this.level]], ...own }) }
@@ -928,13 +931,17 @@ export class View {
     // Once the picture would get too coarse, give up some effects instead.
     if (this.slow > 1.5 && this.scale < 0.75 && this.auto && this.level > 0) {
       this.level--; this.slow = 0; this.scale = 0.85; this.setFx({ ...PRESETS[LEVELS[this.level]], ...this.own }); this.resize()
-    } else if (this.slow > 1.5 && this.scale > 0.55) { this.scale *= 0.85; this.slow = 0; this.resize() }
-    if (this.quick > 12 && this.scale < 1) { this.scale = Math.min(1, this.scale * 1.12); this.quick = 0; this.resize() }
+    } else if (this.slow > 1.5 && this.scale > 0.55) { this.roof = Math.max(0.55, this.scale * 0.93); this.scale *= 0.85; this.slow = 0; this.resize() }
+    // Never back up to where it was too slow: a picture that keeps changing its mind is worse than a soft one.
+    if (this.quick > 6 && this.scale < this.roof - 0.02) { this.scale = Math.min(this.roof, this.scale * 1.12); this.quick = 0; this.resize() }
   }
   resize() {
     const w = innerWidth, h = innerHeight
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * this.scale)
-    this.renderer.setSize(w, h, false); this.post.resize(); this.mirror.resize()
+    // The screen gets its own pixels. The world is drawn at whatever the machine can manage, and fitted to them (see post.ts):
+    // fewer on a phone, more than there are on an ordinary monitor, where that is the best cure for jagged lines.
+    const most = this.phone ? 1.5 : clamp(devicePixelRatio, 1.5, 2), part = Math.min(most, Math.sqrt((this.phone ? 2.4e6 : 5e6) / (w * h))) * this.scale
+    this.renderer.setPixelRatio(Math.max(Math.min(devicePixelRatio, 2), 1)); if (this.careful) this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))
+    this.renderer.setSize(w, h, false); const pw = Math.max(2, Math.round(w * part)), ph = Math.max(2, Math.round(h * part)); this.post.resize(pw, ph); this.mirror.resize(pw, ph)
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix()
   }
   /** Global point to screen fractions. z > 0 means behind you. */

@@ -140,6 +140,6 @@ export const skins = (() => {
   all.forEach((draw, i) => { const s = new Sheet(makeRng('skin' + i)); draw(s); s.pack(data, i, bump[i]) })
   const t = new THREE.DataArrayTexture(data, N, N, all.length)
   t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter
-  t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true
+  t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true
   return letGoOf(t)
 })()

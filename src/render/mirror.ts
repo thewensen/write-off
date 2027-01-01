@@ -11,7 +11,8 @@ export class Mirror {
   part = 0.5
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene) { this.camera.matrixAutoUpdate = false; this.target = new THREE.WebGLRenderTarget(1, 1, bright(renderer)) }
 
-  resize() { if (!this.part) this.target.dispose(); const s = this.renderer.getDrawingBufferSize(new THREE.Vector2()); surf.uScreen.value.copy(s); this.target.setSize(Math.max(1, Math.round(s.x * this.part)), Math.max(1, Math.round(s.y * this.part))) }
+  private size = new THREE.Vector2(1, 1)
+  resize(w = this.size.x, h = this.size.y) { if (!this.part) this.target.dispose(); const s = this.size.set(w, h); surf.uScreen.value.copy(s); this.target.setSize(Math.max(1, Math.round(s.x * this.part)), Math.max(1, Math.round(s.y * this.part))) }
 
   /** `level` is a point on the water straight below the eye, `up` the way out of it. The planet curves, but not enough to notice up close. */
   draw(eye: THREE.PerspectiveCamera, level: V3, up: V3, strength: number) {

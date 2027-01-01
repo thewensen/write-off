@@ -2,11 +2,13 @@ import * as THREE from 'three'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import type { Fx } from './fx'
 import { bright } from './memory'
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js'
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js'
 
 /**
  * Everything that happens to the picture after the world is drawn. One chain:
- * world -> half-size shading -> one last pass that puts it all together on the screen.
+ * world -> half-size shading -> one pass that puts it together and inks it -> edges smoothed -> fitted to the screen.
+ * The last two come after the ink and the colours: a pen line drawn on top of a smooth picture is a staircase again.
  */
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }'
 const COMMON = /* glsl */ `
@@ -34,11 +36,59 @@ class QuadPass extends Pass {
     this.quad = new FullScreenQuad(material)
     this.target = part ? new THREE.WebGLRenderTarget(1, 1, { ...kind, depthBuffer: false }) : null
   }
+  /** Draws straight to the screen instead, at whatever size that is. */
   setSize(w: number, h: number) { if (this.target) this.target.setSize(Math.ceil(w * this.part), Math.ceil(h * this.part)); this.material.uniforms.uSize?.value.set(this.target?.width ?? w, this.target?.height ?? h) }
   render(r: THREE.WebGLRenderer) { r.setRenderTarget(this.target); this.quad.render(r) }
 }
 
 const quad = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>, defines = {}) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: COMMON + fragmentShader, uniforms, defines, depthTest: false, depthWrite: false })
+
+/**
+ * Takes the finished picture to the size of the screen. Smaller than the screen: each new pixel leans along the edge it sits on,
+ * so lines stay lines (the idea behind AMD's FSR 1). Larger: four looks per pixel, averaged. Grain goes on last, at the screen's own size.
+ */
+const FIT = /* glsl */ `
+  uniform sampler2D uPicture; uniform vec2 uFrom; uniform float uGrain, uTick;
+  float luma(vec3 c) { return c.g + 0.5 * (c.r + c.b); }
+  #ifdef LARGER
+  void look(inout vec2 dir, inout float len, float w, float a, float b, float c, float d, float e) { // b c d in a row, a above, e below
+    float l = max(abs(d - c), abs(c - b)), x = d - b; dir.x += x * w; float s = clamp(abs(x) / max(l, 1e-4), 0.0, 1.0); len += s * s * w;
+    l = max(abs(e - c), abs(c - a)); float y = e - a; dir.y += y * w; s = clamp(abs(y) / max(l, 1e-4), 0.0, 1.0); len += s * s * w;
+  }
+  void tap(inout vec3 sum, inout float all, vec2 off, vec2 dir, vec2 len, float lob, float clip, vec3 c) {
+    vec2 v = vec2(dot(off, dir), dot(off, vec2(-dir.y, dir.x))) * len; float d = min(dot(v, v), clip), b = 0.4 * d - 1.0, a = lob * d - 1.0; b *= b; a *= a;
+    float w = (1.5625 * b - 0.5625) * a; sum += c * w; all += w;
+  }
+  #endif
+  void main() {
+    #ifdef LARGER
+      vec2 q = vUv * uFrom - 0.5, base = floor(q), f = q - base; ivec2 o = ivec2(base), top = ivec2(uFrom) - 1;
+      #define AT(x, y) texelFetch(uPicture, clamp(o + ivec2(x, y), ivec2(0), top), 0).rgb
+      vec3 b = AT(0, -1), c = AT(1, -1), e = AT(-1, 0), F = AT(0, 0), g = AT(1, 0), h = AT(2, 0), i = AT(-1, 1), j = AT(0, 1), k = AT(1, 1), l = AT(2, 1), n = AT(0, 2), m = AT(1, 2);
+      float bL = luma(b), cL = luma(c), eL = luma(e), fL = luma(F), gL = luma(g), hL = luma(h), iL = luma(i), jL = luma(j), kL = luma(k), lL = luma(l), nL = luma(n), mL = luma(m);
+      vec2 dir = vec2(0.0); float len = 0.0;
+      look(dir, len, (1.0 - f.x) * (1.0 - f.y), bL, eL, fL, gL, jL); look(dir, len, f.x * (1.0 - f.y), cL, fL, gL, hL, kL);
+      look(dir, len, (1.0 - f.x) * f.y, fL, iL, jL, kL, nL); look(dir, len, f.x * f.y, gL, jL, kL, lL, mL);
+      float r = dot(dir, dir); if (r < 1.0 / 32768.0) dir = vec2(1.0, 0.0); else dir *= inversesqrt(r);
+      len = len * 0.5; len *= len; float stretch = 1.0 / max(abs(dir.x), abs(dir.y)); vec2 wide = vec2(1.0 + (stretch - 1.0) * len, 1.0 - 0.5 * len); float lob = 0.5 - 0.29 * len, clip = 1.0 / lob;
+      vec3 sum = vec3(0.0); float all = 0.0;
+      tap(sum, all, vec2(0, -1) - f, dir, wide, lob, clip, b); tap(sum, all, vec2(1, -1) - f, dir, wide, lob, clip, c); tap(sum, all, vec2(-1, 1) - f, dir, wide, lob, clip, i); tap(sum, all, vec2(0, 1) - f, dir, wide, lob, clip, j);
+      tap(sum, all, vec2(0, 0) - f, dir, wide, lob, clip, F); tap(sum, all, vec2(-1, 0) - f, dir, wide, lob, clip, e); tap(sum, all, vec2(1, 1) - f, dir, wide, lob, clip, k); tap(sum, all, vec2(2, 1) - f, dir, wide, lob, clip, l);
+      tap(sum, all, vec2(2, 0) - f, dir, wide, lob, clip, h); tap(sum, all, vec2(1, 0) - f, dir, wide, lob, clip, g); tap(sum, all, vec2(1, 2) - f, dir, wide, lob, clip, m); tap(sum, all, vec2(0, 2) - f, dir, wide, lob, clip, n);
+      vec3 p = clamp(sum / all, min(min(F, g), min(j, k)), max(max(F, g), max(j, k)));
+    #elif defined(SMALLER)
+      vec2 s = 0.25 / uSize; vec3 p = 0.25 * (texture2D(uPicture, vUv + s * vec2(1.0, 0.5)).rgb + texture2D(uPicture, vUv + s * vec2(-0.5, 1.0)).rgb + texture2D(uPicture, vUv + s * vec2(-1.0, -0.5)).rgb + texture2D(uPicture, vUv + s * vec2(0.5, -1.0)).rgb);
+    #else
+      vec3 p = texture2D(uPicture, vUv).rgb;
+    #endif
+    #ifndef LARGER
+    { // a touch of sharpness back, never beyond what is next to it, so no halos round the ink
+      vec2 s = 1.0 / uSize; vec3 a = texture2D(uPicture, vUv + vec2(s.x, 0.0)).rgb, b = texture2D(uPicture, vUv - vec2(s.x, 0.0)).rgb, c = texture2D(uPicture, vUv + vec2(0.0, s.y)).rgb, d = texture2D(uPicture, vUv - vec2(0.0, s.y)).rgb;
+      p = clamp(p + (p - 0.25 * (a + b + c + d)) * 0.45, min(p, min(min(a, b), min(c, d))), max(p, max(max(a, b), max(c, d))));
+    }
+    #endif
+    gl_FragColor = vec4(p + (dither(gl_FragCoord.xy + uTick) - 0.5) * uGrain, 1.0); // a little grain hides banding in the sky
+  }`
 
 export class Post {
   readonly composer: EffectComposer
@@ -47,6 +97,9 @@ export class Post {
   private soften: QuadPass
   private shafts: QuadPass
   private finish: QuadPass
+  private smooth: QuadPass
+  private fit: QuadPass
+  private samples = 4
   /** Where the sun is on the screen, and how strong its shafts are. */
   private sunAt = { value: new THREE.Vector3() }
   private rays = 0
@@ -106,6 +159,7 @@ export class Post {
         gl_FragColor = vec4(sum / float(STEPS) * uSunAt.z, 1.0);
       }`, { ...share(), uWorld: { value: this.world.target.texture }, uSunAt: this.sunAt }, { STEPS: 24, FADE: '0.965' }), 0.25, bright(renderer))
     this.finish = new QuadPass(quad(/* glsl */ `
+      #include <tonemapping_pars_fragment>
       uniform sampler2D uWorld, uShade, uShafts; uniform vec3 uSunAt; uniform mat4 uBefore; uniform float uShutter, uNear, uTick;
       void main() {
         vec3 c = texture2D(uWorld, vUv).rgb;
@@ -135,7 +189,10 @@ export class Post {
           float d0 = texture2D(uDepth, vUv).r, dl = texture2D(uDepth, vUv - vec2(hop.x, 0.0)).r, dr = texture2D(uDepth, vUv + vec2(hop.x, 0.0)).r, dd = texture2D(uDepth, vUv - vec2(0.0, hop.y)).r, du = texture2D(uDepth, vUv + vec2(0.0, hop.y)).r;
           float close = min(d0, min(min(dl, dr), min(dd, du))), far = uLens.z * uLens.w / (uLens.w - (uLens.w - uLens.z) * close);
           float edge = max(abs(dl + dr - 2.0 * d0), abs(dd + du - 2.0 * d0)) / max(1.0 - close, 1e-7);
-          float slim = 0.05 * (1.0 - close); if ((dl - d0 > slim && dr - d0 > slim) || (dd - d0 > slim && du - d0 > slim) || (d0 - dl > slim && d0 - dr > slim)) edge = 0.0; // a blade of grass keeps its colour, and so do the gaps in a tuft
+          float l2 = texture2D(uDepth, vUv - vec2(hop.x * 3.0, 0.0)).r, r2 = texture2D(uDepth, vUv + vec2(hop.x * 3.0, 0.0)).r, d2 = texture2D(uDepth, vUv - vec2(0.0, hop.y * 3.0)).r, u2 = texture2D(uDepth, vUv + vec2(0.0, hop.y * 3.0)).r;
+          float slim = 0.05 * (1.0 - close); if ((dl - d0 > slim && dr - d0 > slim) || (dd - d0 > slim && du - d0 > slim) || (d0 - dl > slim && d0 - dr > slim)) edge = 0.0;
+          if (far > 9.0 && ((min(l2, dl) - d0 > slim && r2 - d0 > slim) || (l2 - d0 > slim && min(r2, dr) - d0 > slim) || (min(d2, dd) - d0 > slim && u2 - d0 > slim) || (d2 - d0 > slim && min(u2, du) - d0 > slim))) edge = 0.0; // nor is a wire two pixels wide inked into a row of dashes
+          // a blade of grass keeps its colour, and so do the gaps in a tuft
           c = mix(c, vec3(0.006, 0.004, 0.008), smoothstep(0.05, 0.14, edge) * 0.9 * step(uNear, far) * (1.0 - smoothstep(60.0, 420.0, far)));
         }
         #endif
@@ -144,10 +201,9 @@ export class Post {
           c += 0.25 * SHAFTS * vec3(1.0, 0.84, 0.6) * (texture2D(uShafts, vUv + q * vec2(0.5, 1.0)).rgb + texture2D(uShafts, vUv + q * vec2(-1.0, 0.5)).rgb + texture2D(uShafts, vUv + q * vec2(1.0, -0.5)).rgb + texture2D(uShafts, vUv + q * vec2(-0.5, -1.0)).rgb); }
         #endif
         gl_FragColor = vec4(c, 1.0);
-        #include <tonemapping_fragment>
         #ifdef GRADE
           // Cool shadows, warm lights, rich colour: closer to a comic page than to a photo.
-          c = gl_FragColor.rgb;
+          c = ACESFilmicToneMapping(c); // by name: three.js does this by itself only for what goes straight to the screen
           float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));
           c = pow(max(c * GAIN + LIFT * (1.0 - c), 0.0), GAMMA);
           c = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.02 - 0.14 * smoothstep(0.5, 1.0, grey)), 0.0);
@@ -155,13 +211,13 @@ export class Post {
           c *= 1.0 - 0.52 * smoothstep(0.14, 0.75, dot(mid, mid) * 1.5); // darker corners pull the eye to the middle
           gl_FragColor.rgb = c;
         #endif
-        #include <colorspace_fragment>
-        #ifdef GRADE
-          gl_FragColor.rgb += (dither(gl_FragCoord.xy + uTick) - 0.5) * 0.018; // a little grain, which also hides banding in the sky
-        #endif
-      }`, { ...share(), uWorld: { value: this.world.target.texture }, uShade: { value: this.soften.target!.texture }, uShafts: { value: this.shafts.target!.texture }, uSunAt: this.sunAt, uBefore: this.before, uShutter: this.shutter, uTick: this.tick }, { SHADE: '' }))
+        gl_FragColor = sRGBTransferOETF(gl_FragColor);
+      }`, { ...share(), uWorld: { value: this.world.target.texture }, uShade: { value: this.soften.target!.texture }, uShafts: { value: this.shafts.target!.texture }, uSunAt: this.sunAt, uBefore: this.before, uShutter: this.shutter, uTick: this.tick, toneMappingExposure: { value: 1 } }, { SHADE: '' }), 1, { format: THREE.RGBAFormat })
+    const edge = new THREE.ShaderMaterial({ vertexShader: FXAAShader.vertexShader, fragmentShader: FXAAShader.fragmentShader, uniforms: { tDiffuse: { value: this.finish.target!.texture }, resolution: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false })
+    this.smooth = new QuadPass(edge, 1, { format: THREE.RGBAFormat })
+    this.fit = new QuadPass(quad(FIT, { uPicture: { value: this.smooth.target!.texture }, uFrom: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(1, 1) }, uGrain: { value: 0.016 }, uTick: this.tick, uDepth: depth, uLens: this.lens }))
     this.composer = new EffectComposer(renderer)
-    for (const p of [this.world, this.shade, this.soften, this.shafts, this.finish]) this.composer.addPass(p)
+    for (const p of [this.world, this.shade, this.soften, this.shafts, this.finish, this.smooth, this.fit]) this.composer.addPass(p)
   }
 
   private define(m: THREE.ShaderMaterial, name: string, value: string | number | null) {
@@ -171,7 +227,7 @@ export class Post {
   }
 
   set({ ink, ao, rays, blur, grade, edges }: Fx) {
-    this.world.samples = [0, 2, 4][edges]
+    this.samples = [0, 2, 4][edges]; this.smooth.enabled = edges > 0; if (!edges) this.smooth.target!.dispose(); this.fit.material.uniforms.uPicture.value = (edges ? this.smooth : this.finish).target!.texture; this.fit.material.uniforms.uGrain.value = grade ? 0.016 : 0; this.sampling()
     this.define(this.finish.material, 'INK', ink ? '' : null)
     this.shade.enabled = this.soften.enabled = ao > 0
     this.define(this.finish.material, 'SHADE', ao ? '' : null)
@@ -180,7 +236,7 @@ export class Post {
     const f = this.finish.material
     this.define(f, 'SHAFTS', rays ? '0.42' : null) // fixed by the setting: switching it with the view would stutter
     this.define(f, 'GRADE', grade ? '' : null); this.define(f, 'LIFT', 'vec3(0.006, 0.005, 0.009)'); this.define(f, 'GAIN', 'vec3(1.17, 1.13, 1.1)'); this.define(f, 'GAMMA', 'vec3(1.27, 1.28, 1.27)')
-    this.renderer.toneMapping = grade ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; this.renderer.toneMappingExposure = 1.0
+    this.renderer.toneMapping = THREE.NoToneMapping
     this.define(this.finish.material, 'BLUR', blur ? [0, 5, 9][blur] : null)
     this.define(this.shafts.material, 'STEPS', rays > 1 ? 24 : 14); this.define(this.shafts.material, 'FADE', rays > 1 ? '0.965' : '0.94')
   }
@@ -206,8 +262,14 @@ export class Post {
     this.shafts.enabled = this.rays > 0 && power > 0.01
     this.composer.render(0)
   }
-  resize() {
-    const s = this.renderer.getSize(new THREE.Vector2())
-    this.composer.setPixelRatio(this.renderer.getPixelRatio()); this.composer.setSize(s.x, s.y)
+  private over = false
+  /** Drawn larger than the screen, the picture is smoothed by that already. */
+  private sampling() { this.world.samples = this.over ? Math.min(2, this.samples) : this.samples }
+  /** `w` by `h` is what the world is drawn at, whatever the screen has. */
+  resize(w: number, h: number) {
+    const out = this.renderer.getDrawingBufferSize(new THREE.Vector2()), m = this.fit.material
+    this.over = w > out.x * 1.1; this.sampling(); this.composer.setPixelRatio(1); this.composer.setSize(w, h)
+    this.smooth.material.uniforms.resolution.value.set(1 / w, 1 / h); m.uniforms.uFrom.value.set(w, h); m.uniforms.uSize.value.copy(out)
+    this.define(m, 'LARGER', w < out.x * 0.98 ? '' : null); this.define(m, 'SMALLER', this.over ? '' : null)
   }
 }

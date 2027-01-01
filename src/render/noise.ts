@@ -37,7 +37,7 @@ function bake(height: Field, rough: Field): THREE.DataTexture {
   }
   const t = new THREE.DataTexture(data, SIZE, SIZE) // plain data, so no colour space
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter
-  t.generateMipmaps = true; t.anisotropy = 2; t.needsUpdate = true
+  t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true
   return letGoOf(t)
 }
 
