@@ -175,7 +175,6 @@ export class Post {
         gl_FragColor = vec4(sum, 1.0);
       }`, { ...share(), uWorld: { value: this.world.target.texture }, uSunAt: this.sunAt, uDark: this.dark, uToDark: this.toDark, uBeam: this.beam, uGlow: this.glow }, { STEPS: 24, FADE: '0.965' }), 0.25, bright(renderer))
     this.finish = new QuadPass(quad(/* glsl */ `
-      #include <tonemapping_pars_fragment>
       ${EVEN}
       uniform sampler2D uWorld, uShade, uShafts; uniform vec3 uSunAt; uniform mat4 uBefore; uniform float uShutter, uNear, uTick;
       void main() {
@@ -218,17 +217,20 @@ export class Post {
         #endif
         gl_FragColor = vec4(c, 1.0);
         #ifdef GRADE
-          // Cool shadows, warm lights, rich colour: closer to a comic page than to a photo.
-          c = ACESFilmicToneMapping(c); // by name: three.js does this by itself only for what goes straight to the screen
-          float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));
-          c = pow(max(c * GAIN + LIFT * (1.0 - c), 0.0), GAMMA);
-          c = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.02 - 0.14 * smoothstep(0.5, 1.0, grey)), 0.0);
-          vec2 mid = vUv - 0.5;
-          c *= 1.0 - 0.52 * smoothstep(0.14, 0.75, dot(mid, mid) * 1.5); // darker corners pull the eye to the middle
+          // Highlights roll off gently instead of ending in a flat white, and keep their colour on the way. Everything under 0.72 stays as it was lit.
+          float top = max(c.r, max(c.g, c.b)), eased = top < 0.72 ? top : 1.0 - 0.0784 / (top - 0.44); c *= eased / max(top, 1e-4); c = mix(c, vec3(eased), 0.5 * smoothstep(1.0, 4.0, top));
+          vec3 g = sqrt(clamp(c, 0.0, 1.0)); // the rest works on lightness as the eye sees it
+          float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
+          g = mix(g, g * g * (3.0 - 2.0 * g), 0.32); // firmer darks and lights
+          g += vec3(-0.022, 0.0, 0.03) * (1.0 - smoothstep(0.0, 0.5, l)) * smoothstep(0.0, 0.12, l) + vec3(0.012, 0.004, -0.012) * smoothstep(0.35, 0.8, l) * (1.0 - smoothstep(0.85, 1.0, l)); // cool in the shade, warm in the light
+          float l2 = dot(g, vec3(0.2126, 0.7152, 0.0722)), rich = max(g.r, max(g.g, g.b)) - min(g.r, min(g.g, g.b));
+          g = mix(vec3(l2), g, 1.0 + 0.26 * (1.0 - smoothstep(0.1, 0.6, rich))); // dull colours gain most, strong ones hardly
+          vec2 mid = (vUv - 0.5) * vec2(1.0, 0.85); g *= 1.0 - 0.18 * smoothstep(0.12, 0.5, dot(mid, mid) * 1.3); // darker corners pull the eye to the middle
+          c = max(g, 0.0); c *= c;
           gl_FragColor.rgb = c;
         #endif
         gl_FragColor = sRGBTransferOETF(gl_FragColor);
-      }`, { ...share(), uWorld: { value: this.world.target.texture }, uShade: { value: this.soften.target!.texture }, uShafts: { value: this.shafts.target!.texture }, uSunAt: this.sunAt, uBefore: this.before, uShutter: this.shutter, uTick: this.tick, toneMappingExposure: { value: 1 } }, { SHADE: '' }), 1, { format: THREE.RGBAFormat })
+      }`, { ...share(), uWorld: { value: this.world.target.texture }, uShade: { value: this.soften.target!.texture }, uShafts: { value: this.shafts.target!.texture }, uSunAt: this.sunAt, uBefore: this.before, uShutter: this.shutter, uTick: this.tick }, { SHADE: '' }), 1, { format: THREE.RGBAFormat })
     const edge = new THREE.ShaderMaterial({ vertexShader: FXAAShader.vertexShader, fragmentShader: FXAAShader.fragmentShader, uniforms: { tDiffuse: { value: this.finish.target!.texture }, resolution: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false })
     this.smooth = new QuadPass(edge, 1, { format: THREE.RGBAFormat })
     this.fit = new QuadPass(quad(FIT, { uPicture: { value: this.smooth.target!.texture }, uFrom: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(1, 1) }, uGrain: { value: 0.016 }, uTick: this.tick, uDepth: depth, uLens: this.lens }))
@@ -251,7 +253,7 @@ export class Post {
     this.rays = rays; if (!ao) { this.shade.target!.dispose(); this.soften.target!.dispose() } if (!rays) this.shafts.target!.dispose() // what is switched off takes no room
     const f = this.finish.material
     this.define(f, 'SHAFTS', rays ? '' : null) // fixed by the setting: switching it with the view would stutter
-    this.define(f, 'GRADE', grade ? '' : null); this.define(f, 'LIFT', 'vec3(0.006, 0.005, 0.009)'); this.define(f, 'GAIN', 'vec3(1.17, 1.13, 1.1)'); this.define(f, 'GAMMA', 'vec3(1.27, 1.28, 1.27)')
+    this.define(f, 'GRADE', grade ? '' : null)
     this.renderer.toneMapping = THREE.NoToneMapping
     this.define(this.finish.material, 'BLUR', blur ? [0, 5, 9][blur] : null)
     this.define(this.shafts.material, 'STEPS', rays > 1 ? 24 : 14); this.define(this.shafts.material, 'FADE', rays > 1 ? '0.965' : '0.94')
