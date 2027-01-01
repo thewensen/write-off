@@ -10,6 +10,7 @@ import type { Grunt } from '../sim/grunt'
 import { GRID, type Planet, type Prop, type Site } from '../world/planet'
 import { LEVELS, PRESETS, type Fx } from './fx'
 import { letGo } from './memory'
+import { Scraps } from './scraps'
 import { Mirror } from './mirror'
 import { Particles } from './particles'
 import { Post } from './post'
@@ -18,7 +19,7 @@ import { sunlight } from './air'
 import { Sight, sunk } from './cull'
 import { Fauna } from './fauna'
 import { OtherView, type FoeView } from './foes'
-import { grown, grownFirst, grownShade, outlineGrown, ground, fades, ink, inked, LINED, outline, outlineWhole, cutWorld, SMALL, surf } from './surface'
+import { grown, grownFirst, grownShade, outlineGrown, pens, ground, fades, ink, inked, LINED, outlineWhole, cutWorld, SMALL, surf } from './surface'
 import { build, built, dress, hearth } from '../art/camp'
 import { buildTrim, lay, rubble, TRIM, trim } from '../art/trim'
 import { buildGun, buildHands, type GunParts } from '../art/gun'
@@ -46,12 +47,16 @@ const CHUNKS = 8
 const STONES = 1
 /** What everything built or grown is made of. */
 const stuff = inked()
+/** The same, for groups of copies (see `pens` in surface.ts for why). */
+const bulk = inked()
 /** And of everything alive that the wind moves. */
 const plants = grown()
 /** For small things that move about in numbers: their colour stays with them. */
 const loose = inked(); loose.defines = { ...loose.defines, LOOSE: '' }
 
-interface Copy { m: THREE.Matrix4; d: number; ball?: THREE.Sphere }
+interface Copy { m: THREE.Matrix4; d: number; ball?: THREE.Sphere; /** Its ball has to be worked out again. */ stale?: boolean }
+/** Small things come and go with every few steps. Their records are used again instead of made anew. */
+class Spares { private all: Copy[] = []; private n = 0; reset() { this.n = 0 } next(d: number) { const c = (this.all[this.n++] ??= { m: new THREE.Matrix4(), d: 0 }); c.d = d; c.stale = true; return c } get last() { return this.all[this.n - 1] } }
 /** Many copies of a few shapes. Only those near the eye and in view are drawn, and only the nearest get an outline. */
 class Flock {
   readonly mesh: THREE.InstancedMesh
@@ -63,7 +68,7 @@ class Flock {
   private shown = 0; private wet = 0; private all = 0
   constructor(geo: THREE.BufferGeometry, private most: number, shadow = true) {
     const { wood } = geo.userData as { wood?: number }, alive = wood !== undefined // see Kit.done
-    this.mesh = ink(new THREE.InstancedMesh(geo, alive ? plants : stuff, most), shadow, alive ? outlineGrown : outline)
+    this.mesh = ink(new THREE.InstancedMesh(geo, alive ? plants : bulk, most), shadow, alive ? outlineGrown : undefined)
     if (alive) { this.mesh.customDepthMaterial = grownShade; this.mesh.renderOrder = 1; const f = (this.first = new THREE.InstancedMesh(geo, grownFirst, 0)); f.instanceMatrix = this.mesh.instanceMatrix; f.renderOrder = 0.5; f.frustumCulled = false; this.mesh.add(f) }
     if (alive) { // leaves get no outline, only what they grow on
        const l = this.mesh.children[0] as THREE.InstancedMesh, g = (l.geometry = new THREE.BufferGeometry()); for (const [n, a] of Object.entries(geo.attributes)) g.setAttribute(n, a); g.setIndex(geo.getIndex()); g.boundingSphere = geo.boundingSphere; g.setDrawRange(0, wood); this.bare = !wood }
@@ -78,7 +83,7 @@ class Flock {
   show(list: Copy[], lined: number) {
     this.list = list.length > this.most ? list.slice(0, this.most) : list; this.lined = lined; this.turn = -1
     const b = this.mesh.geometry.boundingSphere!
-    for (const c of this.list) c.ball ??= b.clone().applyMatrix4(c.m)
+    for (const c of this.list) if (!c.ball || c.stale) { c.ball = (c.ball ?? new THREE.Sphere()).copy(b).applyMatrix4(c.m); c.stale = false }
     this.mesh.visible = this.list.length > 0
   }
   cull(sight: Sight) {
@@ -120,13 +125,16 @@ class PlanetView {
 
   private built = false; private todo: (() => void)[] = []
   /** Ground is made when it comes near and thrown away when it is far behind, so only the part of the planet round you takes up memory. Returns true when nothing in sight is missing. */
+  private missing: Chunk[] = []
   private printGround(eye: V3, dir: V3, cos: number, low: boolean) {
     const sea = this.planet.def.radius + this.planet.def.sea
     let most = 4
     for (const c of this.chunks) c.near = c.dir.dot(dir)
-    const missing = this.chunks.filter((c) => !c.mesh && c.near > cos).sort((a, b) => b.near - a.near)
+    const missing = this.missing; missing.length = 0; for (const c of this.chunks) if (!c.mesh && c.near > cos) missing.push(c)
+    if (missing.length > 1) missing.sort((a, b) => b.near - a.near)
     if (low && missing[0]?.near > 0.955) most = 999 // you stand on it, or nearly
-    for (const c of missing.slice(0, most)) {
+    for (let i = 0; i < most && i < missing.length; i++) {
+      const c = missing[i]
       const geo = this.patch([c.f], c.x, c.y, GRID / CHUNKS, 1); c.wet = this.wet(geo); c.ball = geo.boundingSphere!.clone(); { const p = geo.getAttribute('position'), a = v3(); for (let i = 0; i < p.count; i++) c.top = Math.max(c.top, a.fromBufferAttribute(p, i).length()) }
       c.mesh = new THREE.Mesh(letGo(geo), this.land); c.mesh.receiveShadow = true; this.near.add(c.mesh)
     }
@@ -236,8 +244,9 @@ class PlanetView {
   }
   /** Shows what is near enough to be more than a dot. How far that is follows the graphics level. */
   private bolt(l: V3) {
+    this.chipped.reset()
     const lists: Copy[][] = TRIM.map(() => []), far = TRIM.map((t) => this.fine * (t === 'bolt' ? 15 : t === 'shell' ? 9 : t === 'block' || t === 'chip' || t === 'shingle' ? 38 : 30)), s = v3()
-    const see = (o: { kind: number; m: THREE.Matrix4; at: V3 }) => { const d = o.at.distanceTo(l), edge = far[o.kind]; if (d < edge) lists[o.kind].push({ m: d > edge - 4 ? o.m.clone().scale(s.setScalar(Math.max(0.05, smooth(edge, edge - 4, d)))) : o.m, d }) }
+    const see = (o: { kind: number; m: THREE.Matrix4; at: V3 }) => { const d = o.at.distanceTo(l), edge = far[o.kind]; if (d < edge) { const c = this.chipped.next(d); c.m.copy(o.m); if (d > edge - 4) c.m.scale(s.setScalar(Math.max(0.05, smooth(edge, edge - 4, d)))); lists[o.kind].push(c) } }
     for (const h of this.houses) for (const o of h.trims) see(o)
     for (const p of this.planet.props) if (rubble(p)[0] && p.pos.distanceTo(l) < 34 * this.fine + Math.max(p.half.x, p.half.z)) for (const o of this.chips(p)) see(o)
     this.bits.forEach((b, i) => b.show(lists[i].sort((x, y) => x.d - y.d), TRIM[i] === 'bolt' || TRIM[i] === 'shell' ? 0 : 14))
@@ -366,14 +375,16 @@ class PlanetView {
     }
     this.beds.set(key, out); return out
   }
+  private sprouts = new Spares(); private chipped = new Spares()
   private grow(l: V3) {
+    this.sprouts.reset()
     const { planet } = this, up = l.clone().normalize(), near: Copy[][] = PLANTS.map(() => []), far: Copy[][] = PLANTS.map(() => []), size = v3(), close = 8 + this.lush * 8, edge = 40 + this.lush * 16, N = Math.ceil(edge / 4.9)
     for (let f = 0; f < 6; f++) {
       const c = planet.cell(f, up); if (!c) continue
       for (let j = Math.max(0, c[1] - N); j < Math.min(GRID, c[1] + N + 1); j++) for (let i = Math.max(0, c[0] - N); i < Math.min(GRID, c[0] + N + 1); i++) for (const o of this.bed(f, i, j)) {
         if (o.need > this.lush) continue
         const d = o.at.distanceTo(l); if (d > edge) continue
-        ;(d < close ? near : far)[o.kind].push({ m: new THREE.Matrix4().compose(o.at, o.q, size.setScalar(o.size * smooth(edge, edge - 9, d))), d })
+        ;(d < close ? near : far)[o.kind].push(this.sprouts.next(d)); this.sprouts.last.m.compose(o.at, o.q, size.setScalar(o.size * smooth(edge, edge - 9, d)))
       }
     }
     const sort = (a: Copy[]) => a.sort((x, y) => x.d - y.d)
@@ -418,6 +429,8 @@ class PlanetView {
 }
 
 const BALL = new THREE.Sphere()
+/** The people of one planet as seen from far off. Those of the next planet are only made once you are on your way there. */
+const crowd = (biome: number) => [0, 1, 2].flatMap((k) => [0, 1, 2].map((w) => () => void bodyOf(k, biome, w)))
 /** Within this distance camps are shown in full. */
 const FULL = 60
 const STOLEN: Partial<Record<GunId, number>> = { carbine: 0, scatter: 1, rail: 2 }
@@ -471,7 +484,7 @@ const BEAM = new THREE.CylinderGeometry(1, 1.5, 1, 10, 1, true)
 export function fitOut(on: THREE.Object3D, marks: Mark[]) {
   TINY.forEach((t, i) => {
     const mine = marks.filter((o) => o.kind === t); if (!mine.length) return
-    const o = new THREE.InstancedMesh(tinies()[i], stuff, mine.length); mine.forEach((q, j) => o.setMatrixAt(j, q.m)); o.computeBoundingSphere(); o.receiveShadow = true; o.name = 'tiny'; on.add(o)
+    const o = new THREE.InstancedMesh(tinies()[i], bulk, mine.length); mine.forEach((q, j) => o.setMatrixAt(j, q.m)); o.computeBoundingSphere(); o.receiveShadow = true; o.name = 'tiny'; on.add(o)
   })
 }
 function shipModel() {
@@ -483,7 +496,6 @@ function shipModel() {
   return { g, flames, bolts }
 }
 
-interface Bit { mesh: THREE.Mesh; vel: V3; life: number; full: number; grow: number }
 
 export class View {
   readonly renderer: THREE.WebGLRenderer
@@ -514,9 +526,7 @@ export class View {
   private tug: { from: V3; t: number; mesh: THREE.Mesh } | null = null
   private raise = 0; private lean = 0; private rush = 0
   private muzzle: THREE.Mesh
-  private bits: Bit[] = []
-  private bulletPool: THREE.Mesh[] = []
-  private bulletMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a })
+  private scraps = new Scraps(BIT)
   private up = v3(0, 1, 0)
   private weight = { yaw: new Spring(150, 15), pitch: new Spring(150, 15), rise: new Spring(95, 11), side: new Spring(70, 11) }; private faced = v3(0, 0, -1); private pitched = 0; private slope = 0
   private shake = 0; private kick = 0; private flash = 0; private dip = 0; private bob = 0; private blend = 1
@@ -537,7 +547,7 @@ export class View {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, powerPreference: 'high-performance' })
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
-    this.planets = game.bodies.map((b) => new PlanetView(b.planet)); this.planets.forEach((p) => [0, 1, 2].forEach((k) => [0, 1, 2].forEach((w) => bodyOf(k, p.planet.def.biome, w))))
+    this.planets = game.bodies.map((b) => new PlanetView(b.planet)); crowd(this.planets[game.body].planet.def.biome).forEach((f) => f())
     this.scene.fog = this.fog
     this.sun.castShadow = true
     const phone = matchMedia('(pointer: coarse)').matches
@@ -551,7 +561,7 @@ export class View {
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
     this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, transparent: true, fog: false, depthWrite: false }))
     this.stars.frustumCulled = false
-    this.scene.add(this.stars)
+    this.scene.add(this.stars, this.scraps.mesh)
 
     const h = buildHands(), hold = (geo: THREE.BufferGeometry) => { const o = ink(new THREE.Mesh(geo, stuff), false); o.receiveShadow = true; this.gun.add(o); return o }
     hold(h.right); this.left = hold(h.left)
@@ -619,7 +629,7 @@ export class View {
   }
   setFx(change: Partial<Fx>) {
     const fx = Object.assign(this.fx, change)
-    surf.uGrain.value = fx.noise; surf.uNoise.value = fx.drawn; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough; surf.uHollow.value = fx.ao ? 1 : 0; surf.uThin.value = fx.sss; surf.uToon.value = fx.toon; outline.visible = outlineWhole.visible = outlineGrown.visible = fx.ink > 0
+    surf.uGrain.value = fx.noise; surf.uNoise.value = fx.drawn; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough; surf.uHollow.value = fx.ao ? 1 : 0; surf.uThin.value = fx.sss; surf.uToon.value = fx.toon; for (const p of pens) p.visible = fx.ink > 0
     near.at = [6, 9, 16][fx.parts]
     for (const p of this.planets) p.rich(fx.parts)
     this.sky.clouds = fx.sky
@@ -636,19 +646,11 @@ export class View {
     this.post.set(fx)
   }
 
-  private bit(at: V3, color: number, size: number, vel: V3, life: number, grow = 0, geo: THREE.BufferGeometry = BIT) {
-    if (this.bits.length > 260) return null
-    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: grow !== 0 }))
-    mesh.position.copy(at); mesh.scale.setScalar(size); this.scene.add(mesh)
-    const b = { mesh, vel, life, full: life, grow }
-    this.bits.push(b)
-    return b
-  }
   private any = (speed: number) => v3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(speed * (0.4 + Math.random()))
   /** Glowing sparks, with solid scraps among them when `scraps` is set. */
   private burst(at: V3, color: number, n: number, speed: number, size: number, scraps = 0) {
     for (let i = 0; i < n; i++) this.dust.add(at, this.any(speed * 1.4), { color, size: size * (1.2 + Math.random() * 1.6), life: 0.3 + Math.random() * 0.4, glow: 1, power: 3, fall: 12 }, this.up)
-    for (let i = 0; i < scraps; i++) this.bit(at, color, size * (0.5 + Math.random()), this.any(speed), 0.3 + Math.random() * 0.35)
+    for (let i = 0; i < scraps; i++) this.scraps.toss(at, color, size * (0.5 + Math.random()), this.any(speed), 0.3 + Math.random() * 0.35)
   }
   /** Soft clouds of whatever the ground is made of. */
   private cloud(at: V3, n: number, speed: number, size: number, color: number = this.game.phys.planet.def.colors.low, life = 0.9, alpha = 0.5) {
@@ -663,9 +665,7 @@ export class View {
         const gun = this.game.player.gun
         if (e.first) { this.kick = Math.min(1.8, 0.75 + gun.shake * 1.7); this.flash = 0.045; this.shake += gun.shake }
         const from = e.bounced ? e.from.clone() : this.muzzle.getWorldPosition(v3()), d = v3().subVectors(e.to, from), len = d.length()
-        const t = this.bit(from.clone().addScaledVector(d, 0.5), e.element ? ELEMENTS[e.element].color : 0xfff0b8, 1, v3(), 0.06)
-        const w = gun.through ? 0.09 : gun.pellets > 1 ? 0.014 : 0.025
-        if (t) { t.mesh.scale.set(w, w, len); t.mesh.lookAt(e.to); if (gun.through) t.life = t.full = 0.16 }
+        this.scraps.streak(from, e.to, gun.through ? 0.09 : gun.pellets > 1 ? 0.014 : 0.025, e.element ? ELEMENTS[e.element].color : 0xfff0b8, gun.through ? 0.16 : 0.06)
         if (e.solid) { this.burst(e.to, 0xffc070, 5, 5, 0.05, 3); this.cloud(e.to, 4, 2, 0.3, 0xcdb89a, 0.7) }
         if (!e.first || this.game.player.glass) break // smoke at the muzzle would fill the glass
         this.dust.add(from, d.multiplyScalar(2 / len), { color: 0xffb040, size: 0.5, to: 0.15, life: 0.07, glow: 1, power: 2.5 })
@@ -695,7 +695,7 @@ export class View {
       case 'skyHit': this.burst(e.at, 0xffc060, 8, 14, 0.5, 0); break
       case 'hull': this.shake += 0.5; break
       case 'charged': this.dust.add(this.muzzle.getWorldPosition(v3()), v3(), { color: 0xffd23a, size: 0.35, to: 0.7, life: 0.16, glow: 1, power: 2.5 }); break
-      case 'cash': for (let i = 0; i < Math.min(7, 2 + e.n / 6); i++) { const b = this.bit(e.at, 0xf0b838, 0.055, this.any(2.4).addScaledVector(this.up, 3), 0.6); if (b) b.mesh.scale.set(0.07, 0.07, 0.018) } break
+      case 'cash': for (let i = 0; i < Math.min(7, 2 + e.n / 6); i++) this.scraps.toss(e.at, 0xf0b838, 0.07, this.any(2.4).addScaledVector(this.up, 3), 0.6, 0.26); break
       case 'drop': this.burst(e.at.clone().addScaledVector(this.up, 0.6), RARITIES[e.rarity].color, 8 + e.rarity * 10, 4 + e.rarity * 2, 0.07); if (e.rarity === 4) this.shake += 0.6; break
       case 'throw': this.kick = 1.3; this.shake += 0.25; break
       case 'slam': this.shake += 1; this.burst(e.at, 0xffb040, 26, 11, 0.12, 12); this.cloud(e.at, 9, 4, 0.8); break
@@ -833,7 +833,7 @@ export class View {
       if (t.body === g.body) v.update(cam.position, this.time, dt, g.talk.now?.who ?? '', (at, u) => this.dust.add(at, this.any(0.2), { color: 0x9fd8ff, size: 0.12, to: 0.02, life: 1.4, glow: 1, power: 1.4, fall: -0.4 }, u), (at) => this.flame(at, t.up))
     }
     // Close-up bodies are made ahead, one every few frames, while nobody is shooting.
-    if (this.prepared !== g.body) { this.prepared = g.body; this.chores = chores(g.phys.planet.def.biome) }
+    if (this.prepared !== g.body) { this.prepared = g.body; const b = g.phys.planet.def.biome; this.chores = [...crowd(b), ...chores(b)] }
     if (this.chores.length && ++this.idle % 9 === 0 && !g.grunts[g.body].some((e) => e.awake && e.alive)) this.chores.shift()!()
     const seen = cam.position.clone().sub(g.center); this.planets[g.body]?.live(seen, this.time, dt); const crew = g.phys.planet.def.biome, live = new Set(g.grunts[g.body])
     // From here on it is known what is in view, so nobody has to move properly where nobody looks.
@@ -851,20 +851,12 @@ export class View {
       if (e.alive && v.root.visible && v.owed < 0.03 && p.distanceTo(seen) > 60 * near.zoom) continue // a figure that small moves thirty times a second at most
       v.update(e, g.center, p, v.owed, seen); v.owed = 0; if (wait) v.root.visible = false
     }
+    this.scraps.begin(cam.position, up, dt)
     g.bullets.forEach((b, i) => {
-      const m = (this.bulletPool[i] ??= (() => { const m = new THREE.Mesh(BIT, this.bulletMat); this.scene.add(m); return m })())
-      const long = b.kind === 'longshot' && b.damage > 20; m.visible = true; m.position.copy(at.bullet(i)).add(g.center); m.scale.set(long ? 0.09 : 0.13, long ? 0.09 : 0.13, long ? 5 : b.kind === 'rusher' ? 0.35 : 0.75); m.lookAt(v3().copy(m.position).add(b.vel))
-      if (dt > 0) this.dust.add(m.position, v3(), { color: 0xff7a1a, size: 0.5, to: 0.1, life: 0.13, glow: 1, power: 1.6 })
+      const long = b.kind === 'longshot' && b.damage > 20, p = SPOT.copy(at.bullet(i)).add(g.center); this.scraps.bullet(p, b.vel, SIZE.set(long ? 0.09 : 0.13, long ? 0.09 : 0.13, long ? 5 : b.kind === 'rusher' ? 0.35 : 0.75), HOT)
+      if (dt > 0) this.dust.add(p, NONE, { color: 0xff7a1a, size: 0.5, to: 0.1, life: 0.13, glow: 1, power: 1.6 })
     })
-    for (let i = g.bullets.length; i < this.bulletPool.length; i++) this.bulletPool[i].visible = false
-
-    this.bits = this.bits.filter((b) => {
-      b.life -= dt
-      if (b.life <= 0) { this.scene.remove(b.mesh); (b.mesh.material as THREE.Material).dispose(); return false }
-      b.mesh.position.addScaledVector(b.vel, dt)
-      if (b.grow) { b.mesh.scale.addScalar(b.grow * dt); (b.mesh.material as THREE.MeshBasicMaterial).opacity = (b.life / b.full) * 0.6 } else if (b.vel.lengthSq()) { b.vel.addScaledVector(up, -14 * dt); b.mesh.scale.multiplyScalar(1 - dt * 2) }
-      return true
-    })
+    this.scraps.done()
 
     this.warnings(g, up); this.flung(g, dt); this.flying(g, dt); this.omens(g, dt); this.laws(g, dt, up); this.heavens(g, dt)
 
@@ -1074,4 +1066,4 @@ export class View {
 const LOWEST = 0.24
 const RING = new THREE.RingGeometry(0.93, 1, 40).rotateX(-Math.PI / 2)
 const PEBBLE = new THREE.IcosahedronGeometry(1, 1)
-const BIT = new THREE.BoxGeometry(1, 1, 1), WHITE = new THREE.Color(0xffffff), MOON = new THREE.Color(0x8fb4ff)
+const BIT = new THREE.BoxGeometry(1, 1, 1), WHITE = new THREE.Color(0xffffff), HOT = new THREE.Color(0xff7a1a), NONE = v3(), SPOT = v3(), SIZE = v3(), MOON = new THREE.Color(0x8fb4ff)

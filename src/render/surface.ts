@@ -296,8 +296,12 @@ const line = (whole = false, blown = false) => {
   return m
 }
 export const outline = line(), outlineWhole = line(true), outlineGrown = line(false, true)
+/** three.js looks for the right program again whenever one material goes from a single thing to a group of copies or to a body with bones, many times a picture. So each of the three has its own, for lines and for shadows. */
+const outlineMany = line(), outlineBones = line(), shadeMany = new THREE.MeshDepthMaterial(), shadeBones = new THREE.MeshDepthMaterial()
+export const pens = [outline, outlineWhole, outlineGrown, outlineMany, outlineBones]
 /** Adds the outline to a mesh. It stays out of reflections and shadows. */
-export function ink<T extends THREE.Mesh>(mesh: T, shadow = true, pen = outline): T {
+export function ink<T extends THREE.Mesh>(mesh: T, shadow = true, pen = mesh instanceof THREE.InstancedMesh ? outlineMany : mesh instanceof THREE.SkinnedMesh ? outlineBones : outline): T {
+  if (mesh instanceof THREE.InstancedMesh) mesh.customDepthMaterial ??= shadeMany; else if (mesh instanceof THREE.SkinnedMesh) mesh.customDepthMaterial ??= shadeBones
   mesh.castShadow = mesh.receiveShadow = shadow; letGo(mesh.geometry)
   const l = mesh instanceof THREE.InstancedMesh ? new THREE.InstancedMesh(mesh.geometry, pen, 0) : mesh instanceof THREE.SkinnedMesh ? new THREE.SkinnedMesh(mesh.geometry, pen) : new THREE.Mesh(mesh.geometry, pen)
   if (l instanceof THREE.InstancedMesh && mesh instanceof THREE.InstancedMesh) { l.instanceMatrix = mesh.instanceMatrix; l.frustumCulled = false }

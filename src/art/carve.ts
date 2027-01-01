@@ -1,4 +1,4 @@
-import file from '../assets/sculpt.bin?inline'
+import file from '../assets/sculpt.bin?held'
 
 /**
  * Clay shapes that were worked out beforehand by `npm run sculpt`, with every corner they can do without taken away.
@@ -12,7 +12,7 @@ interface Head { shapes: Entry[]; /** Close, far, and a fingerprint of the recip
 let head: Head | null = null, bytes: ArrayBuffer
 function open(): Head {
   if (head) return head
-  const s = atob(file.slice(file.indexOf(',') + 1)), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i)
+  const text = file(), s = atob(text.slice(text.indexOf(',') + 1)), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i)
   bytes = b.buffer; if (b.length < 8) return (head = { shapes: [], keys: {} })
   const n = new DataView(bytes).getUint32(0, true); return (head = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n))) as Head)
 }
