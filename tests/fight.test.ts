@@ -15,8 +15,11 @@ const speed = (g: Game) => g.player.vel.length()
 /** The arena with nobody in it, or only the ones asked for, standing `d` metres ahead. */
 function ring(foes: FoeId[] = [], d = 6) {
   const g = new Game(); g.arena.start(); g.arena.rest = 1e9
-  const { pos } = g.phys.planet.onSite(g.arena.site, 34, 34) // clear ground outside the walls
-  g.player.place(pos, g.phys.planet.onSite(g.arena.site, 34, 44).pos.sub(pos)); run(g, 20)
+  // Clear ground outside the walls: nothing solid on the line that is walked and shot along.
+  const { planet } = g.phys, line = (a: number, x: number, z: number) => planet.onSite(g.arena.site, Math.cos(a) * x - Math.sin(a) * z, Math.sin(a) * x + Math.cos(a) * z).pos
+  let a = 0; for (; a < 400; a++) if (![-6, 0, 6, 12, 18, 24].some((z) => [-3, 3].some((x) => planet.props.some((p) => !p.soft && p.pos.distanceTo(line(a * 0.1, 40 + Math.floor(a / 63) * 12 + x, z)) < Math.max(p.half.x, p.half.z) + 4)))) break
+  expect(a).toBeLessThan(400); const pos = line(a * 0.1, 40 + Math.floor(a / 63) * 12, 0)
+  g.player.place(pos, line(a * 0.1, 40 + Math.floor(a / 63) * 12, 10).sub(pos)); run(g, 20)
   const list = foes.map((k, i) => {
     const at = g.player.pos.clone().addScaledVector(g.player.facing, d).addScaledVector(v3().crossVectors(g.player.facing, g.player.up), i * 3).normalize()
     const e = new Grunt(i, k, at.multiplyScalar(g.phys.planet.ground(at)), [], makeRng('t' + i)); e.camp = false

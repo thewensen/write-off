@@ -1,10 +1,12 @@
 import * as THREE from 'three'
-import { buildArm, buildDoor, buildGrunt, buildPlate, CREWS, FACE, HELD, JOINTS, type FaceParts } from '../art/grunt'
-import { buildPerson, NECK } from '../art/things'
+import { B, FACE, JOINTS, PARENTS, rest, type Body } from '../art/body'
+import { buildPerson } from '../art/crew'
+import { buildArm, buildDoor, buildGrunt, buildPlate, CREWS, FACES, HELD } from '../art/grunt'
 import { clamp, damp, flatten, smooth, v3, type V3 } from '../core/math'
 import type { FoeId } from '../data/tuning'
 import type { Grunt } from '../sim/grunt'
 import type { FoeView } from './foes'
+import { Kit } from '../art/kit'
 import { assemble, Face, Legs, Rig, Spring, type Ground } from './rig'
 import { ink, inked } from './surface'
 
@@ -17,15 +19,21 @@ export const door = (crew: number) => shape(`door-${crew}`, () => buildDoor(crew
 
 /** Which body each kind of enemy has. The outline says what it does. */
 export const SORT: Partial<Record<FoeId, number>> = { doorman: 0, rusher: 1, longshot: 2 }
-const B = { torso: 0, head: 1, jaw: 2, lids: 3, left: 4, right: 5, legs: [[6, 7, 8], [9, 10, 11]], gun: 12, plate: 13 } as const
-const PARENTS = [-1, 0, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, 0, 0]
 const SIZE = { thigh: JOINTS.knee, shin: JOINTS.ankle, sole: JOINTS.hip - JOINTS.knee - JOINTS.ankle, side: JOINTS.side }
-type Limbs = { thigh: THREE.BufferGeometry; shin: THREE.BufferGeometry; foot: THREE.BufferGeometry; head: THREE.BufferGeometry; face: FaceParts }
-const join = (p: Limbs, torso: THREE.BufferGeometry, more: [THREE.BufferGeometry, number][] = []) => assemble([
-  [torso, B.torso], [p.head, B.head], ...(['jaw', 'lids', 'left', 'right'] as const).flatMap((k): [THREE.BufferGeometry, number][] => (p.face[k] ? [[p.face[k]!, B[k]]] : [])),
-  ...B.legs.flatMap(([a, b, c]): [THREE.BufferGeometry, number][] => [[p.thigh, a], [p.shin, b], [p.foot, c]]), ...more])
-/** The whole of one gang member, gun and breastplate too, as one shape. */
-export const bodyOf = (sort: number, crew: number) => shape(`body-${sort}-${crew}`, () => { const p = buildGrunt(sort, crewOf(crew)); return join(p, p.torso, [[arm(sort, crew), B.gun], [plate(crew), B.plate]]) })
+const GUN = v3(HELD[0], HELD[1] + JOINTS.waist, HELD[2]), CHEST = v3(0, JOINTS.waist + 0.26, -0.165)
+const necks = new Map<string, number>()
+/** A body for close up and a light one for further off. Both are made the first time anybody comes that near. */
+const keep = (k: string, far: boolean, make: () => Body, more: () => [THREE.BufferGeometry, number, V3][] = () => []) => shape(far ? k + '-far' : k, () => { Kit.far = far; try { const b = make(); necks.set(k, b.neck); return assemble([...b.parts, ...more()]) } finally { Kit.far = false } })
+/** The whole of one gang member, gun and breastplate too, as one shape. `who` is one of the three people who do that job. */
+export const bodyOf = (sort: number, crew: number, who = 0, far = true) => keep(`body-${sort}-${crew}-${who}`, far, () => buildGrunt(sort, crewOf(crew), who), () => [[buildArm(sort, crewOf(crew)), B.gun, GUN], [buildPlate(crewOf(crew)), B.plate, CHEST]])
+/** Distance at which somebody gets the light body, metres. Set by the picture quality. */
+export const near = { at: 13 }
+/** Close or far, with a little slack so nobody flickers between the two. */
+const closer = (now: boolean, d: number) => d < near.at * (now ? 1.15 : 1)
+/** Bodies for close up that will be needed on a planet, one job each, for a quiet moment. */
+export const chores = (crew: number) => [0, 1, 2].flatMap((w) => [0, 1, 2].map((s) => () => void bodyOf(s, crew, w, false)))
+/** The gun and the plate move from where they are held. */
+const where = (neck: number) => { const r = rest(neck); r[B.gun] = GUN; r[B.plate] = CHEST; return r }
 const legsOf = (b: THREE.Object3D[]) => new Legs(B.legs.map(([t, s, f]) => ({ thigh: b[t], shin: b[s], foot: b[f] })), SIZE)
 const faceOf = (b: THREE.Object3D[], lift: number = FACE.lift) => new Face({ jaw: b[B.jaw], lids: b[B.lids], left: b[B.left], right: b[B.right] }, { jaw: v3(...FACE.jaw), eye: v3(...FACE.eye), brow: v3(...FACE.brow), lift })
 
@@ -35,6 +43,7 @@ export class GruntView implements FoeView {
   private skin = inked({ uFill: { value: 1.8 } })
   private rig: Rig; private legs: Legs; private face: Face
   private glow: THREE.Mesh; private door: THREE.Mesh | null = null
+  private make: (far: boolean) => THREE.BufferGeometry; private close = false
   /** Set to 1 when it fires. */
   kick = 0
   private age = Math.random() * 9; private swing = 0; private pop = 0; private shout = 0
@@ -43,9 +52,9 @@ export class GruntView implements FoeView {
   private last = v3(); private push = v3(); private was = 0; private veer = 0
   /** The way it was knocked, for when it falls. In its own frame. */
   private fall = v3(0, 0, 1)
-  constructor(kind: FoeId, crew: number, private land: Ground) {
-    const sort = SORT[kind]!
-    this.rig = new Rig(bodyOf(sort, crew), this.skin, PARENTS, 1.5, 0.95); this.legs = legsOf(this.rig.bones); this.face = faceOf(this.rig.bones, sort === 0 ? 0 : FACE.lift)
+  constructor(kind: FoeId, crew: number, private land: Ground, who = 0) {
+    const sort = SORT[kind]!, body = bodyOf(sort, crew, who % FACES); this.make = (far) => bodyOf(sort, crew, who % FACES, far)
+    this.rig = new Rig(body, this.skin, PARENTS, where(JOINTS.waist + JOINTS.neck), 1.5, 0.95); this.legs = legsOf(this.rig.bones); this.face = faceOf(this.rig.bones, sort === 0 ? 0 : FACE.lift)
     this.glow = new THREE.Mesh(new THREE.OctahedronGeometry(0.15), new THREE.MeshBasicMaterial({ color: 0xffa21f }))
     this.root.add(this.rig.mesh, this.glow)
     if (kind === 'doorman') { this.door = ink(new THREE.Mesh(door(crew), this.skin)); this.root.add(this.door) }
@@ -63,9 +72,10 @@ export class GruntView implements FoeView {
     this.sag.v += (1.3 + 2.4 * (1 - high)) * k; this.shout = 0.35
   }
 
-  update(g: Grunt, center: V3, pos: V3, dt: number) {
+  update(g: Grunt, center: V3, pos: V3, dt: number, eye?: V3) {
     this.root.visible = g.gone < 1.4 && g.arrive <= 0
     if (!this.root.visible) return
+    if (eye) { const c = closer(this.close, eye.distanceTo(pos)); if (c !== this.close) { this.close = c; this.rig.wear(this.make(!c)) } }
     const { bones: b } = this.rig, { torso, head, gun, plate: chest } = { torso: b[B.torso], head: b[B.head], gun: b[B.gun], plate: b[B.plate] }
     this.root.position.copy(pos).add(center)
     const back = v3().copy(g.facing).negate(), x = v3().crossVectors(g.up, back)
@@ -120,20 +130,20 @@ export class GruntView implements FoeView {
   }
 }
 
-const people = new Map<string, ReturnType<typeof buildPerson>>()
 /** One of the people you travel with: they stand, walk, look at you and talk. */
 export class PersonView {
   readonly mesh = new THREE.Group()
-  private rig: Rig; private legs: Legs; private face: Face; private neck: number
+  private rig: Rig; private legs: Legs; private face: Face; private neck: number; private make: (far: boolean) => THREE.BufferGeometry; private close = false
   private pos = v3(); private vel = v3(); private fresh = true; private yaw = 0; private nod = 0; private tilt = Math.random() * 9
   constructor(who: string, private land: Ground) {
-    const p = people.get(who) ?? buildPerson(who); people.set(who, p)
-    this.rig = new Rig(shape('person-' + who, () => join(p, p.body.translate(0, -JOINTS.waist, 0))), inked(), PARENTS.slice(0, 12), 1.5, 0.95)
-    this.legs = legsOf(this.rig.bones); this.face = faceOf(this.rig.bones, who === 'dez' ? 0.02 : 0.0155); this.neck = NECK[who] - JOINTS.waist; this.mesh.add(this.rig.mesh)
+    const k = 'person-' + who, make = (far: boolean) => keep(k, far, () => buildPerson(who)), body = make(true), neck = necks.get(k)!
+    this.make = make; this.rig = new Rig(body, inked({ uFill: { value: 1.25 } }), PARENTS.slice(0, 12), rest(neck).slice(0, 12), 1.5, 0.95)
+    this.legs = legsOf(this.rig.bones); this.face = faceOf(this.rig.bones, who === 'dez' ? 0.02 : 0.0155); this.neck = neck - JOINTS.waist; this.mesh.add(this.rig.mesh)
   }
   dispose() { this.rig.dispose() }
   /** `root` stands at the feet, `pos` is the same place on the planet. `eye` is who they look at. */
   update(root: THREE.Object3D, pos: V3, up: V3, eye: V3, time: number, dt: number, talking: boolean) {
+    const c = closer(this.close, eye.distanceTo(root.position)); if (c !== this.close) { this.close = c; this.rig.wear(this.make(!c)) }
     const torso = this.rig.bones[B.torso], head = this.rig.bones[B.head], turn = root.quaternion.clone(), inv = turn.clone().invert()
     if (this.fresh) { this.fresh = false; this.pos.copy(pos) }
     if (dt > 0) { this.vel.lerp(v3().subVectors(pos, this.pos).divideScalar(dt).clampLength(0, 9), damp(9, dt)); this.pos.copy(pos) }

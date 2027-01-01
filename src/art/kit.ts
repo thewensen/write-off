@@ -1,12 +1,22 @@
 import * as THREE from 'three'
 import { v3, type V3 } from '../core/math'
 import { makeRng, type Rng } from '../core/rng'
+import type { Clay, Skinned } from './clay'
+import { carved, type Carved } from './carve'
 import { METRES, SKIN, type Skin } from './skins'
 
 /** How a part is finished. `glow` over 0 lights up by itself; under 0 lets sunlight through, like a leaf. */
 export interface Finish { skin?: Skin; metal?: number; rough?: number; glow?: number }
 export interface Place { at?: [number, number, number]; rot?: [number, number, number]; scale?: [number, number, number]; bend?: (p: V3) => void }
 type P2 = [number, number]
+/** Changes a colour from place to place. */
+export type Tint = (at: V3, n: V3, c: THREE.Color) => void
+/** Four-sided faces as triangles, cut along the short way. */
+export function whole({ pos, nor, light, quads: q }: Skinned): Carved {
+  const tris = new Uint32Array((q.length / 4) * 6), d = (a: number, b: number) => (pos[a * 3] - pos[b * 3]) ** 2 + (pos[a * 3 + 1] - pos[b * 3 + 1]) ** 2 + (pos[a * 3 + 2] - pos[b * 3 + 2]) ** 2
+  for (let f = 0, o = 0; f < q.length; f += 4, o += 6) { const [a, b, c, e] = [q[f], q[f + 1], q[f + 2], q[f + 3]]; tris.set(d(a, c) < d(b, e) ? [a, b, c, a, c, e] : [b, c, e, b, e, a], o) }
+  return { pos, nor, light, tris }
+}
 
 /**
  * A little modelling workshop. Parts are added one after another, and `done` welds them into a single mesh with
@@ -16,8 +26,12 @@ export class Kit {
   private pos: number[] = []; private nor: number[] = []; private col: number[] = []; private uv: number[] = []; private fin: number[] = []
   private c = new THREE.Color(); private f: Required<Finish> = { skin: 'paint', metal: 0, rough: 0.7, glow: 0 }
   private stack = [new THREE.Matrix4()]
-  readonly r: Rng
-  constructor(seed = 'kit') { this.r = makeRng(seed) }
+  readonly r: Rng; private shapes = 0
+  /** What is made while this is on is for far off: fewer sides, no slanted edges. */
+  static far = false
+  /** Only `npm run sculpt` and the model viewer set this: where clay comes from instead of the file. */
+  static carver: ((key: string, c: Clay, tint?: Tint) => Carved) | null = null
+  constructor(private seed = 'kit') { this.r = makeRng(seed) }
 
   paint(color: number, f: Finish = {}) { this.c.set(color); this.f = { skin: 'paint', metal: 0, rough: 0.7, glow: 0, ...f }; return this }
   /** Everything inside `make` is moved together. */
@@ -59,7 +73,7 @@ export class Kit {
 
   /** A box with slanted edges. `top` narrows the upper end (x, z), `slip` pushes it sideways (x, z). */
   box(w: number, h: number, d: number, p: Place & { cut?: number; top?: P2; slip?: P2 } = {}) {
-    const cut = Math.min(p.cut ?? Math.min(w, h, d) * 0.12, Math.min(w, h, d) * 0.45), H = [w / 2, h / 2, d / 2], faces: V3[][] = [], lights: number[] = []
+    const cut = Kit.far ? 0 : Math.min(p.cut ?? Math.min(w, h, d) * 0.12, Math.min(w, h, d) * 0.45), H = [w / 2, h / 2, d / 2], faces: V3[][] = [], lights: number[] = []
     const shape = (q: V3) => { const k = q.y / h + 0.5; q.x = q.x * (1 + ((p.top?.[0] ?? 1) - 1) * k) + (p.slip?.[0] ?? 0) * k; q.z = q.z * (1 + ((p.top?.[1] ?? 1) - 1) * k) + (p.slip?.[1] ?? 0) * k; p.bend?.(q); return q }
     // Corner (sx, sy, sz) as it appears on the face along axis a.
     const at = (s: number[], a: number) => shape(v3().fromArray(H.map((e, i) => s[i] * (i === a ? e : e - cut))))
@@ -74,6 +88,7 @@ export class Kit {
 
   /** A shape turned on a lathe round y: pairs of radius and height, from the bottom up the outside, and back down the inside if it is hollow. */
   lathe(rings: P2[], seg = 10, p: Place & { arc?: number } = {}) {
+    seg = sides(seg)
     const pt = (r: number, y: number, i: number) => { const a = (i / seg) * (p.arc ?? 1) * Math.PI * 2, q = v3(Math.cos(a) * r, y, Math.sin(a) * r); p.bend?.(q); return q }
     const faces: V3[][] = []
     for (let k = 0; k < rings.length - 1; k++) for (let i = 0; i < seg; i++) {
@@ -85,12 +100,13 @@ export class Kit {
     return this.put(faces.filter((f) => f.length > 2), p, null)
   }
   cyl(r0: number, r1: number, h: number, seg = 10, p: Place & { cut?: number } = {}) {
+    if (Kit.far) return this.lathe([[r0, -h / 2], [r1, h / 2]], seg, p)
     const c = Math.min(p.cut ?? Math.min(r0, r1, h) * 0.14, h * 0.4)
     return this.lathe([[r0 - c, -h / 2], [r0, -h / 2 + c], [r1, h / 2 - c], [r1 - c, h / 2]], seg, p)
   }
   /** A lumpy ball. `rough` moves each corner in and out. */
   ball(x: number, y: number, z: number, p: Place & { detail?: number; rough?: number; soft?: boolean } = {}) {
-    const geo = new THREE.IcosahedronGeometry(1, p.detail ?? 1), a = geo.getAttribute('position'), faces: V3[][] = [], push = new Map<string, number>()
+    const geo = new THREE.IcosahedronGeometry(1, Math.max(0, (p.detail ?? 1) - (Kit.far ? 1 : 0))), a = geo.getAttribute('position'), faces: V3[][] = [], push = new Map<string, number>()
     const move = (q: V3) => { const k = `${q.x.toFixed(2)},${q.y.toFixed(2)},${q.z.toFixed(2)}`; if (!push.has(k)) push.set(k, 1 + (this.r() - 0.5) * 2 * (p.rough ?? 0)); q.multiplyScalar(push.get(k)!); q.set(q.x * x, q.y * y, q.z * z); p.bend?.(q); return q }
     for (let i = 0; i < a.count; i += 3) faces.push([0, 1, 2].map((j) => move(v3().fromBufferAttribute(a, i + j))))
     geo.dispose()
@@ -101,6 +117,7 @@ export class Kit {
    * `square` above 2 gives it corners. `shape` can push single points about.
    */
   loft(rings: [number, number, number, number?, number?][], seg = 12, p: Place & { square?: number } = {}) {
+    seg = sides(seg)
     const R = rings.map(([y, rx, rz, cx = 0, cz = 0]) => Array.from({ length: seg }, (_, i) => {
       const a = ((i + 0.5) / seg) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), k = 2 / (p.square ?? 2), q = v3(cx + Math.sign(c) * Math.abs(c) ** k * rx, y, cz + Math.sign(s) * Math.abs(s) ** k * rz)
       p.bend?.(q); return q
@@ -112,6 +129,7 @@ export class Kit {
   }
   /** A pipe, cable or limb along points, with a radius at each. */
   tube(pts: [number, number, number][], rad: number | number[], seg = 7, p: Place = {}) {
+    seg = Kit.far ? 4 : seg
     const c = pts.map((q) => v3(...q)), faces: V3[][] = [], rings: V3[][] = []
     let side = v3()
     c.forEach((q, i) => {
@@ -127,6 +145,19 @@ export class Kit {
     const inside = new Map(faces.map((f, i) => [f, mids[i]]))
     return this.put(faces, p, (f) => inside.get(f)!, seg > 7 ? 'weld' : undefined)
   }
+  /** A blade of grass or a thin leaf: three sides, bent over by `lean` metres at the tip. */
+  blade(w: number, h: number, lean: number, p: Place = {}) {
+    const ring = (y: number, k: number) => { const z = (y / h) ** 2 * lean; return [v3(-w * k, y, z), v3(w * k, y, z), v3(0, y, z + w * k * 0.7)] }, a = ring(0, 0.7), b = ring(h * 0.45, 1), t = v3(0, h * (1 - Math.min(0.3, lean / h * 0.25)), lean), faces: V3[][] = []
+    for (let i = 0; i < 3; i++) { const j = (i + 1) % 3; if (Kit.far) faces.push([a[i], a[j], t]); else faces.push([a[i], a[j], b[j], b[i]], [b[i], b[j], t]) }
+    // Lit like the ground it grows from: a blade lit on its own side would be black half the time.
+    return this.put(faces, p, v3(0, h * 0.4, lean * 0.2), (q) => v3(q.x * 2, 1, q.z * 0.5).normalize(), (i) => (Kit.far ? 1 : i % 2 ? 1.2 : 0.8))
+  }
+  /** A strip that lies on the ground: rows of points, left to right. `shade` is how light each lane is. */
+  strip(rows: V3[][], under: V3, shade: number[]) {
+    const faces: V3[][] = [], light: number[] = []
+    for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < shade.length; j++) { faces.push([rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]]); light.push(shade[j]) }
+    return this.put(faces, {}, under, 'weld', (i) => light[i])
+  }
   /** A flat shape cut out of a sheet: outline in x and y (convex), thickness in z. `bend` may curve it, but must not mirror it. */
   plate(outline: P2[], thick: number, p: Place & { cut?: number } = {}) {
     const c = p.cut ?? Math.min(thick * 0.25, 0.03), n = outline.length, mx = outline.reduce((s, q) => s + q[0], 0) / n, my = outline.reduce((s, q) => s + q[1], 0) / n
@@ -139,6 +170,22 @@ export class Kit {
     for (const f of faces) { const nn = v3().subVectors(f[1], f[0]).cross(v3().subVectors(f[2], f[0])), to = f.reduce((s, q) => s.add(q), v3()).divideScalar(f.length).sub(mid); if (nn.dot(to) < 0) f.reverse() }
     if (p.bend) for (const r of R) r.forEach(p.bend)
     return this.put(faces, p, null, undefined, (i) => lights[i])
+  }
+  /** A soft shape (see clay.ts) in the paint that is on the brush. `tint` can change the colour from place to place: it gets the corner and its direction. */
+  clay(c: Clay, p: Place & { tint?: Tint; /** Flat faces, for stone. */ flat?: boolean } = {}) {
+    const key = `${this.seed}#${this.shapes++}`, { pos, nor, light, tris } = Kit.carver?.(key, c, p.tint) ?? carved(key, Kit.far) ?? whole(c.skin())
+    const m = this.top.clone().multiply(matrix(p)), nm = new THREE.Matrix3().getNormalMatrix(m), n = light.length, size = METRES[this.f.skin], ou = this.r() * 5, ov = this.r() * 5
+    const P: V3[] = [], N: V3[] = [], C: THREE.Color[] = [], e = v3(), a = v3()
+    for (let i = 0; i < n; i++) { const q = v3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]), d = v3(nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]), t = this.c.clone().multiplyScalar(light[i]); p.tint?.(q, d, t); P.push(q); N.push(d); C.push(t) }
+    const W = P.map((q) => q.clone().applyMatrix4(m)), V = N.map((q) => q.clone().applyMatrix3(nm).normalize())
+    for (let f = 0; f < tris.length; f += 3) {
+      const q = [tris[f], tris[f + 1], tris[f + 2]]; e.subVectors(P[q[1]], P[q[0]]).cross(a.subVectors(P[q[2]], P[q[0]])); const ax = Math.abs(e.x), ay = Math.abs(e.y), az = Math.abs(e.z), flat = p.flat ? e.clone().applyMatrix3(nm).normalize() : null
+      for (const i of q) {
+        const t = P[i], [u, v] = ax >= ay && ax >= az ? [t.z, t.y] : ay >= az ? [t.x, t.z] : [t.x, t.y], d = flat ?? V[i]
+        this.uv.push(u / size + ou, v / size + ov); this.pos.push(W[i].x, W[i].y, W[i].z); this.nor.push(d.x, d.y, d.z); this.col.push(Math.min(1, C[i].r), Math.min(1, C[i].g), Math.min(1, C[i].b)); this.fin.push(SKIN[this.f.skin], this.f.metal, this.f.rough, this.f.glow)
+      }
+    }
+    return this
   }
   /** A row of the same thing. */
   repeat(n: number, make: (i: number) => void) { for (let i = 0; i < n; i++) make(i); return this }
@@ -186,6 +233,7 @@ function weld(faces: V3[][]) {
   for (const f of faces) { const n = v3().subVectors(f[1], f[0]).cross(v3().subVectors(f[2], f[0])); if (n.lengthSq() < 1e-16) continue; n.normalize(); for (const q of f) { const l = at.get(q); if (l) l.push(n); else at.set(q, [n]) } }
   return (q: V3, n: V3) => { const s = v3(); for (const o of at.get(q) ?? [n]) if (o.dot(n) > 0.55) s.add(o); return s.lengthSq() ? s.normalize() : s.copy(n) }
 }
+const sides = (n: number) => (Kit.far ? Math.max(5, Math.ceil(n * 0.55)) : n)
 function matrix(p: Place) {
   return new THREE.Matrix4().compose(v3(...(p.at ?? [0, 0, 0])), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(p.rot ?? [0, 0, 0]))), v3(...(p.scale ?? [1, 1, 1])))
 }

@@ -3,6 +3,7 @@ import { anyTangent, flatten, frame, smooth, v3, type V3 } from '../core/math'
 import { makeNoise3, makeRng } from '../core/rng'
 import type { PlanetDef } from '../data/planets'
 import { LAYOUT } from './layouts'
+import { fill, type Near, type Road } from './wilds'
 
 export const GRID = 192
 const Q = Math.PI / 2
@@ -15,13 +16,15 @@ const FACES = [
 const TAN = Float64Array.from({ length: GRID + 1 }, (_, i) => Math.tan((i / GRID - 0.5) * Q))
 
 export interface Prop {
-  kind: 'panel' | 'hull' | 'slab' | 'crate' | 'wall' | 'hut' | 'tower' | 'rock' | 'stack' | 'tree' | 'pad' | 'plinth'
+  kind: 'panel' | 'hull' | 'slab' | 'crate' | 'wall' | 'hut' | 'tower' | 'rock' | 'stack' | 'tree' | 'pad' | 'plinth' | 'mesa' | 'arch' | 'log' | 'dead' | 'pole' | 'hulk' | 'bones' | 'junk'
   /** Centre, relative to the planet's centre. */
   pos: V3
   quat: Quaternion
   /** Half sizes. Rocks and stacks use x as their radius; trees use x as trunk radius and y as half height. */
   half: V3
   tint: number
+  /** Stops nobody. */
+  soft?: boolean
 }
 export interface Site { id: string; kind: string; name: string; dir: V3; radius: number; height: number; quat: Quaternion; grunts: number; /** How far it is turned from plain north. */ yaw: number }
 
@@ -34,6 +37,9 @@ export class Planet {
   readonly heights: Float32Array[] = []
   readonly sites: Site[] = []
   readonly props: Prop[] = []
+  readonly roads: Road[]
+  /** Where the roads run, as if the ground were flat. */
+  readonly track: Near<number>
   /** How thick the air is in the low places. */
   readonly misty: number
   private noise
@@ -64,6 +70,7 @@ export class Planet {
       this.heights.push(h)
     }
     this.placeProps(rng)
+    const { roads, track } = fill(this); this.roads = roads; this.track = track
   }
 
   gridDir(f: number, i: number, j: number, out: V3): V3 {

@@ -7,7 +7,7 @@ import type { Grunt } from '../sim/grunt'
 import { ink, inked } from './surface'
 
 /** What the picture needs from any enemy. */
-export interface FoeView { root: THREE.Group; kick: number; update(g: Grunt, center: V3, pos: V3, dt: number): void; dispose?(): void }
+export interface FoeView { root: THREE.Group; kick: number; /** `eye` is where you look from, in the planet's measure. */ update(g: Grunt, center: V3, pos: V3, dt: number, eye?: V3): void; dispose?(): void }
 const HIDES = [0x8a5a3a, 0x7a5a9a, 0x5a7a5a, 0x9a6a4a]
 const store = new Map<string, unknown>()
 const once = <T,>(k: string, make: () => T): T => { if (!store.has(k)) store.set(k, make()); return store.get(k) as T }

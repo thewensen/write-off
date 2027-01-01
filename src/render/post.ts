@@ -135,6 +135,7 @@ export class Post {
           float d0 = texture2D(uDepth, vUv).r, dl = texture2D(uDepth, vUv - vec2(hop.x, 0.0)).r, dr = texture2D(uDepth, vUv + vec2(hop.x, 0.0)).r, dd = texture2D(uDepth, vUv - vec2(0.0, hop.y)).r, du = texture2D(uDepth, vUv + vec2(0.0, hop.y)).r;
           float close = min(d0, min(min(dl, dr), min(dd, du))), far = uLens.z * uLens.w / (uLens.w - (uLens.w - uLens.z) * close);
           float edge = max(abs(dl + dr - 2.0 * d0), abs(dd + du - 2.0 * d0)) / max(1.0 - close, 1e-7);
+          float slim = 0.05 * (1.0 - close); if ((dl - d0 > slim && dr - d0 > slim) || (dd - d0 > slim && du - d0 > slim) || (d0 - dl > slim && d0 - dr > slim)) edge = 0.0; // a blade of grass keeps its colour, and so do the gaps in a tuft
           c = mix(c, vec3(0.006, 0.004, 0.008), smoothstep(0.05, 0.14, edge) * 0.9 * step(uNear, far) * (1.0 - smoothstep(60.0, 420.0, far)));
         }
         #endif

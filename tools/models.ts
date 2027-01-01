@@ -1,34 +1,31 @@
 import * as THREE from 'three'
-import { buildArm, buildDoor, buildGrunt, buildPlate, CREWS, FACE, HELD, JOINTS, type FaceParts } from '../src/art/grunt'
+import { B, FACE, JOINTS, type Body } from '../src/art/body'
+import { buildPerson } from '../src/art/crew'
+import { buildArm, buildDoor, buildGrunt, buildPlate, CREWS, HELD } from '../src/art/grunt'
 
 import { buildGun, buildHands } from '../src/art/gun'
 import { buildShip } from '../src/art/ship'
 import { build } from '../src/art/camp'
-import { buildPerson, buildThing, NECK, THINGS } from '../src/art/things'
+import { buildArch, buildBones, buildBoulders, buildDead, buildHulk, buildJunk, buildLog, buildMesa, buildPlants, buildPole } from '../src/art/wild'
+import { PLANETS } from '../src/data/planets'
+import { buildThing, THINGS } from '../src/art/things'
 import { buildBailiff, buildBurrower, buildClerk, buildNotary, buildSkitter } from '../src/art/foes'
 import { Kit } from '../src/art/kit'
-import { buildLitter, buildRocks, buildStack, buildTrees } from '../src/art/nature'
+import { buildStack, buildTrees } from '../src/art/nature'
 import { Signs } from '../src/art/signs'
-import { PLANETS } from '../src/data/planets'
 import type { Prop } from '../src/world/planet'
 
-/** A face at rest: eyes open, mouth closed. */
-const face = (add: (g: THREE.BufferGeometry, x: number, y: number, z: number) => void, f: FaceParts, y: number) => { if (f.jaw) add(f.jaw, FACE.jaw[0], y + FACE.jaw[1], FACE.jaw[2]); if (f.lids) add(f.lids, 0, y + FACE.eye[1] + FACE.lift, FACE.eye[2]); if (f.left) add(f.left, -FACE.brow[0], y + FACE.brow[1], FACE.brow[2]); if (f.right) add(f.right, FACE.brow[0], y + FACE.brow[1], FACE.brow[2]) }
 type Ink = <T extends THREE.Mesh>(m: T) => T
+/** Somebody standing still with their eyes open. */
+const stand = (b: Body, m: THREE.Material, ink: Ink, g = new THREE.Group()) => { for (const [geo, w] of b.parts) { const o = ink(new THREE.Mesh(geo, m)); if (w === B.lids) o.position.y = FACE.lift; g.add(o) } return g }
+const crowd = (m: THREE.Material, ink: Ink, list: Body[], gap = 1) => { const all = new THREE.Group(); list.forEach((b, i) => { const g = stand(b, m, ink); g.position.x = (i - (list.length - 1) / 2) * -gap; all.add(g) }); return all }
 export const MODELS: Record<string, (m: THREE.Material, ink: Ink) => THREE.Object3D> = {
-  grunts: (m, ink) => {
-    const all = new THREE.Group()
-    for (let i = 0; i < 3; i++) {
-      const p = buildGrunt(i, CREWS[0]), g = new THREE.Group(), add = (geo: THREE.BufferGeometry, x: number, y: number, z = 0, rx = 0) => { const o = ink(new THREE.Mesh(geo, m)); o.position.set(x, y, z); o.rotation.x = rx; g.add(o) }
-      add(p.head, 0, JOINTS.waist + JOINTS.neck); add(p.torso, 0, JOINTS.waist)
-      add(buildArm(i, CREWS[0]), HELD[0], JOINTS.waist + HELD[1], HELD[2]); if (i === 0) add(buildDoor(CREWS[0]), -0.1, 0.95, -0.95); if (i === 1) add(buildPlate(CREWS[0]), 0, JOINTS.waist + 0.26, -0.17)
-      for (const s of [-1, 1]) { add(p.thigh, s * JOINTS.side, JOINTS.hip); add(p.shin, s * JOINTS.side, JOINTS.hip - JOINTS.knee); add(p.foot, s * JOINTS.side, JOINTS.hip - JOINTS.knee - JOINTS.ankle) }
-      face(add, p.face, JOINTS.waist + JOINTS.neck)
-      g.position.x = (i - 1) * 1.05; all.add(g)
-    }
-    return all
-  },
-  people: (m, ink) => { const all = new THREE.Group(); ['od', 'dez'].forEach((w, i) => { const p = buildPerson(w), g = new THREE.Group(), h = ink(new THREE.Mesh(p.head, m)); h.position.y = NECK[w]; g.add(ink(new THREE.Mesh(p.body, m)), h); face((geo, x, y, z) => { const o = ink(new THREE.Mesh(geo, m)); o.position.set(x, y, z); g.add(o) }, p.face, NECK[w]); for (const s of [-1, 1]) for (const [q, y] of [[p.thigh, 0.93], [p.shin, 0.49], [p.foot, 0.08]] as const) { const o = ink(new THREE.Mesh(q, m)); o.position.set(s * 0.095, y, 0); g.add(o) } g.position.x = i - 0.5; all.add(g) }); return all },
+  ...Object.fromEntries([0, 1, 2].map((sort) => ['grunt' + sort, (m: THREE.Material, ink: Ink) => { const all = crowd(m, ink, [0, 1, 2].map((w) => buildGrunt(sort, CREWS[0], w))); for (const g of all.children) { const a = ink(new THREE.Mesh(buildArm(sort, CREWS[0]), m)); a.position.set(HELD[0], JOINTS.waist + HELD[1], HELD[2]); g.add(a) } return all }])),
+  armour: (m, ink) => { const g = new THREE.Group(); [buildDoor(CREWS[0]), buildPlate(CREWS[0])].forEach((q, i) => { const o = ink(new THREE.Mesh(q, m)); o.position.x = i; g.add(o) }); return g },
+  ...Object.fromEntries([0, 1].flatMap((b) => { const c = PLANETS[b].colors, row = (list: [THREE.BufferGeometry, number, number, number?][]) => (m: THREE.Material, ink: Ink) => { const g = new THREE.Group(); for (const [geo, x, s, h = s] of list) { const o = ink(new THREE.Mesh(geo, m)); o.position.x = -x; o.scale.set(s, h, s); g.add(o) } return g }
+    return [['land' + b, () => row([[buildMesa(c, 0), 0, 1], [buildMesa(c, 1), 2.4, 1], [buildArch(c), 4.8, 1]])], ['rocks' + b, () => row(buildBoulders(c).map((g, i) => [g, i * 2.4, 1]))], ['wood' + b, () => row([[buildLog(c, b), 0, 1], [buildDead(b), 2, 1.5], [buildDead(b), 3.8, 1]])], ['junk' + b, () => row(buildJunk(c).map((g, i) => [g, i * 2.1, 1]))], ['plants' + b, () => row(buildPlants(c, b).map((g, i) => [g, i * 1.2, 1]))], ['wrecks' + b, () => row([[buildHulk(c), 0, 1], [buildBones(), 8, 1], [buildPole(), 13, 1]])]].map(([n, f]) => [n, (m: THREE.Material, ink: Ink) => (f as () => (m: THREE.Material, ink: Ink) => THREE.Group)()(m, ink)]) })),
+  od: (m, ink) => crowd(m, ink, [buildPerson('od')]), dez: (m, ink) => crowd(m, ink, [buildPerson('dez')]),
+  people: (m, ink) => crowd(m, ink, ['od', 'dez'].map(buildPerson)),
   foes: (m, ink) => { const all = new THREE.Group(), add = (x: number, ...gs: [THREE.BufferGeometry, number, number, number][]) => { const g = new THREE.Group(); for (const [geo, a, b, c] of gs) { const o = ink(new THREE.Mesh(geo, m)); o.position.set(a, b, c); g.add(o) } g.position.x = x; all.add(g) }
     const c = buildClerk(), n = buildNotary(), b = buildBailiff(), s = buildSkitter(0x8a5a3a), w = buildBurrower(0x8a5a3a)
     add(3.6, [c.body, 0, 1.6, 0], [c.rotor, -0.52, 1.75, 0], [c.rotor, 0.52, 1.75, 0]); add(2.2, [n.body, 0, 0, 0], [n.seal, 0.34, 1.75, -0.16]); add(0, [b.torso, 0, 1.1, 0], [b.leg, -0.32, 1, 0], [b.leg, 0.32, 1, 0], [b.chest, 0, 1.1, -0.36], [b.shoulder, -0.68, 2.2, 0], [b.shoulder, 0.68, 2.2, 0])
@@ -58,7 +55,7 @@ Object.assign(MODELS, {
   boxes: (m: THREE.Material, i: Ink) => place(m, i, SIZES.slice(0, 4), 4.4), hut: (m: THREE.Material, i: Ink) => place(m, i, SIZES.slice(4, 5), 1), tower: (m: THREE.Material, i: Ink) => place(m, i, SIZES.slice(5, 6), 1),
   pad: (m: THREE.Material, i: Ink) => place(m, i, SIZES.slice(6, 7), 1), plinth: (m: THREE.Material, i: Ink) => place(m, i, SIZES.slice(7), 1),
   ...Object.fromEntries([0, 1].map((p) => ['nature' + p, (m: THREE.Material, ink: Ink) => {
-    const g = new THREE.Group(), c = PLANETS[p].colors, all: [THREE.BufferGeometry, number, number][] = [...buildRocks(c, p).map((q): [THREE.BufferGeometry, number, number] => [q, 1.3, 0.5]), ...buildTrees(c, p).map((q): [THREE.BufferGeometry, number, number] => [q, 3.2, 0]), [buildStack(c, p), 2, 1.9], ...buildLitter(c, p).map((q): [THREE.BufferGeometry, number, number] => [q, 1.3, 0])]
+    const g = new THREE.Group(), c = PLANETS[p].colors, all: [THREE.BufferGeometry, number, number][] = [...buildTrees(c, p).map((q): [THREE.BufferGeometry, number, number] => [q, 3.2, 0]), [buildStack(c, p), 2, 1.9]]
     all.forEach(([q, s, y], i) => { const o = ink(new THREE.Mesh(q, m)); o.scale.setScalar(s); o.position.set(-(i % 5 - 2) * 3.6, y, Math.floor(i / 5) * -3.5); g.add(o) }); return g
   }])),
 })

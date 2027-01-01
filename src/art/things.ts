@@ -1,10 +1,8 @@
 import type * as THREE from 'three'
-import { FACE, type FaceParts } from './grunt'
 import { Kit } from './kit'
 
 const STEEL = 0x7f8a90, DARK = 0x3a3d42, YELLOW = 0xeaa92a, RED = 0xb63c28, TEAL = 0x3b8a88, WOOD = 0xa06c3e, PALE = 0xe6d9b8, PAPER = 0xf5ecd2, BLUE = 0x2f6fb0
 const metal = { metal: 0.25, rough: 0.5 } as const, wood = { skin: 'wood', rough: 0.8 } as const, cloth = { skin: 'cloth', rough: 0.85 } as const
-type P3 = [number, number, number]
 
 /** Things you can use. Each stands on y = 0 and faces -z. `on` is false once it has been used. */
 const MAKE: Record<string, (k: Kit, on: boolean) => void> = {
@@ -81,45 +79,3 @@ const MAKE: Record<string, (k: Kit, on: boolean) => void> = {
 }
 export const THINGS = Object.keys(MAKE)
 export function buildThing(look: string, on: boolean): THREE.BufferGeometry { const k = new Kit('thing-' + look); (MAKE[look] ?? MAKE.chest)(k, on); return k.done() }
-
-/** The people you travel with. Head apart, so it can look at you. Feet at 0, facing -z. */
-export const NECK: Record<string, number> = { od: 1.4, dez: 1.42 }
-export function buildPerson(who: string): { body: THREE.BufferGeometry; head: THREE.BufferGeometry; thigh: THREE.BufferGeometry; shin: THREE.BufferGeometry; foot: THREE.BufferGeometry; face: FaceParts } {
-  const old = who === 'od', k = new Kit(who), h = new Kit(who + '-head'), jaw = new Kit(who + '-jaw'), lids = new Kit(who + '-lids'), brows = [new Kit(who + '-left'), new Kit(who + '-right')], J = FACE.jaw, skin = old ? 0x9a6242 : 0xd6a078, flesh = { skin: 'flesh', rough: 0.6, glow: -0.35 } as const, coat = old ? 0x54708a : 0xd0562c, trousers = old ? 0x6b5a48 : 0x3f4a5a, trim = old ? 0xc7a262 : 0xf0e2c0
-  // Legs and boots, one of each, with their joints at the origin
-  const a = new Kit(who + '-thigh'), b = new Kit(who + '-shin'), f = new Kit(who + '-foot'), leather = old ? 0x4a372c : 0xe8e0d0, w = old ? 1.14 : 1
-  a.paint(trousers, cloth).tube([[0, 0.05, 0], [0, -0.2, -0.004], [0, -0.45, 0]], [0.096 * w, 0.08 * w, 0.064 * w], 11)
-  b.paint(trousers, cloth).tube([[0, 0.03, 0], [0, -0.13, 0.01], [0, -0.33, 0.004]], [0.064 * w, 0.064 * w, 0.056 * w], 11).paint(leather, cloth).loft([[-0.41, 0.046, 0.06, 0, 0.0], [-0.3, 0.062, 0.068, 0, 0.004], [-0.26, 0.066, 0.072, 0, 0.004]], 12, { square: 2.4 })
-  f.paint(leather, cloth).group({ at: [0, -0.08, 0] }, () => f.loft([[0.02, 0.052, 0.14, 0, -0.05], [0.055, 0.053, 0.137, 0, -0.05], [0.09, 0.048, 0.09, 0, -0.02], [0.13, 0.044, 0.056, 0, 0.004]], 12, { square: 2.6 }).paint(DARK).loft([[0, 0.054, 0.143, 0, -0.05], [0.02, 0.056, 0.145, 0, -0.05]], 12, { square: 2.6 }))
-  const wide = old ? 1.12 : 0.94
-  k.paint(coat, cloth).loft([[0.82, 0.17 * wide, 0.13, 0, 0], [0.95, 0.165 * wide, 0.135, 0, -0.005], [1.12, 0.16 * wide, 0.125, 0, -0.01], [1.3, 0.19 * wide, 0.125, 0, 0], [1.39, 0.17 * wide, 0.1, 0, 0.01], [1.44, 0.08, 0.075, 0, 0.012]], 16, { square: 2.5 })
-  if (old) { // apron with too many pockets, sleeves rolled, wrench in the belt
-    k.paint(0x8a5a36, cloth).plate([[-0.15, 0.55], [0.15, 0.55], [0.17, 0.95], [0.12, 1.32], [-0.12, 1.32], [-0.17, 0.95]], 0.02, { at: [0, 0, -0.172], bend: (q) => { q.z += q.x * q.x * 1.6 } }).paint(0x6e452a, cloth).box(0.12, 0.12, 0.03, { at: [-0.08, 0.86, -0.19], cut: 0.01 }).box(0.12, 0.12, 0.03, { at: [0.08, 0.86, -0.19], cut: 0.01 }).paint(STEEL, metal).box(0.03, 0.2, 0.02, { at: [0.08, 0.95, -0.2], rot: [0, 0, 0.15], cut: 0.005 }).box(0.07, 0.05, 0.025, { at: [0.065, 1.05, -0.2], rot: [0, 0, 0.15], cut: 0.008 }).paint(trim, cloth).loft([[0.94, 0.19, 0.15], [0.99, 0.19, 0.15]], 14, { square: 2.5 })
-    for (const s of [-1, 1]) { k.paint(coat, cloth).tube([[s * 0.2, 1.36, 0.01], [s * 0.27, 1.25, 0.01], [s * 0.29, 1.1, 0.0]], [0.075, 0.075, 0.062], 10).paint(skin, flesh).tube([[s * 0.29, 1.12, 0], [s * 0.27, 0.98, -0.09], [s * 0.17, 0.98, -0.2]], [0.048, 0.044, 0.035], 10).paint(0x7a4a30, cloth).ball(0.045, 0.04, 0.055, { at: [s * 0.14, 0.99, -0.225], detail: 1 }) }
-  } else { // a pilot's jacket two sizes too large, scarf, one hand on the hip
-    k.paint(trim, cloth).loft([[1.38, 0.13, 0.12, 0, 0], [1.42, 0.14, 0.13], [1.47, 0.12, 0.115], [1.5, 0.09, 0.09]], 12).loft([[0.8, 0.185, 0.145], [0.86, 0.19, 0.15]], 14, { square: 2.5 }).paint(0x2f3a4a, cloth).box(0.02, 0.5, 0.02, { at: [0, 1.1, -0.135], cut: 0.004 }).paint(YELLOW).box(0.08, 0.06, 0.012, { at: [-0.09, 1.26, -0.13], cut: 0.004 }).paint(TEAL).box(0.06, 0.06, 0.012, { at: [0.09, 1.25, -0.13], rot: [0, 0, 0.2], cut: 0.004 })
-    const arm = (p: P3[]) => k.paint(coat, cloth).tube(p, [0.085, 0.085, 0.075, 0.066], 10).paint(trim, cloth).ball(0.07, 0.05, 0.07, { at: p[3], detail: 1 })
-    arm([[0.17, 1.35, 0.01], [0.26, 1.24, 0.02], [0.34, 1.08, 0.04], [0.22, 0.95, -0.04]]); k.paint(skin, flesh).ball(0.04, 0.035, 0.05, { at: [0.18, 0.93, -0.06], detail: 1 })
-    arm([[-0.17, 1.35, 0.01], [-0.26, 1.24, 0.0], [-0.3, 1.06, -0.02], [-0.28, 0.88, -0.1]]); k.paint(skin, flesh).ball(0.038, 0.05, 0.035, { at: [-0.275, 0.82, -0.115], detail: 1 })
-  }
-  // Head: joint at the neck
-  h.paint(skin, flesh).tube([[0, -0.03, 0.012], [0, 0.1, 0.004]], [0.055, 0.052], 10).loft([[0.082, 0.026, 0.022, 0, -0.066], [0.098, 0.044, 0.048, 0, -0.046], [0.125, 0.059, 0.073, 0, -0.026], [0.16, 0.068, 0.086, 0, -0.012], [0.2, 0.073, 0.095, 0, -0.002], [0.24, 0.076, 0.098, 0, 0.004], [0.275, 0.072, 0.092, 0, 0.007], [0.303, 0.054, 0.068, 0, 0.008]], 16, { square: 2.2 }).loft([[0.155, 0.015, 0.018, 0, -0.09], [0.168, 0.017, 0.026, 0, -0.092], [0.19, 0.01, 0.018, 0, -0.09], [0.215, 0.007, 0.01, 0, -0.085]], 10)
-  for (const s of [-1, 1]) {
-    h.paint(skin, flesh).loft([[0, 0.008, 0.012], [0.02, 0.01, 0.018], [0.045, 0.011, 0.022, 0, 0.003], [0.062, 0.007, 0.014, 0, 0.005]], 8, { at: [s * 0.078, 0.168, 0.006], rot: [0.15, s * -0.35, 0] })
-    h.paint(0xf4ead8).ball(old ? 0.0125 : 0.015, old ? 0.008 : 0.0115, 0.008, { at: [s * 0.032, 0.203, -0.0895], detail: 1 }).paint(old ? 0x3a2a1c : 0x2f6a5a).ball(0.006, 0.0068, 0.004, { at: [s * 0.031, 0.203, -0.0965], detail: 1 })
-    lids.paint(skin, flesh).ball(old ? 0.0145 : 0.0168, old ? 0.0095 : 0.0128, 0.0095, { at: [s * 0.032, -0.004, 0.002], detail: 1 })
-    brows[s < 0 ? 0 : 1].paint(old ? 0xb8b4b0 : 0x2a1a16).box(0.036, old ? 0.008 : 0.01, 0.012, { at: [0, -0.001, 0.004], rot: [0, s * -0.25, s * (old ? -0.1 : 0.12)], cut: 0.002 })
-  }
-  h.paint(0x3a1512).box(0.036, 0.012, 0.012, { at: [0, 0.126, -0.09], cut: 0.003 }).paint(old ? 0x7a3a30 : 0xa8564a).box(0.04, 0.005, 0.01, { at: [0, 0.1325, -0.0935], cut: 0.002 })
-  jaw.group({ at: [-J[0], -J[1], -J[2]] }, () => jaw.paint(skin, flesh).loft([[0.079, 0.028, 0.024, 0, -0.066], [0.095, 0.0465, 0.0505, 0, -0.046], [0.112, 0.055, 0.0655, 0, -0.034], [0.123, 0.058, 0.0695, 0, -0.029]], 16, { square: 2.2 }).paint(old ? 0x7a3a30 : 0xa8564a).box(0.036, 0.0065, 0.01, { at: [0, 0.1235, -0.0955], cut: 0.002 }))
-  const hair = { skin: 'bark', rough: 0.9 } as const
-  if (old) { // grey bun with a pencil through it, goggles pushed up
-    h.paint(0xc4c0ba, hair).loft([[0.17, 0.08, 0.07, 0, 0.045], [0.225, 0.084, 0.098, 0, 0.018], [0.265, 0.084, 0.106, 0, 0.004], [0.305, 0.068, 0.085, 0, 0.008], [0.332, 0.034, 0.042, 0, 0.012]], 14, { square: 2.2 }).ball(0.062, 0.058, 0.058, { at: [0, 0.33, 0.075], detail: 1, rough: 0.08 }).paint(YELLOW).cyl(0.006, 0.006, 0.19, 6, { at: [0, 0.345, 0.075], rot: [0, 0, 1.2] })
-    h.paint(0x5a3a26, cloth).loft([[0.26, 0.088, 0.112, 0, 0.004], [0.285, 0.085, 0.108, 0, 0.005]], 14, { square: 2.2 }); for (const s of [-1, 1]) h.paint(0xc89a40, metal).cyl(0.032, 0.029, 0.03, 12, { at: [s * 0.036, 0.283, -0.096], rot: [-1.25, 0, s * -0.2] }).paint(0x8fe0e8, { rough: 0.15, glow: 0.2 }).cyl(0.024, 0.024, 0.006, 12, { at: [s * 0.0385, 0.288, -0.112], rot: [-1.25, 0, s * -0.2] })
-    h.paint(0x7a4a30, flesh); for (const s of [-1, 1]) h.box(0.018, 0.002, 0.004, { at: [s * 0.06, 0.196, -0.078], rot: [0, s * -0.6, s * 0.3], cut: 0.0005 })
-  } else { // hair that has never been told no, headphones
-    h.paint(0x3a2320, hair).loft([[0.19, 0.082, 0.07, 0, 0.045], [0.25, 0.09, 0.105, 0, 0.014], [0.3, 0.086, 0.106, 0, 0.006], [0.335, 0.05, 0.06, 0, 0.01]], 14, { square: 2.2 }).repeat(16, (i) => { const a = i * 2.4, r = 0.03 + (i / 16) * 0.055; h.ball(0.034, 0.042, 0.034, { at: [Math.cos(a) * r, 0.345 - i * 0.0045, Math.sin(a) * r + 0.012], detail: 0, rough: 0.15 }) }).ball(0.03, 0.05, 0.03, { at: [0.035, 0.29, -0.092], rot: [0, 0, 0.5], detail: 0 }).ball(0.028, 0.045, 0.03, { at: [-0.015, 0.3, -0.095], rot: [0, 0, 0.3], detail: 0 })
-    h.paint(TEAL, metal).tube([[-0.095, 0.2, 0.01], [-0.1, 0.33, 0.01], [0, 0.405, 0.012], [0.1, 0.33, 0.01], [0.095, 0.2, 0.01]], 0.011, 7); for (const s of [-1, 1]) h.cyl(0.04, 0.04, 0.03, 12, { at: [s * 0.095, 0.195, 0.008], rot: [0, 0, 1.57] }); h.paint(DARK, metal).tube([[-0.1, 0.18, 0], [-0.09, 0.13, -0.07], [-0.05, 0.115, -0.105]], 0.004, 5)
-  }
-  return { body: k.done(), head: h.done(), thigh: a.done(), shin: b.done(), foot: f.done(), face: { jaw: jaw.done(), lids: lids.done(), left: brows[0].done(), right: brows[1].done() } }
-}

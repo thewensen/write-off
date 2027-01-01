@@ -1,10 +1,12 @@
 import * as THREE from 'three'
 import { clamp, damp, lerp, smooth, v3, type V3 } from '../core/math'
+import type { Weigh } from '../art/body'
+import { letGo } from './memory'
 import { ink } from './surface'
 
 type Any = Float32Array | Uint8Array | Int8Array | Uint16Array | Uint32Array
-/** Joins parts into one mesh. Each corner remembers which bone it hangs from. */
-export function assemble(parts: [THREE.BufferGeometry, number][]): THREE.BufferGeometry {
+/** Joins parts into one mesh. Each corner remembers which bones it hangs from: one, or two where cloth bends. `at` moves each part (to where its bone rests). */
+export function assemble(parts: [THREE.BufferGeometry, number | Weigh, V3?][]): THREE.BufferGeometry {
   const out = new THREE.BufferGeometry(), total = parts.reduce((s, [g]) => s + g.getAttribute('position').count, 0)
   for (const [name, a] of Object.entries(parts[0][0].attributes)) {
     if (parts.some(([g]) => !g.getAttribute(name).array.length)) throw new Error('A part was already handed to the graphics card')
@@ -13,9 +15,14 @@ export function assemble(parts: [THREE.BufferGeometry, number][]): THREE.BufferG
     out.setAttribute(name, new THREE.BufferAttribute(all, a.itemSize, a.normalized))
   }
   const bone = new Uint8Array(total * 4), weight = new Uint8Array(total * 4), index: number[] = []; let base = 0
-  for (const [g, b] of parts) {
+  const P = out.getAttribute('position')
+  for (const [g, b, at] of parts) {
     const n = g.getAttribute('position').count, idx = g.getIndex()
-    for (let i = 0; i < n; i++) { bone[(base + i) * 4] = b; weight[(base + i) * 4] = 255 }
+    for (let i = 0; i < n; i++) {
+      const q = base + i; if (at) P.setXYZ(q, P.getX(q) + at.x, P.getY(q) + at.y, P.getZ(q) + at.z)
+      const [x, y, w] = typeof b === 'number' ? [b, 0, 0] : b(P.getX(q), P.getY(q), P.getZ(q)), k = Math.round(w * 255)
+      bone[q * 4] = x; weight[q * 4] = 255 - k; if (k) { bone[q * 4 + 1] = y; weight[q * 4 + 1] = k }
+    }
     for (let i = 0; i < (idx ? idx.count : n); i++) index.push(base + (idx ? idx.getX(i) : i))
     base += n
   }
@@ -30,13 +37,16 @@ export class Rig {
   private base = new THREE.Group()
   readonly mesh: THREE.SkinnedMesh
   readonly bones: THREE.Object3D[]
-  constructor(geo: THREE.BufferGeometry, material: THREE.Material, parents: number[], size: number, middle: number) {
+  /** `rest` is where each bone is in the model as it was built. */
+  constructor(geo: THREE.BufferGeometry, material: THREE.Material, parents: number[], rest: V3[], size: number, middle: number) {
     this.bones = parents.map(() => new THREE.Bone())
     parents.forEach((p, i) => (p < 0 ? this.base : this.bones[p]).add(this.bones[i]))
-    const still = new THREE.Matrix4(), skeleton = new THREE.Skeleton(this.bones as THREE.Bone[], parents.map(() => new THREE.Matrix4()))
+    const still = new THREE.Matrix4(), skeleton = new THREE.Skeleton(this.bones as THREE.Bone[], parents.map((_, i) => new THREE.Matrix4().makeTranslation(-rest[i].x, -rest[i].y, -rest[i].z)))
     this.mesh = ink(new THREE.SkinnedMesh(geo, material))
     for (const m of [this.mesh, this.mesh.children[0] as THREE.SkinnedMesh]) { m.bindMode = THREE.DetachedBindMode; m.bind(skeleton, still); m.boundingSphere = new THREE.Sphere(v3(0, middle, 0), size) }
   }
+  /** Another shape on the same bones. */
+  wear(geo: THREE.BufferGeometry) { letGo(geo); this.mesh.geometry = geo; (this.mesh.children[0] as THREE.Mesh).geometry = geo }
   /** Call after the bones have been posed. */
   done() { this.base.updateMatrixWorld(true) }
   dispose() { this.mesh.skeleton.dispose() }

@@ -1,22 +1,11 @@
 import type * as THREE from 'three'
 import type { PlanetDef } from '../data/planets'
 import { Kit } from './kit'
+import { mixHex } from './wild'
 
 type Colors = PlanetDef['colors']
-const mixHex = (a: number, b: number, k: number) => { const c = (s: number) => Math.round(((a >> s) & 255) + (((b >> s) & 255) - ((a >> s) & 255)) * k); return (c(16) << 16) | (c(8) << 8) | c(0) }
 const rock = { skin: 'rock', rough: 0.9 } as const, bark = { skin: 'bark', rough: 0.9 } as const
 
-/** Boulders one metre in radius, worn into ledges. Every one is flat enough on top to stand on. */
-export function buildRocks(c: Colors, planet: number): THREE.BufferGeometry[] {
-  return [0, 1, 2].map((n) => {
-    const k = new Kit(`rock-${planet}-${n}`), light = mixHex(c.rock, c.high, 0.38)
-    const ledge = (r: number, y: number, h: number, x: number, z: number, color: number) => { const seg = 7 + (n % 2), wob = Array.from({ length: seg }, () => 0.86 + k.r() * 0.26); k.paint(color, rock).lathe([[r * 0.9, y - h / 2], [r, y - h * 0.3], [r * 0.97, y + h * 0.28], [r * 0.86, y + h / 2]], seg, { at: [x, 0, z], rot: [0, k.r() * 6, (k.r() - 0.5) * 0.12], bend: (q) => { const i = Math.round((Math.atan2(q.z, q.x) / 6.2832 + 1) * seg) % seg; q.x *= wob[i]; q.z *= wob[i] } }) }
-    if (n === 0) { ledge(0.98, -0.45, 0.75, 0, 0, c.rock); ledge(0.93, 0.05, 0.42, 0.04, -0.03, light); ledge(0.78, 0.42, 0.42, -0.06, 0.04, c.rock); ledge(0.55, 0.76, 0.34, 0.03, 0, light) }
-    if (n === 1) k.paint(c.rock, rock).ball(1.02, 0.96, 0.98, { detail: 1, rough: 0.09, soft: false }).paint(light, rock).ball(0.6, 0.3, 0.56, { at: [0.12, 0.74, 0.05], detail: 1, rough: 0.08, soft: false }).paint(c.rock, rock).ball(0.42, 0.4, 0.4, { at: [-0.85, -0.42, 0.5], detail: 1, rough: 0.1, soft: false })
-    if (n === 2) { ledge(1.0, -0.35, 0.95, 0, 0, c.rock); ledge(0.8, 0.28, 0.5, 0.12, 0.05, light); ledge(0.86, 0.66, 0.28, 0.05, 0, mixHex(c.rock, 0x201018, 0.2)); ledge(0.5, 0.86, 0.24, -0.1, 0.05, light) }
-    return k.done()
-  })
-}
 /** Tall stacks far from anywhere. One metre wide and high, stretched to fit. */
 export function buildStack(c: Colors, planet: number) {
   const k = new Kit(`stack-${planet}`), light = mixHex(c.rock, c.high, 0.4), dark = mixHex(c.rock, 0x201018, 0.22); let y = -1, x = 0, z = 0
@@ -51,19 +40,4 @@ export function buildTrees(c: Colors, planet: number): THREE.BufferGeometry[] {
     }
     return k.done()
   })
-}
-
-/** Small things round your feet. They stop nobody. */
-export function buildLitter(c: Colors, planet: number): THREE.BufferGeometry[] {
-  const tuft = new Kit(`tuft-${planet}`), tone = planet ? 0xc0668a : 0xb79a3e, leaf = { skin: 'cloth', rough: 0.9, glow: -0.7 } as const
-  for (let i = 0; i < 9; i++) { const a = i * 0.7 + tuft.r() * 0.4, h = 0.3 + tuft.r() * 0.35, l = 0.12 + tuft.r() * 0.2; tuft.paint(i % 3 ? tone : mixHex(tone, 0xfff0a0, 0.35), leaf).plate([[-0.035, 0], [0.035, 0], [0.025, h * 0.6], [0, h]], 0.012, { at: [Math.cos(a) * 0.06, -0.04, Math.sin(a) * 0.06], rot: [0, -a + 1.57, 0], bend: (q) => { q.z += (q.y / h) ** 2 * l } }) }
-  const bones = new Kit(`stones-${planet}`)
-  for (let i = 0; i < 5; i++) { const a = i * 1.4 + bones.r(), d = 0.12 + bones.r() * 0.4, r = 0.07 + bones.r() * 0.14; bones.paint(i % 2 ? c.rock : mixHex(c.rock, c.high, 0.4), rock).ball(r, r * 0.7, r * 0.9, { at: [Math.cos(a) * d, r * 0.3, Math.sin(a) * d], detail: 0, rough: 0.12, soft: false }) }
-  const bush = new Kit(`bush-${planet}`)
-  if (planet === 0) { // paddle cactus with a flower
-    const g = { skin: 'flesh', rough: 0.7, glow: -0.3 } as const, paddle = (x: number, y: number, z: number, s: number, tilt: number, turn: number) => bush.paint(0x5f9a58, g).ball(0.17 * s, 0.25 * s, 0.065 * s, { at: [x, y, z], rot: [0, turn, tilt], detail: 1, rough: 0.05 })
-    paddle(0, 0.2, 0, 1.15, 0, 0.3); paddle(0.17, 0.5, 0.02, 0.9, -0.5, 0.3); paddle(-0.14, 0.52, 0, 0.8, 0.45, 0.4); paddle(0.05, 0.6, 0.06, 0.7, 0.1, 1.2); paddle(0.31, 0.78, 0.03, 0.6, -0.4, 0.2)
-    bush.paint(0xe8508a, { glow: 0.2 }); for (const [x, y] of [[-0.24, 0.72], [0.37, 0.94], [0.06, 0.8]]) bush.lathe([[0.01, 0], [0.055, 0.06], [0.04, 0.07], [0.001, 0.03]], 6, { at: [x, y, 0.04] })
-  } else bush.repeat(6, (i) => { const a = i * 1.05, h = 0.35 + bush.r() * 0.5; bush.paint(i % 2 ? 0x8fe0d8 : 0xd8a0f0, { rough: 0.25, glow: 0.18 }).lathe([[0.06, -0.05], [0.085, h * 0.55], [0.001, h]], 5, { at: [Math.cos(a) * 0.12, 0, Math.sin(a) * 0.12], rot: [Math.sin(a) * 0.45, a, -Math.cos(a) * 0.45] }) }) // glass spikes
-  return [tuft.done(), bones.done(), bush.done()]
 }

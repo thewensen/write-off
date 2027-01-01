@@ -9,6 +9,7 @@
     "trip": "node scripts/trip.mjs",
     "typecheck": "tsc --noEmit",
     "touch": "node scripts/touch.mjs",
+    "sculpt": "node scripts/sculpt.mjs",
     "visuals": "node scripts/visuals.mjs"
   },
   "keywords": [],

@@ -149,3 +149,45 @@ const BUILD: Partial<Record<Prop['kind'], Build>> = {
 export const built = (kind: Prop['kind']) => kind in BUILD
 /** Adds one building to a kit that already stands in the right place. */
 export function build(k: Kit, p: Prop, s: Signs) { BUILD[p.kind]!(k, p.half.x, p.half.y, p.half.z, s, p.tint) }
+
+/**
+ * What people leave against the things they use: barrels, sacks, tyres, tools. It stands so close to the solid box that nobody can walk where it is.
+ * It comes after the buildings and has its own dice, so their paint stays as it was.
+ */
+export function dress(k: Kit, p: Prop) {
+  const { x, y, z } = p.half, t = (n: number) => { const s = Math.sin(p.tint * 91.7 + x * 13 + n * 47.3) * 9631.7; return s - Math.floor(s) }, side = t(0) < 0.5 ? -1 : 1, G = -y + 0.33
+  const drum = (X: number, Z: number, c: number, lean = 0) => k.group({ at: [X, G, Z], rot: [lean, 0, lean * 0.6] }, () => k.paint(c, metal).lathe([[0.28, 0], [0.3, 0.02], [0.285, 0.05], [0.285, 0.28], [0.3, 0.3], [0.285, 0.32], [0.285, 0.56], [0.3, 0.58], [0.285, 0.6], [0.285, 0.84], [0.3, 0.87], [0.27, 0.88]], 11).paint(DARK, metal).cyl(0.05, 0.05, 0.03, 6, { at: [0.14, 0.89, 0] }))
+  const sack = (X: number, Y: number, Z: number, turn: number) => k.paint(0xb9a070, cloth).ball(0.32, 0.17, 0.22, { at: [X, G + Y, Z], rot: [0, turn, 0], detail: 1, rough: 0.06 })
+  const box = (X: number, Y: number, Z: number, s: number, c: number, turn: number) => k.group({ at: [X, G + Y + s / 2, Z], rot: [0, turn, 0] }, () => { k.paint(c, c === WOOD ? wood : metal).box(s, s, s * 0.8, { cut: 0.03 }).paint(DARK, metal).box(s * 1.04, s * 0.12, s * 0.84, { at: [0, s * 0.25, 0], cut: 0.01 }) })
+  const gas = (X: number, Z: number, c: number) => k.paint(c, metal).lathe([[0.1, 0], [0.13, 0.03], [0.13, 0.85], [0.09, 0.98], [0.04, 1.02], [0.04, 1.12]], 9, { at: [X, G, Z] }).paint(STEEL, metal).box(0.14, 0.05, 0.05, { at: [X, G + 1.13, Z] })
+  const tyre = (X: number, Y: number, Z: number, rot: [number, number, number]) => k.paint(0x2c282b, { rough: 0.9 }).lathe([[0.2, -0.1], [0.36, -0.12], [0.42, -0.06], [0.42, 0.06], [0.36, 0.12], [0.2, 0.1], [0.2, -0.1]], 11, { at: [X, G + Y, Z], rot })
+  if (p.kind === 'hut') {
+    const s = side * (x + 0.34); drum(s, z * 0.55, RED); drum(s, z * 0.55 - 0.64, TEAL); drum(s + side * 0.1, z * 0.55 - 1.3, YELLOW, 0.05)
+    gas(-side * (x + 0.2), -z * 0.1, 0xd8d0b8); gas(-side * (x + 0.2), -z * 0.1 + 0.3, RED); box(-side * (x + 0.36), 0, z * 0.5, 0.62, WOOD, 0.2); box(-side * (x + 0.36), 0.62, z * 0.5, 0.44, TEAL, -0.3); sack(-side * (x + 0.32), 0.12, z * 0.5 - 0.72, 1.4); sack(-side * (x + 0.34), 0.38, z * 0.5 - 0.7, 1.8)
+    // A shade over the front, on two poles, patched
+    const w = x * 0.95, X = x * 0.45
+    for (const a of [-1, 1]) k.paint(0x7a5a40, wood).tube([[X + a * w * 0.52, -y, z + 2.1], [X + a * w * 0.5, y * 0.58, z + 2.0]], 0.05, 5)
+    const cols = [0xc9572e, PALE]; for (let i = 0; i < 6; i++) k.paint(cols[i % 2], cloth).plate([[-w / 11.4, -1.12], [w / 11.4, -1.12], [w / 11.4, 1.12], [-w / 11.4, 1.12]], 0.03, { at: [X - w * 0.46 + (i * w * 0.92) / 5, y * 0.7, z + 1.02], rot: [1.45, 0, 0], bend: (q) => { q.z += Math.sin((q.y + 1.12) * 1.4) * 0.12 } })
+    k.paint(WOOD, wood).box(0.95, 0.07, 0.6, { at: [X, G + 0.72, z + 0.75], cut: 0.015 }); for (const a of [-1, 1]) k.box(0.06, 0.72, 0.5, { at: [X + a * 0.4, G + 0.36, z + 0.75], cut: 0.01 }); k.paint(PALE).cyl(0.05, 0.045, 0.11, 8, { at: [X - 0.2, G + 0.81, z + 0.7] }).paint(0x3f9f56, { rough: 0.2 }).lathe([[0.04, 0], [0.045, 0.16], [0.015, 0.22], [0.015, 0.29]], 7, { at: [X + 0.2, G + 0.76, z + 0.8] }).paint(DARK, metal).box(0.3, 0.2, 0.14, { at: [X + 0.02, G + 0.86, z + 0.6], rot: [0, 0.3, 0], cut: 0.02 }).paint(0xff8a3a, { glow: 0.8 }).box(0.12, 0.05, 0.02, { at: [X - 0.01, G + 0.9, z + 0.68], rot: [0, 0.3, 0], cut: 0.005 })
+    // Washing
+    const L = z * 1.5, lx = side * (x + 0.28), ly = y * 0.55; k.paint(0x1d1a1e).tube([[lx, ly, -L / 2], [lx, ly - 0.12, 0], [lx, ly, L / 2]], 0.014, 3); [0x6a8ab0, PALE, RED, 0x8a9a5a].forEach((c, i) => k.paint(c, cloth).plate([[-0.26, 0], [0.26, 0], [0.3, -0.62 - t(i) * 0.3], [-0.22, -0.7]], 0.025, { at: [lx, ly - 0.1, -L * 0.34 + i * L * 0.22], rot: [0, 1.57, 0.04 * (i - 1)] }))
+  } else if (p.kind === 'tower') {
+    for (let i = 0; i < 5; i++) { sack(x + 0.42, 0.1, -z + i * 0.56, 1.57); if (i < 4) sack(x + 0.42, 0.36, -z + 0.28 + i * 0.56, 1.57) }
+    drum(-x - 0.45, -z * 0.4, TEAL); drum(-x - 0.45, -z * 0.4 + 0.66, RED); box(-x - 0.45, 0, z * 0.75, 0.55, WOOD, 0.15); tyre(-x * 0.3, 0.4, -z - 0.42, [1.35, 0, 0]); tyre(x * 0.4, 0.1, -z - 0.5, [0, 0, 0]); tyre(x * 0.44, 0.34, -z - 0.48, [0.05, 0, 0.05])
+  } else if (p.kind === 'crate') {
+    const q = t(1); if (q < 0.34) { box(side * (x + 0.3), 0, z * 0.3, 0.52, WOOD, 0.25); box(side * (x + 0.28), 0.52, z * 0.34, 0.36, YELLOW, -0.2); gas(side * (x + 0.2), -z * 0.5, TEAL) } else if (q < 0.67) { drum(side * (x + 0.33), 0, q < 0.5 ? YELLOW : RED); sack(side * (x + 0.3), 0.1, z * 0.68, 1.3) } else { tyre(side * (x + 0.28), 0.38, 0.1, [0, 0, 1.3 * side]); sack(0, 0.1, z + 0.26, 0.2); sack(0.5, 0.1, z + 0.27, -0.1); sack(0.25, 0.35, z + 0.25, 0.1) }
+    // Forgotten on top
+    if (t(2) < 0.6) k.paint(0x8a5a34, cloth).box(0.5, 0.12, 0.32, { at: [-x * 0.3, y + 0.1, z * 0.3], rot: [0, 0.5, 0], cut: 0.03 }).paint(PALE).cyl(0.05, 0.045, 0.11, 8, { at: [x * 0.4, y + 0.1, -z * 0.2] })
+  } else if (p.kind === 'wall' && y < 2) {
+    const q = t(3); if (q < 0.5) { box(side * x * 0.5, 0, -z - 0.24, 0.46, q < 0.25 ? 0x5a6a48 : WOOD, 0.1); k.paint(0x5a6a48, metal).box(0.3, 0.2, 0.16, { at: [side * x * 0.5 - 0.5, G + 0.1, -z - 0.2], rot: [0, 0.3, 0], cut: 0.02 }) } else drum(side * x * 0.55, -z - 0.32, q < 0.75 ? TEAL : RUST)
+    k.paint(0x7a5a40, wood).tube([[-side * x * 0.4, G, -z - 0.42], [-side * x * 0.36, G + 1.35, -z - 0.05]], 0.025, 5).paint(STEEL, metal).plate([[-0.13, 0], [0.13, 0], [0.12, 0.26], [0, 0.34], [-0.12, 0.26]], 0.025, { at: [-side * x * 0.4, G + 0.3, -z - 0.36], rot: [0.27, 0, 3.14] })
+  }
+}
+/** A fire with stones round it, a pot over it and logs to sit on. y = 0 is the ground. */
+export function hearth(k: Kit) {
+  k.paint(0x6a6258, rock).repeat(9, (i) => { const a = i * 0.698; k.ball(0.16, 0.12, 0.14, { at: [Math.cos(a) * 0.55, 0.05, Math.sin(a) * 0.55], rot: [0, a, 0], detail: 1, rough: 0.12, soft: false }) }).paint(0x241c1e, { rough: 1 }).cyl(0.5, 0.5, 0.06, 12, { at: [0, 0.02, 0] })
+  k.paint(0x3a2620, { skin: 'bark', rough: 0.95 }).repeat(5, (i) => { const a = i * 1.257; k.tube([[Math.cos(a) * 0.4, 0.05, Math.sin(a) * 0.4], [0, 0.3, 0]], 0.05, 5) }).paint(0xff8a2a, { glow: 1.5 }).ball(0.2, 0.09, 0.2, { at: [0, 0.09, 0], detail: 1, rough: 0.2 })
+  k.paint(DARK, metal).repeat(3, (i) => { const a = i * 2.094 + 0.3; k.tube([[Math.cos(a) * 0.72, 0, Math.sin(a) * 0.72], [0, 1.25, 0]], 0.022, 4) }).tube([[0, 1.25, 0], [0, 0.85, 0]], 0.01, 4).lathe([[0.001, 0], [0.13, 0.02], [0.18, 0.12], [0.17, 0.22], [0.19, 0.23]], 11, { at: [0, 0.6, 0] })
+  for (const [a, l] of [[0.6, 1.5], [2.7, 1.2], [4.6, 1.3]]) k.group({ rot: [0, a, 0] }, () => k.paint(0x7a5238, { skin: 'bark', rough: 0.9 }).cyl(0.2, 0.18, l, 9, { at: [0, 0.16, 1.55], rot: [0, 0, 1.57] }).paint(0xd8ac70, wood).cyl(0.165, 0.165, 0.02, 9, { at: [l / 2 + 0.01, 0.16, 1.55], rot: [0, 0, 1.57] }))
+  k.paint(0x8a3a30, cloth).box(0.5, 0.05, 0.42, { at: [0.95, 0.38, 1.25], rot: [0.05, 0.6, 0], cut: 0.02 }).paint(PALE).cyl(0.05, 0.045, 0.11, 8, { at: [-0.9, 0.06, 0.9] }).paint(STEEL, metal).cyl(0.045, 0.045, 0.13, 8, { at: [0.3, 0.06, -1.1], rot: [1.5, 0.4, 0] })
+}

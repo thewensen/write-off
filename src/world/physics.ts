@@ -17,9 +17,15 @@ export class PlanetPhysics {
 
   constructor(readonly planet: Planet) {
     this.world = new RAPIER.World({ x: 0, y: 0, z: 0 })
+    const { ColliderDesc: C } = RAPIER
     for (const p of planet.props) {
-      const shape = p.kind === 'rock' ? RAPIER.ColliderDesc.ball(p.half.x * 0.92) : p.kind === 'stack' ? RAPIER.ColliderDesc.cylinder(p.half.y, p.half.x * 0.95) : RAPIER.ColliderDesc.cuboid(p.half.x, p.half.y, p.half.z)
-      this.world.createCollider(shape.setTranslation(p.pos.x, p.pos.y, p.pos.z).setRotation(p.quat))
+      if (p.soft) continue
+      const { x, y, z } = p.half, put = (c: RAPIER.ColliderDesc, at = p.pos) => this.world.createCollider(c.setTranslation(at.x, at.y, at.z).setRotation(p.quat))
+      if (p.kind === 'rock') put(C.ball(x * 0.92))
+      else if (p.kind === 'stack') put(C.cylinder(y, x * 0.95))
+      else if (p.kind === 'mesa') put(C.cylinder(y, x * 0.86))
+      else if (p.kind === 'arch') { const part = (c: RAPIER.ColliderDesc, a: number, b: number) => put(c, v3(a, b, 0).applyQuaternion(p.quat).add(p.pos)); part(C.cylinder(y, z * 0.86), -x * 0.76, 0); part(C.cylinder(y, z * 0.86), x * 0.76, 0); part(C.cuboid(x * 0.62, y * 0.17, z * 0.6), 0, y * 0.78) }
+      else put(C.cuboid(x, y, z))
     }
     // A capsule every walker borrows for its move. It is filtered out of all other queries.
     this.body = this.world.createCollider(RAPIER.ColliderDesc.capsule(0.5, 0.38).setCollisionGroups(0x0002_0001).setTranslation(0, 0, 0))

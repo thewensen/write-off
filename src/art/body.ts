@@ -1,0 +1,122 @@
+import type * as THREE from 'three'
+import { smooth, v3, type V3 } from '../core/math'
+import { bunch, Clay, drape } from './clay'
+import { Kit } from './kit'
+
+/** What everybody is built from, standing with their feet at 0 and looking along -z: faces, hands, trousers and boots. */
+export type P3 = [number, number, number]
+/** Bones, by number. */
+export const B = { torso: 0, head: 1, jaw: 2, lids: 3, left: 4, right: 5, legs: [[6, 7, 8], [9, 10, 11]], gun: 12, plate: 13 } as const
+export const PARENTS = [-1, 0, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, 0, 0]
+/** Which two bones a corner follows, and how much of it goes with the second. */
+export type Weigh = (x: number, y: number, z: number) => [number, number, number]
+export interface Body { parts: [THREE.BufferGeometry, number | Weigh][]; /** Height of the neck joint. */ neck: number }
+
+/** Knee and ankle are lengths: hip to knee, knee to ankle. */
+export const JOINTS = { hip: 0.93, knee: 0.44, ankle: 0.41, waist: 1.0, neck: 0.468, side: 0.095 }
+/** Where the moving parts of a face hang, measured from the neck joint, and how far an eyelid goes up. */
+export const FACE = { jaw: [0, 0.16, -0.01], eye: [0, 0.207, -0.0885], brow: [0.033, 0.2285, -0.0985], lift: 0.0125 } as const
+/** Where each bone sits when somebody just stands there. */
+export const rest = (neck: number): V3[] => { const { hip, knee, ankle, side, waist } = JOINTS, h = (f: readonly [number, number, number]) => v3(f[0], neck + f[1], f[2]), leg = (s: number) => [v3(s * side, hip, 0), v3(s * side, hip - knee, 0), v3(s * side, hip - knee - ankle, 0)]
+  return [v3(0, waist, 0), v3(0, neck, 0), h(FACE.jaw), h(FACE.eye), v3(-FACE.brow[0], neck + FACE.brow[1], FACE.brow[2]), h(FACE.brow), ...leg(-1), ...leg(1), v3(0, waist, 0), v3(0, waist, 0)] }
+
+/** Trousers bend at the hip and the knee, boots at the ankle. */
+export const legWeigh: Weigh = (x, y) => {
+  const [t, s, f] = B.legs[x < 0 ? 0 : 1], { hip, knee, ankle } = JOINTS
+  if (y > hip - 0.2) return [t, B.torso, Math.max(smooth(hip - 0.1, hip + 0.05, y), 0.5 * smooth(0.03, 0, Math.abs(x)) * smooth(hip - 0.2, hip - 0.08, y))]
+  if (y > hip - knee - 0.15) return [s, t, smooth(hip - knee - 0.055, hip - knee + 0.055, y)]
+  return [f, s, smooth(hip - knee - ankle - 0.02, hip - knee - ankle + 0.06, y)]
+}
+/** A long coat swings half with the legs. */
+export const coatWeigh: Weigh = (x, y) => [B.torso, B.legs[x < 0 ? 0 : 1][0], 0.62 * smooth(1.0, 0.72, y) * smooth(0.0, 0.07, Math.abs(x))]
+const faceWeigh: Weigh = (_x, y, z) => [B.head, B.jaw, smooth(0.1385, 0.1335, y) * smooth(0.035, -0.035, z) * smooth(0.055, 0.085, y)]
+/** The same, for a body whose neck joint is at `neck`. */
+const up = (w: Weigh, neck: number): Weigh => (x, y, z) => w(x, y - neck, z)
+
+export interface Looks {
+  skin: number; lips: number; brow: number; eye: number
+  /** About 1 each: width of the jaw, size of the nose, fullness of lips and cheeks, weight of the brow. Age draws lines. */
+  jaw?: number; nose?: number; full?: number; ridge?: number; age?: number; crooked?: number
+  /** Eyes: how wide open. */
+  open?: number
+  /** Leave out what a mask covers. */
+  mask?: 'all' | 'half'
+}
+const flesh = { skin: 'flesh', rough: 0.6, glow: -0.35 } as const, hairy = { skin: 'bark', rough: 0.9 } as const
+
+/** A head with a real skull under it: brow, sockets, cheekbones, a nose with wings, lips that part. `dress` adds hair and hats, in the head's own measure. */
+export function buildHead(name: string, neck: number, l: Looks, dress: (h: Kit) => void, fine = 1): Body['parts'] {
+  const h = new Kit(name + '-head'), jaw = l.jaw ?? 1, nose = l.nose ?? 1, full = l.full ?? 1, ridge = l.ridge ?? 1, age = l.age ?? 0, off = l.crooked ?? 0, out: Body['parts'] = [], put = (k: Kit, w: number | Weigh) => { if (k.size) out.push([k.done(), w]) }
+  const at = { at: [0, neck, 0] as P3 }
+  const c = new Clay(0.0078 * fine)
+  c.ball([0, 0.236, 0.014], [0.0745, 0.084, 0.094]).ball([0, 0.172, -0.016], [0.0585, 0.078, 0.074], { k: 0.03 })
+    .ball([0.033 * jaw, 0.121, -0.018], [0.029, 0.026, 0.05], { k: 0.022, both: true }).ball([0, 0.102, -0.071], [0.021 * jaw + 0.003, 0.0165, 0.017], { k: 0.022 })
+    .ball([0.044, 0.178, -0.057], [0.0215, 0.019, 0.023], { k: 0.03, both: true }).ball([0.046, 0.15, -0.045], [0.014, 0.026, 0.024], { k: 0.026, both: true })
+    .limb([[0.0, 0.2275, -0.0935], [0.03, 0.2315, -0.0915], [0.053, 0.223, -0.066]], [0.0085 * ridge, 0.0098 * ridge, 0.0055], { k: 0.014, both: true })
+    .ball([0.0325, 0.2055, -0.1], [0.0195, 0.0125, 0.0165], { k: 0.012, cut: true, both: true })
+    .limb([[0, -0.07, 0.016], [0, 0.03, 0.01], [0, 0.13, 0.012]], [0.066, 0.056, 0.05], { k: 0.022, deep: 1.05 })
+    .limb([[0.046, 0.15, 0.016], [0.032, 0.05, -0.02], [0.014, -0.03, -0.042]], [0.01, 0.0115, 0.01], { k: 0.016, both: true })
+  if (l.mask !== 'half') {
+    c.limb([[0, 0.219, -0.0915], [off * 0.5, 0.196, -0.105 - 0.004 * nose], [off, 0.175, -0.112 - 0.007 * nose]], [0.0075, 0.0085 * nose, 0.0115 * nose], { k: 0.01 }).ball([off + 0.0115 * nose, 0.1695, -0.105], [0.0088 * nose, 0.0078 * nose, 0.011], { k: 0.006 }).ball([off - 0.0115 * nose, 0.1695, -0.105], [0.0088 * nose, 0.0078 * nose, 0.011], { k: 0.006 })
+      .limb([[0, 0.1415, -0.0935], [0.015, 0.1408, -0.0895], [0.0305, 0.1368, -0.077]], [0.0052 * full, 0.0056 * full, 0.0032], { k: 0.008, both: true }).limb([[0, 0.1292, -0.0915], [0.0145, 0.13, -0.0875], [0.029, 0.1352, -0.0765]], [0.0072 * full, 0.0064 * full, 0.003], { k: 0.008, both: true })
+      .ball([0, 0.1165, -0.0925], [0.016, 0.005, 0.008], { k: 0.01, cut: true })
+    if (age) c.limb([[0.019, 0.17, -0.099], [0.032, 0.15, -0.088], [0.036, 0.133, -0.074]], 0.0032 + 0.001 * age, { k: 0.006, cut: true, both: true }).limb([[0.02, 0.1935, -0.0955], [0.036, 0.1895, -0.0885]], 0.003, { k: 0.005, cut: true, both: true }).ball([0.042, 0.142, -0.052], [0.016, 0.018, 0.02], { k: 0.014, both: true })
+  }
+  if (l.mask !== 'all') c.limb([[0.0735, 0.158, 0.0], [0.083, 0.178, 0.013], [0.084, 0.204, 0.016], [0.077, 0.208, 0.001]], [0.0055, 0.0068, 0.0075, 0.0055], { k: 0.007, both: true })
+  const lip = v3(((l.lips >> 16) & 255) / 255, ((l.lips >> 8) & 255) / 255, (l.lips & 255) / 255)
+  h.paint(l.skin, flesh).group(at, () => h.clay(c, { tint: (q, n, col) => {
+    if (l.mask !== 'half' && q.z < -0.07 && Math.abs(q.x) < 0.033) { // lips, and the dark between them
+      const d = Math.abs(q.y - 0.1355 - q.x * q.x * 2), w = 1 - Math.abs(q.x) / 0.0345, near = smooth(0.0135 * full, 0.0105 * full, d) * smooth(0, 0.25, w); col.lerp(col.clone().setRGB(lip.x ** 2.2, lip.y ** 2.2, lip.z ** 2.2), near * 0.8); col.multiplyScalar(1 - 0.8 * smooth(0.0042, 0.0016, d) * smooth(0, 0.15, w)) }
+    const rosy = smooth(0.03, 0.005, Math.hypot(q.x - Math.sign(q.x) * 0.047, q.y - 0.172, (q.z + 0.07) * 0.6)) + smooth(0.026, 0.006, Math.hypot(q.x - off, q.y - 0.171, q.z + 0.118)); col.r *= 1 + rosy * 0.14; col.g *= 1 - rosy * 0.1; col.b *= 1 - rosy * 0.08
+    if (n.y < -0.35 && q.y < 0.12) col.multiplyScalar(0.8)
+  } }))
+  if (l.mask !== 'all') put(h, up(faceWeigh, neck)); else put(h, B.head)
+  const d = new Kit(name + '-dress'); d.group(at, () => dress(d)); put(d, B.head)
+  if (!l.mask) {
+    const e = new Kit(name + '-eyes'), lids = new Kit(name + '-lids'), open = l.open ?? 1
+    e.group(at, () => { for (const s of [-1, 1]) e.paint(0xf4ead8, { rough: 0.25 }).ball(0.0142, 0.0098 * open, 0.0095, { at: [s * 0.0325, 0.2055, -0.0865], detail: 2 }).paint(l.eye, { rough: 0.2, glow: 0.05 }).ball(0.0066, 0.0066, 0.003, { at: [s * 0.0318, 0.206, -0.0947], detail: 1 }).paint(0x0c0808, { rough: 0.15 }).ball(0.0034, 0.0036, 0.002, { at: [s * 0.0318, 0.206, -0.0973], detail: 1 }).paint(0xffffff, { glow: 0.6 }).ball(0.0013, 0.0013, 0.001, { at: [s * 0.0318 - 0.0022, 0.2084, -0.0985], detail: 0 })
+      e.paint(0x1c1012, { rough: 0.9 }); for (const s of [-1, 1]) e.tube([[s * 0.018, 0.2075, -0.0915], [s * 0.0265, 0.2145 + 0.002 * open, -0.0955], [s * 0.038, 0.2145 + 0.0015 * open, -0.0935], [s * 0.0475, 0.2065, -0.0835]], [0.0009, 0.0019, 0.0021, 0.001], 5) })
+    lids.paint(l.skin, flesh); for (const s of [-1, 1]) lids.ball(0.0158, 0.0098 * open, 0.0105, { at: [s * 0.0325, neck + FACE.eye[1] + 0.001, -0.0865], detail: 2 })
+    put(e, B.head); put(lids, B.lids)
+  }
+  if (!l.mask) for (const s of [-1, 1]) { const b = new Kit(name + '-brow' + s); b.paint(l.brow, hairy).tube([[s * 0.014, neck + 0.2265, -0.1035], [s * 0.03, neck + 0.2345, -0.1035], [s * 0.05, neck + 0.2285, -0.082]], [0.0042 * ridge, 0.0052 * ridge, 0.0022], 6); put(b, s < 0 ? B.left : B.right) }
+  return out
+}
+/** Hair in locks that run back from the forehead. */
+export function locks(h: Kit, color: number, c: Clay, count = 26, deep = 0.004) {
+  h.paint(color, hairy).clay(c.fold((x, y, z) => { const a = Math.atan2(x, 0.02 - z) + Math.sin(y * 34) * 0.1; return (Math.abs(Math.sin(a * count * 0.5 + Math.sin(y * 50 + a * 3) * 0.5)) - 0.5) * deep * 2 }), { tint: (q, _n, col) => col.multiplyScalar(0.82 + 0.3 * Math.abs(Math.sin(Math.atan2(q.x, 0.02 - q.z) * count * 0.5 + Math.sin(q.y * 50) * 0.5))) })
+}
+
+/** A glove or a bare hand closed round something: a palm and fingers, each a row of knuckles. */
+export function hand(k: Kit, palm: { at: P3; half: P3; rot: P3 }, fingers: P3[][], thick: number, fine = 1) {
+  const c = new Clay(0.0085 * fine).block(palm.at, palm.half, { rot: palm.rot, round: 0.014 })
+  for (const f of fingers) { c.limb(f, f.map((_, i) => thick * (1 - i * 0.07)), { k: 0.006 }); c.ball(f[0], thick * 1.18, { k: 0.008 }) }
+  return k.clay(c)
+}
+
+const dust = v3(0.62, 0.45, 0.26)
+/** Dirt that has climbed up from the ground. */
+export const grime = (from: number, to: number, much = 0.5) => (q: V3, _n: V3, c: THREE.Color) => { const k = smooth(to, from, q.y + Math.sin(q.x * 31 + q.z * 23) * 0.03) * much; c.r += (dust.x - c.r) * k; c.g += (dust.y - c.g) * k; c.b += (dust.z - c.b) * k }
+
+/** Trousers as one piece of cloth from belt to boot, bunched at the knee and stacked on the boot. `w` is how heavy the legs are. */
+export function trousers(k: Kit, w = 1, fine = 1, tucked = true) {
+  const s = JOINTS.side, knee = JOINTS.hip - JOINTS.knee, both = true, end = tucked ? 0.22 : 0.07
+  const c = new Clay(0.0185 * fine).ball([0, 0.955, 0.004], [0.158 * w, 0.1, 0.116 * w]).ball([0.07, 0.925, 0.052], [0.078 * w, 0.085, 0.072 * w], { k: 0.04, both })
+    .limb([[s, 0.91, 0], [s + 0.006, 0.72, -0.006], [s, knee + 0.03, -0.004]], [0.093 * w, 0.084 * w, 0.067 * w], { k: 0.035, both })
+    .limb([[s, knee + 0.02, -0.002], [s + 0.002, 0.35, 0.014], [s, end, 0.006]], [0.068 * w, 0.071 * w, (tucked ? 0.062 : 0.07) * w], { k: 0.03, both }).ball([s, knee + 0.008, -0.03], [0.05 * w, 0.055, 0.045], { k: 0.03, both })
+    .block([s + 0.082 * w, 0.68, 0.0], [0.022, 0.068, 0.055], { k: 0.012, round: 0.012, both, rot: [0, 0, 0.03] }).block([s + 0.09 * w, 0.737, 0.0], [0.022, 0.018, 0.058], { k: 0.006, round: 0.008, both })
+  for (const q of [-s, s]) c.fold(bunch(v3(q, knee - 0.01, 0.02), v3(0, 1, 0.1), 0.15, 0.052, 0.011)).fold(bunch(v3(q, end + 0.05, 0), v3(0.1, 1, 0), 0.12, 0.045, 0.011)).fold(bunch(v3(q * 0.7, 0.86, -0.05), v3(q * 6, 1, 0), 0.13, 0.05, 0.008))
+  return k.clay(c, { tint: grime(0.1, 0.62, 0.55) })
+}
+/** Boots with a toe cap, a heel, a sole with tread and laces. */
+export function boots(k: Kit, leather: number, sole: number, lace: number, high = 0.27, fine = 1) {
+  const s = JOINTS.side, both = true, c = new Clay(0.0135 * fine).limb([[s, high, 0.004], [s, 0.17, 0.006], [s, 0.1, 0.008]], [0.064, 0.055, 0.053], { k: 0.02, both }).limb([[s, 0.062, 0.022], [s, 0.055, -0.075], [s, 0.044, -0.145]], [0.053, 0.047, 0.043], { k: 0.03, both }).ball([s, 0.052, -0.158], [0.05, 0.042, 0.042], { k: 0.01, both }).limb([[s, high - 0.01, 0.004], [s, high + 0.004, 0.004]], 0.071, { k: 0.008, both }).block([s, -0.03, -0.05], [0.12, 0.052, 0.3], { cut: true, k: 0.004, round: 0.002, both })
+  for (const q of [-s, s]) c.fold(bunch(v3(q, 0.13, -0.03), v3(0, 1, -0.4), 0.09, 0.034, 0.006))
+  k.paint(leather, { skin: 'cloth', rough: 0.55 }).clay(c, { tint: grime(0.0, 0.2, 0.5) })
+  for (const q of [-s, s]) {
+    k.paint(sole, { rough: 0.9 }).loft([[-0.0, 0.052, 0.13, q, -0.065], [0.006, 0.056, 0.138, q, -0.065], [0.024, 0.055, 0.137, q, -0.065], [0.03, 0.05, 0.13, q, -0.064]], 14, { square: 2.7 }).box(0.098, 0.03, 0.075, { at: [q, 0.01, 0.035], cut: 0.006 })
+    k.paint(lace, { rough: 0.8 }).repeat(4, (i) => { const y = 0.118 + i * 0.03, z = -0.062 + i * 0.006 + (i === 0 ? -0.022 : 0); k.tube([[q - 0.026, y + 0.006, z + 0.008], [q, y, z - 0.006], [q + 0.026, y - 0.006, z + 0.008]], 0.0042, 5) })
+  }
+  return k
+}
+export { drape }
