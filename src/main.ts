@@ -11,7 +11,7 @@ import { roll } from './sim/loot'
 import { Bot } from './sim/bot'
 import { Game, TICK } from './sim/game'
 import type { Input } from './sim/input'
-import { fillIcons } from './ui/icons'
+import { fillIcons, photographer } from './ui/icons'
 import { ACTIONS, keyName, Keys } from './ui/keys'
 import { Controls } from './ui/controls'
 import { GunScreen } from './ui/guns'
@@ -30,6 +30,7 @@ async function boot() {
   await initPhysics()
   const game = new Game(), canvas = $<HTMLCanvasElement>('view')
   const view = new View(game, canvas), hud = new Hud(game, view), sound = new Sound(), voices = new Voices(sound, game.talk), controls = new Controls(canvas, $('touch'))
+  photographer((l) => view.gunPicture(l))
   view.resize(); addEventListener('resize', () => view.resize())
 
   // Settings, remembered in this browser.

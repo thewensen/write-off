@@ -3,7 +3,7 @@ import { SLOTS } from '../data/tuning'
 import type { Game } from '../sim/game'
 import { SLOTS_OF, build, dps, partOf, repair, worth, type Recipe } from '../sim/loot'
 import { $ } from './hud'
-import { gunIcon } from './icons'
+import { gunPicture } from './icons'
 
 const TYPE = { pistol: 'pistol', shotgun: 'shotgun', rifle: 'rifle', launcher: 'launcher' }
 const row = (name: string, now: number, was: number | null, show: (n: number) => string, less = false) => {
@@ -37,7 +37,7 @@ export class GunScreen {
   private item(r: Recipe | undefined, where: 'hand' | 'pack', i: number) {
     const b = document.createElement('button'), q = r && RARITIES[r.rarity]
     b.className = 'gunItem' + (this.at.where === where && this.at.i === i ? ' on' : ''); b.disabled = !r
-    b.innerHTML = r ? `${gunIcon(r.type)}<b>${r.name}</b><small>${q!.mark} ${r.type}, level ${r.level}</small>` : '<small>Empty hand</small>'
+    b.innerHTML = r ? `${gunPicture(build(r).look!)}<b>${r.name}</b><small>${q!.mark} ${r.type}, level ${r.level}</small>` : '<small>Empty hand</small>'
     if (q) b.style.setProperty('--q', q.css)
     b.onclick = () => { this.at = { where, i }; this.draw() }
     return b
@@ -55,7 +55,7 @@ export class GunScreen {
     this.onto = Math.min(this.onto, own.length - 1)
     if (this.at.where === 'pack') {
       const same = own.findIndex((o) => o.type === r.type)
-      $('gunsCard').innerHTML = card(r, own[same < 0 ? p.slot : same] ?? own[0])
+      $('gunsCard').innerHTML = shown(r, own[same < 0 ? p.slot : same] ?? own[0])
       for (let i = 0; i < Math.min(3, own.length + 1); i++) acts.push(this.act(own[i] ? `Swap with ${own[i].name}` : 'Carry it', () => { g.equip(this.at.i, i); this.at = { where: 'hand', i } }))
       if (this.bench) {
         const head = document.createElement('p'); head.textContent = 'Or break it up. One part goes onto a gun you keep, which comes up to its level. This one is gone.'; acts.push(head)
@@ -65,11 +65,12 @@ export class GunScreen {
       }
       acts.push(this.act(`Sell for ${worth(r)}`, () => g.sell(this.at.i), true))
     } else {
-      $('gunsCard').innerHTML = card(r)
+      $('gunsCard').innerHTML = shown(r)
       if (this.bench) acts.push(this.act(`Buy a sealed crate for ${g.cratePrice}`, () => g.buyCrate(), true, g.cash < g.cratePrice))
       else { const t = document.createElement('p'); t.textContent = 'Odalys can move parts between guns at her bench.'; acts.push(t) }
     }
     $('gunsActs').replaceChildren(...acts)
   }
 }
+const shown = (r: Recipe, old?: Recipe) => card(r, old).replace('</header>', `</header>${gunPicture(build(r).look!)}`)
 const change = (a: Recipe, b: Recipe) => { const k = dps(build(b)) / dps(build(a)) - 1; return Math.abs(k) < 0.02 ? 'same damage' : `${k > 0 ? '+' : '−'}${Math.round(Math.abs(k) * 100)}% damage` }

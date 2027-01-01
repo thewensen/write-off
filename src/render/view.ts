@@ -2,7 +2,7 @@ import { FAR, NEAR, REACH } from './shadow'
 import * as THREE from 'three'
 import { anyTangent, clamp, damp, flatten, frame, lerp, smooth, v3, Y, type V3 } from '../core/math'
 import { makeRng } from '../core/rng'
-import { SHIP, type GunId } from '../data/tuning'
+import { SHIP, type GunId, type GunLook } from '../data/tuning'
 import type { Game, GameEvent, Thrown } from '../sim/game'
 import { issue, type Held, type Loot } from '../sim/player'
 import { Bailiff, Burrower, Notary } from '../sim/foes'
@@ -617,6 +617,21 @@ export class View {
     }
     for (const k in this.arms) this.arms[k].g.visible = k === key
     return this.arms[key]
+  }
+  /** A picture of a gun on its side, for the gun screen. */
+  gunPicture(look: GunLook): string {
+    const W = 768, H = 320, r = this.renderer, s = new THREE.Scene(), g = new THREE.Group(), p = buildGun(look), sun = new THREE.DirectionalLight(0xffe2b8, 5.5), back = new THREE.DirectionalLight(0x9fc4d8, 2.4)
+    for (const [i, [geo, at]] of ([[p.frame, [0, 0, 0]], [p.slide, p.slideAt], [p.mag, p.magAt], [p.stock, [0, 0, 0]]] as const).entries()) { if (!geo) continue; const m = ink(new THREE.Mesh(geo, stuff), false); fitOut(m, p.marks[i]); m.position.set(at[0], at[1], at[2]); g.add(m) }
+    g.traverse((o) => o.layers.enable(0)); s.add(g, sun, back, new THREE.HemisphereLight(0xfff0dc, 0x6b5a48, 2.6)); sun.position.set(3, 4, -2); back.position.set(1, 1, 4); s.environment = this.scene.environment; s.environmentIntensity = this.scene.environmentIntensity
+    const box = new THREE.Box3().setFromObject(g), mid = box.getCenter(v3()), size = box.getSize(v3()), cam = new THREE.PerspectiveCamera(14, W / H, 0.05, 50), t = Math.tan((7 * Math.PI) / 180)
+    cam.position.set(Math.max(size.y / 2, (size.z / 2) * (H / W)) * 1.08 / t + size.x / 2, 0, 0).add(mid); cam.position.y += size.y * 0.5; cam.lookAt(mid)
+    const to = new THREE.WebGLRenderTarget(W, H), was = r.getRenderTarget(), ground = r.getClearColor(new THREE.Color()), clear = r.getClearAlpha(), px = new Uint8Array(W * H * 4)
+    r.setRenderTarget(to); r.setClearColor(0, 0); r.clear(); r.render(s, cam); r.readRenderTargetPixels(to, 0, 0, W, H, px); r.setRenderTarget(was); r.setClearColor(ground, clear)
+    to.dispose(); sun.dispose(); back.dispose(); for (const geo of [p.frame, p.slide, p.mag, p.stock]) geo?.dispose(); g.traverse((o) => { if (o instanceof THREE.InstancedMesh) o.dispose() })
+    const full = document.createElement('canvas'), c = document.createElement('canvas'); full.width = W; full.height = H; c.width = W / 2; c.height = H / 2
+    const q = full.getContext('2d')!, im = q.createImageData(W, H)
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const a = ((H - 1 - y) * W + x) * 4, b = (y * W + x) * 4; for (let k = 0; k < 3; k++) im.data[b + k] = 255 * Math.pow(px[a + k] / 255, 1 / 2.2); im.data[b + 3] = px[a + 3] }
+    q.putImageData(im, 0, 0); c.getContext('2d')!.drawImage(full, 0, 0, W / 2, H / 2); return c.toDataURL()
   }
   private lootMesh(l: Loot, crew: number) {
     return ink(new THREE.Mesh(l.what === 'door' ? door(crew) : l.what === 'plate' ? plate(crew) : arm(STOLEN[l.gun!.id as GunId] ?? 0, crew), stuff))

@@ -23,11 +23,11 @@ export const BOUNCE = { range: 20, damage: 0.8 }
 export interface Rarity { name: string; mark: string; color: number; css: string; odds: number; damage: number }
 /** The mark says it without colour. */
 export const RARITIES: Rarity[] = [
-  { name: 'Common', mark: '●', color: 0xd8d4c8, css: '#e8e4d8', odds: 60, damage: 1 },
-  { name: 'Uncommon', mark: '●●', color: 0x6fd06a, css: '#8fe08a', odds: 25, damage: 1.09 },
-  { name: 'Rare', mark: '●●●', color: 0x4aa8ff, css: '#7cc0ff', odds: 11, damage: 1.18 },
-  { name: 'Epic', mark: '●●●●', color: 0xc070ff, css: '#d49aff', odds: 3.4, damage: 1.28 },
-  { name: 'Legendary', mark: '★', color: 0xffa020, css: '#ffb648', odds: 0.6, damage: 1.32 },
+  { name: 'Common', mark: '●', color: 0xd8d4c8, css: '#cfc7b4', odds: 60, damage: 1 },
+  { name: 'Uncommon', mark: '●●', color: 0x6fd06a, css: '#93bf80', odds: 25, damage: 1.09 },
+  { name: 'Rare', mark: '●●●', color: 0x4aa8ff, css: '#84aed2', odds: 11, damage: 1.18 },
+  { name: 'Epic', mark: '●●●●', color: 0xc070ff, css: '#b893cf', odds: 3.4, damage: 1.28 },
+  { name: 'Legendary', mark: '★', color: 0xffa020, css: '#e8a445', odds: 0.6, damage: 1.32 },
 ]
 /** Where a gun comes from shifts the odds. Each number multiplies one rarity. */
 export const LUCK = { ground: [1, 1, 1, 1, 1], chest: [0.45, 1.1, 1.8, 2.4, 2.6], named: [0, 0.6, 2, 4, 8], prize: [0.1, 1, 2.2, 3.2, 3.6] }
