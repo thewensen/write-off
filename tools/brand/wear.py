@@ -1,5 +1,6 @@
 """Paints the worn surfaces of the interface: chipped paint, scuffed steel, stained paper, and the weathered logo.
-Usage: python3 tools/brand/wear.py <logo picture with a clear ground, from logo.svg>   (needs numpy and Pillow)"""
+Usage: python3 tools/brand/wear.py <logo picture with a clear ground, from logo.svg>   (needs numpy and Pillow)
+The app icons in brand/ are the clean ones from logo.mjs with wear.webp laid on top, once: redraw them with logo.mjs before doing it again."""
 import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
