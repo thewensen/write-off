@@ -25,15 +25,29 @@ export class Sight {
     this.planes = []; side(right, x, 1); side(right, x, -1); side(top, y, 1); side(top, y, -1)
   }
   private inside(p: V3, r: number) { for (const { n, d } of this.planes) if (n.dot(p) + d < -r) return false; return true }
-  /** 2: on screen. 1: only its shadow or its reflection is. 0: neither. */
+  /** 3: on screen. 2: only its reflection is, and maybe its shadow. 1: only its shadow. 0: none of them. */
   sees(s: THREE.Sphere) {
-    if (this.inside(s.center, s.radius)) return 2
-    if (this.sun) { const d = tmp.subVectors(s.center, this.sun.at); d.addScaledVector(this.sun.dir, -d.dot(this.sun.dir)); if (d.length() < this.sun.reach + s.radius + 1) return 1 }
-    if (this.water) { const { up, level } = this.water; tmp.copy(s.center).addScaledVector(up, -2 * (s.center.dot(up) - level)); if (this.inside(tmp, s.radius + 1)) return 1 }
+    if (this.inside(s.center, s.radius)) return 3
+    if (this.water && this.inside(this.flip(s.center), s.radius + 1)) return 2
+    if (this.shades(s)) return 1
     return 0
   }
+  /** The same place, upside down in the water. */
+  private flip(p: V3) { const { up, level } = this.water!; return tmp.copy(p).addScaledVector(up, -2 * (p.dot(up) - level)) }
+  /** Does its shadow, all the way along the light, cross anything in view or in the reflection? Things behind you with the sun in front throw theirs where nobody looks. */
+  shades(s: THREE.Sphere) {
+    if (!this.sun) return false
+    const { at, dir, reach } = this.sun, d = tmp.subVectors(s.center, at); d.addScaledVector(dir, -d.dot(dir)); if (d.length() >= reach + s.radius + 1) return false
+    if (this.swept(s.center, dir, s.radius)) return true
+    if (!this.water) return false
+    const p = this.flip(s.center); return this.swept(p, mirrored.copy(dir).addScaledVector(this.water.up, -2 * dir.dot(this.water.up)), s.radius + 1)
+  }
+  /** Could a ball pushed away from the sun for `LONG` metres touch the view? */
+  private swept(p: V3, dir: V3, r: number) { for (const { n, d } of this.planes) if (n.dot(p) + d + Math.max(0, -n.dot(dir) * LONG) < -r) return false; return true }
 }
-const tmp = v3()
+/** As long as a shadow gets inside the round piece of ground that has them. */
+const LONG = 120
+const tmp = v3(), mirrored = v3()
 
 /** Is a ball behind the curve of a planet? `top` is how far its highest point is from the middle of the planet, if you know better. The water level is the biggest ball the ground can't dip under, so nothing in sight is ever lost. */
 export function sunk(eye: V3, at: V3, r: number, sea: number, top = at.length() + r) {

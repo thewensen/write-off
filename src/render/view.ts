@@ -55,14 +55,14 @@ class Flock {
   readonly mesh: THREE.InstancedMesh
   private line: THREE.InstancedMesh
   private list: Copy[] = []; private lined = 0; private turn = -1
-  /** How many are on screen, and how many when those that only throw a shadow or a reflection into it are counted too. */
-  private shown = 0; private all = 0
+  /** How many are on screen, and how many when those only seen in the water are counted too, and then those that only throw a shadow into it. */
+  private shown = 0; private wet = 0; private all = 0
   constructor(geo: THREE.BufferGeometry, private most: number, shadow = true) {
     this.mesh = ink(new THREE.InstancedMesh(geo, stuff, most), shadow)
     this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.count = 0
     this.line = this.mesh.children[0] as THREE.InstancedMesh
     // One list serves every picture: those on screen come first, so each picture only needs to know where to stop.
-    this.mesh.onBeforeRender = (_r, _s, cam) => { this.mesh.count = cam.layers.isEnabled(1) ? this.shown : this.all }
+    this.mesh.onBeforeRender = (_r, _s, cam) => { this.mesh.count = cam.layers.isEnabled(1) ? this.shown : this.wet }
     this.mesh.onBeforeShadow = () => { this.mesh.count = this.all }
   }
   get size() { return this.list.length }
@@ -76,9 +76,10 @@ class Flock {
   cull(sight: Sight) {
     if (this.turn === sight.turn || !this.mesh.visible && !this.list.length) return
     this.turn = sight.turn
-    const rest: Copy[] = [], { mesh } = this; let n = 0, k = 0
-    for (const c of this.list) { const s = sight.sees(c.ball!); if (s === 2) { mesh.setMatrixAt(n++, c.m); if (c.d < this.lined) k = n } else if (s) rest.push(c) }
-    this.shown = n; for (const c of rest) mesh.setMatrixAt(n++, c.m)
+    const wet: Copy[] = [], rest: Copy[] = [], { mesh } = this; let n = 0, k = 0
+    for (const c of this.list) { const s = sight.sees(c.ball!); if (s === 3) { mesh.setMatrixAt(n++, c.m); if (c.d < this.lined) k = n } else if (s) (s === 2 ? wet : rest).push(c) }
+    this.shown = n; for (const c of wet) mesh.setMatrixAt(n++, c.m)
+    this.wet = n; for (const c of rest) mesh.setMatrixAt(n++, c.m)
     this.all = mesh.count = n; this.line.count = k; this.line.visible = k > 0
     mesh.instanceMatrix.clearUpdateRanges(); if (n) { mesh.instanceMatrix.addUpdateRange(0, n * 16); mesh.instanceMatrix.needsUpdate = true }
   }
@@ -346,7 +347,10 @@ class PlanetView {
     this.bolt(l)
   }
 
-  cull(sight: Sight) { if (this.near.visible) { for (const w of this.wild) { w.near.cull(sight); w.far?.cull(sight) } for (const l of this.litter) { l.near.cull(sight); l.far.cull(sight) } for (const b of this.bits) b.cull(sight) } }
+  cull(sight: Sight) { if (this.near.visible) { for (const w of this.wild) { w.near.cull(sight); w.far?.cull(sight) } for (const l of this.litter) { l.near.cull(sight); l.far.cull(sight) } for (const b of this.bits) b.cull(sight); this.dim(sight) } }
+  private turn = -1
+  /** Camps whose shadow falls out of sight are left out of the shadow picture. */
+  private dim(sight: Sight) { if (this.turn === sight.turn) return; this.turn = sight.turn; for (const m of this.camps) { m.userData.casts ??= m.castShadow; if (m.userData.casts) { const b = m.geometry.boundingSphere!; BALL.set(b.center, b.radius); BALL.center.add(m.position); m.castShadow = sight.shades(BALL) } } }
 
   /** Free everything that was made for this planet alone. */
   dispose() { this.fauna?.dispose(); this.root.removeFromParent(); this.root.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.InstancedMesh) { o.geometry.dispose(); if (o instanceof THREE.InstancedMesh) o.dispose() } }) }
@@ -377,6 +381,7 @@ class PlanetView {
   }
 }
 
+const BALL = new THREE.Sphere()
 const STOLEN: Partial<Record<GunId, number>> = { carbine: 0, scatter: 1, rail: 2 }
 /** Where the ground is under a point, and which way it faces. */
 const landOn = (p: Planet): Ground => (at, n) => { at.normalize(); at.multiplyScalar(p.ground(at, n)) }
@@ -567,6 +572,13 @@ export class View {
     this.setFx({ ...PRESETS[LEVELS[this.level]], ...tweak }); this.resize()
   }
 
+  /** Takes the colour picture off a target again: three.js insists on one, but only the depth is read. */
+  private depthOnly(t: THREE.WebGLRenderTarget) {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext, color = (this.renderer.properties.get(t.texture) as { __webglTexture?: WebGLTexture }).__webglTexture; if (!color) return
+    this.renderer.setRenderTarget(t); const to = (x: WebGLTexture | null) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, x, 0)
+    to(null); if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) gl.deleteTexture(color); else to(color)
+    this.renderer.setRenderTarget(null)
+  }
   setFx(change: Partial<Fx>) {
     const fx = Object.assign(this.fx, change)
     surf.uGrain.value = fx.noise; surf.uNoise.value = fx.drawn; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough; surf.uHollow.value = fx.ao ? 1 : 0; surf.uThin.value = fx.sss; surf.uToon.value = fx.toon; outline.visible = outlineWhole.visible = fx.ink > 0
@@ -579,7 +591,7 @@ export class View {
     if (shadow.mapSize.x !== map) {
       shadow.mapSize.setScalar(map); shadow.map?.depthTexture?.dispose(); shadow.map?.dispose()
       // three.js would add a full-colour picture that nobody looks at, and twice the depth that is needed.
-      const t = (shadow.map = new THREE.WebGLRenderTarget(map, map, { format: THREE.RedFormat })), d = (t.depthTexture = new THREE.DepthTexture(map, map, THREE.UnsignedShortType)); d.compareFunction = THREE.LessEqualCompare; d.minFilter = d.magFilter = THREE.LinearFilter; this.renderer.initRenderTarget(t); shadow.camera.updateProjectionMatrix()
+      const t = (shadow.map = new THREE.WebGLRenderTarget(map, map, { format: THREE.RedFormat })), d = (t.depthTexture = new THREE.DepthTexture(map, map, THREE.UnsignedShortType)); d.compareFunction = THREE.LessEqualCompare; d.minFilter = d.magFilter = THREE.LinearFilter; this.renderer.initRenderTarget(t); this.depthOnly(t); shadow.camera.updateProjectionMatrix()
     }
     this.dust.density = fx.particles
     this.mirror.part = [0, 0.3, 0.5][fx.mirror]; this.mirror.resize()
@@ -786,11 +798,19 @@ export class View {
     if (this.prepared !== g.body) { this.prepared = g.body; this.chores = chores(g.phys.planet.def.biome) }
     if (this.chores.length && ++this.idle % 9 === 0 && !g.grunts[g.body].some((e) => e.awake && e.alive)) this.chores.shift()!()
     const seen = cam.position.clone().sub(g.center); this.planets[g.body]?.live(seen, this.time, dt); const crew = g.phys.planet.def.biome, live = new Set(g.grunts[g.body])
+    // From here on it is known what is in view, so nobody has to move properly where nobody looks.
+    cam.updateMatrixWorld()
+    const here = this.planets.find((p) => p.planet === g.phys.planet)!, level = g.phys.planet.def.radius + g.phys.planet.def.sea
+    this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
+    const shine = here.seesWater(this.frustum) ? smooth(260, 120, alt) : 0, eye = v3().subVectors(cam.position, g.center)
+    this.sight.aim(cam, g.center, shine > 0 && this.mirror.part ? { up, level } : null, this.sun.castShadow ? { at: v3().subVectors(aim, g.center), dir: sd, reach: REACH * 1.42 } : null)
     for (const [k, v] of this.grunts) if (!live.has(k)) { this.scene.remove(v.root); v.dispose?.(); this.grunts.delete(k) }
     for (const e of live) {
       let v = this.grunts.get(e)
       if (!v) { v = e instanceof Assessor ? new BossView() : SORT[e.kind] === undefined ? new OtherView(e.kind, crew) : new GruntView(e.kind, crew, landOn(g.phys.planet), e.id, (q, away) => g.phys.nearest(q, away)); this.grunts.set(e, v); this.scene.add(v.root) }
-      v.update(e, g.center, at.grunt(e), dt, seen)
+      const p = at.grunt(e), wait = e.alive && !this.sight.sees(BALL.set(p, v instanceof GruntView ? 3 : 12)); v.owed = (v.owed ?? 0) + dt
+      if (wait && v.owed < 0.1) { v.root.visible = false; continue }
+      v.update(e, g.center, p, v.owed, seen); v.owed = 0; if (wait) v.root.visible = false
     }
     g.bullets.forEach((b, i) => {
       const m = (this.bulletPool[i] ??= (() => { const m = new THREE.Mesh(BIT, this.bulletMat); this.scene.add(m); return m })())
@@ -867,11 +887,6 @@ export class View {
     this.wind.crossVectors(up, this.sunDir).normalize().multiplyScalar(0.9)
     this.sunny.copy(this.sun.color).multiplyScalar(this.sun.intensity / 3.4); this.shady.copy(this.hemi.color).multiplyScalar(0.28 + 0.34 * smooth(0, 0.5, up.dot(this.sunDir)))
     this.dust.update(this.time, cam, surf.uScreen.value.y, this.wind, this.mote.set(g.phys.planet.def.colors.high).multiplyScalar(1.1), 1 - out, this.sunDir, this.sunny, this.shady)
-    cam.updateMatrixWorld()
-    const here = this.planets.find((p) => p.planet === g.phys.planet)!, level = g.phys.planet.def.radius + g.phys.planet.def.sea
-    this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
-    const shine = here.seesWater(this.frustum) ? smooth(260, 120, alt) : 0, eye = v3().subVectors(cam.position, g.center)
-    this.sight.aim(cam, g.center, shine > 0 && this.mirror.part ? { up, level } : null, this.sun.castShadow ? { at: v3().subVectors(aim, g.center), dir: sd, reach: REACH * 1.42 } : null)
     here.cull(this.sight)
     // People and things behind the curve of the planet.
     for (const o of [...this.grunts.values(), ...[...this.stand.values()].filter((v) => v.t.body === g.body)]) if (o.root.visible && sunk(eye, v3().subVectors(o.root.position, g.center), 12, level)) o.root.visible = false

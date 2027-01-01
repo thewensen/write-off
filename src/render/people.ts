@@ -53,6 +53,7 @@ const faceOf = (b: THREE.Object3D[], lift: number = FACE.lift) => new Face({ jaw
 
 const turned = new THREE.Matrix4()
 export class GruntView implements FoeView {
+  owed = 0
   readonly root = new THREE.Group()
   private skin = inked({ uFill: { value: 3.0 } })
   private rig: Rig; private legs: Legs; private face: Face; private arms: Arm[]; private loose: Loose
