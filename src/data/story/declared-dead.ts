@@ -111,6 +111,6 @@ export const declaredDead: Mission = {
         L('fp', 'The Engine has just finished printing her location. The ink may still be wet.'),
       ]) },
     },
-    { text: 'Listen', hear: true },
+    { text: 'Listen', hear: true, prints: true },
   ],
 }

@@ -95,7 +95,7 @@ async function run(name, width, height) {
   await wait(300); check(`${name}: Board appears`, (await s()).use === 'Board')
   await page.tap('[data-b=use]'); await wait(700); check(`${name}: boards`, (await s()).aboard)
   const [jx, jy] = await mid('dash')
-  await down(3, jx, jy); await wait(2200); await up(3)
+  await down(3, jx, jy); await page.waitForFunction(() => writeOff.game.ship.state === 'flying', null, { timeout: 9000 }).catch(() => {}); await up(3)
   check(`${name}: takes off`, (await s()).ship === 'flying', (await s()).ship)
   await down(4, 80, height - 90); await move(4, 80, height - 140); await wait(1200)
   check(`${name}: stick flies`, (await s()).speed > 15, (await s()).speed.toFixed(0) + ' m/s')

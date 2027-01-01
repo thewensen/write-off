@@ -19,13 +19,14 @@ export class Clerk extends Grunt {
     if ((this.look2 -= dt) < 0) { this.look2 = 0.2; this.sees = target.alive && d < 90 && phys.sees(this.chest(), target.eye); if (this.sees && d < FOE.see) this.awake = true }
     const want = v3()
     if (this.awake && target.alive) {
-      const side = flatten(to.clone(), this.up).normalize().applyAxisAngle(this.up, this.a % 2 > 1 ? 1.45 : -1.45)
-      this.high = 3.1 + Math.sin(this.a * 1.7 + this.id) * 1.3
-      want.addScaledVector(flatten(to.clone(), this.up).normalize(), clamp((d - 11) * 0.8, -6, 9)).addScaledVector(side, 3.4)
+      const side = flatten(to.clone(), this.up).normalize().applyAxisAngle(this.up, this.a % 4 > 2 ? 1.45 : -1.45)
+      this.high = 3 + Math.sin(this.a + this.id) * 0.8
+      want.addScaledVector(flatten(to.clone(), this.up).normalize(), clamp((d - 10) * 0.7, -3.5, this.def.run)).addScaledVector(side, this.def.speed)
       if (this.sees && !target.down && (this.wait -= dt) < 0 && d < 40) {
-        if (this.left <= 0) { this.left = 3; this.windup = this.def.windup; this.wait = this.def.windup }
+        if (this.left <= 0) { if (target.ask?.(this, this.def.windup + 0.5) ?? true) { this.left = 3; this.windup = this.def.windup; this.wait = this.def.windup } }
         else { shots.push({ dir: this.spray(target.eye.clone().addScaledVector(this.up, -0.3), this.def.spread), speed: this.def.bulletSpeed, damage: this.def.bulletDamage }); this.left--; this.wait = this.left ? 0.16 : range(this.rng, 1.3, 2.2) }
       }
+      if (this.left > 0) want.multiplyScalar(0.2) // it hangs still to shoot
       this.turn(to, 8 * dt)
     } else { this.high = 2; want.set(Math.sin(this.a), 0, Math.cos(this.a)) }
     for (const o of others) if (o !== this && o.kind === 'clerk' && o.real) { const x = v3().subVectors(this.pos, o.pos), l = x.length(); if (l < 2.6 && l > 0.01) want.addScaledVector(x, (2.6 - l) * 2 / l) }
@@ -100,7 +101,7 @@ export class Bailiff extends Grunt {
 
 /** A Skitter: small, quick, never alone. Goes round you, then for your ankles. Hates light. */
 export class Skitter extends Grunt {
-  private leap = 0; private wait = 0.6 + Math.random(); private way = Math.random() < 0.5 ? 1 : -1
+  private leap = 0; private beat = Math.random() * 1.5; private wait = 0.6 + Math.random(); private way = Math.random() < 0.5 ? 1 : -1
   /** Set by the world: somewhere lit to stay out of. */
   shy: { at: V3; r: number }[] = []
   override chest(out = v3()) { return out.copy(this.pos).addScaledVector(this.up, 0.45) }
@@ -113,11 +114,13 @@ export class Skitter extends Grunt {
     this.watch(phys, target, d, dt)
     let go = v3(), pace = 0
     if (this.awake && target.alive) {
-      if (this.leap > 0) { this.leap -= dt; if (d < 1.7) { this.leap = 0; this.wait = range(this.rng, 0.9, 1.7); shots.push({ dir: to.clone(), speed: 0, damage: this.def.bulletDamage, melee: 2.1 }) } this.go(v3().copy(to).multiplyScalar(13), phys, g, dt); return shots }
+      if (this.leap > 0) { this.leap -= dt; if (d < 1.7) { this.leap = 0; this.wait = range(this.rng, 0.9, 1.7); shots.push({ dir: to.clone(), speed: 0, damage: this.def.bulletDamage, melee: 2.1 }) } this.go(v3().copy(to).multiplyScalar(10.5), phys, g, dt); return shots }
       this.wait -= dt
       if (this.windup > 0 && this.windup - dt <= 0) { this.leap = 0.55; this.vel.addScaledVector(this.up, 4.6) }
-      if (this.wait < 0 && d < 8 && this.windup <= 0) { this.windup = this.def.windup; this.wait = range(this.rng, 1.2, 2) }
-      pace = this.windup > 0 ? 0 : this.def.run; go = d > 7 ? to.clone().applyAxisAngle(this.up, 0.5 * this.way) : to.clone().applyAxisAngle(this.up, (d < 4 ? 2.1 : 1.35) * this.way)
+      if (this.wait < 0 && d < 5.5 && this.windup <= 0 && (target.ask?.(this, this.def.windup + 0.6) ?? true)) { this.windup = this.def.windup; this.wait = range(this.rng, 1.2, 2) }
+      // Runs a little, stops a little, like anything small.
+      this.beat = (this.beat + dt) % 1.6
+      pace = this.windup > 0 || (d < 9 && this.beat > 0.85) ? 0 : d > 9 ? this.def.run : this.def.speed; go = d > 7 ? to.clone().applyAxisAngle(this.up, 0.5 * this.way) : to.clone().applyAxisAngle(this.up, (d < 4 ? 2.1 : 1.35) * this.way)
       if (this.rng() < dt * 0.4) this.way = -this.way
     }
     for (const s of this.shy) if (this.pos.distanceTo(s.at) < s.r) { go = flatten(this.pos.clone().sub(s.at), this.up); pace = this.def.run; this.windup = 0 }

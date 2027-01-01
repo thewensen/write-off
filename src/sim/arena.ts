@@ -36,7 +36,7 @@ export class Arena {
     if (this.phys !== phys) { this.phys = phys; this.covers = null }
     this.covers ??= coverSpots(phys, this.site.dir.clone().multiplyScalar(phys.planet.def.radius + this.site.height), this.site.radius)
     this.on = true; this.over = false; this.n = 0; this.score = 0; this.time = 0; this.rest = 2.2; this.queue = []; this.rng = makeRng('arena')
-    g.job = 0; g.things = []; g.story.mission = null; g.talk.hush()
+    g.job = 0; g.soon = null; g.things = []; g.story.mission = null; g.talk.hush()
     g.body = 0; g.aboard = false; g.grunts[0] = []; g.bullets = []; g.thrown = []; g.guns.clear(); g.pause = 0
     g.player.heal(); g.player.slot = 0
     const { pos } = phys.planet.onSite(this.site, 2, 9), mid = phys.planet.onSite(this.site, 2, -20).pos

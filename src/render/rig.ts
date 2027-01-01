@@ -245,7 +245,7 @@ export class Doll {
       }
       if (solid) for (const i of [0, 1, 2, 13, 14]) { const r = solid(p[i], d); if (r < SIZES[i]) { p[i].addScaledVector(d, r > 0 ? SIZES[i] - r : 0.05); o[i].lerp(p[i], 0.5) } }
       p.forEach((q, i) => { const up = d.subVectors(q, o[i]).dot(n); if (up > 0.012 && d.subVectors(q, floor).dot(n) < 0.5) o[i].addScaledVector(n, (up - 0.012) * 0.7) })
-      if (this.t > 0.9) p.forEach((q, i) => o[i].lerp(q, 0.12))
+      if (this.t > 0.9) { const rest = smooth(0.9, 1.9, this.t); p.forEach((q, i) => { o[i].lerp(q, 0.12 + rest * 0.6); if (rest > 0.2) { d.subVectors(q, o[i]); if (d.length() < 0.006 * rest) q.copy(o[i]) } }) } // settles, and stops for good
     }
   }
 

@@ -3,7 +3,7 @@ import { flatten, v3, type V3 } from '../core/math'
 import { makeRng, range } from '../core/rng'
 import { PLANETS, SLOTS_AT, type PlanetDef } from '../data/planets'
 import { BARKS } from '../data/barks'
-import { ASSIST, FOE, PAUSE, PLAYER, REPO, SHIP, type FoeId } from '../data/tuning'
+import { ASSIST, FOE, PAUSE, PLAYER, REPO, SHIP, SQUAD, type FoeId } from '../data/tuning'
 import type { Style } from '../data/arena'
 import { PlanetPhysics } from '../world/physics'
 import { Planet } from '../world/planet'
@@ -26,6 +26,7 @@ import { L, Talk, pick, type Who } from './talk'
 import { JOBS } from '../data/deal'
 import { RULES } from '../data/rules'
 import type { Thing } from './things'
+import { Squad } from './squad'
 import { chatter } from './chatter'
 
 export const TICK = 1 / 60
@@ -73,7 +74,12 @@ export class Game {
   readonly talk = new Talk(this, BARKS)
   readonly story = new Story(this)
   /** A mission waiting for its planet to be printed. When `patient` is set, somebody else calls begin(). */
-  next: { mission: Mission; from: number } | null = null
+  next: { mission: Mission; from: number; /** You are already playing, so stay where you are. */ on?: boolean } | null = null
+  /** A planet to print before its mission starts, and where it was printed. When `patient` is set, somebody else calls prepare(). */
+  soon: PlanetDef | null = null
+  private ready: { slot: number; def: PlanetDef } | null = null
+  /** The mission that is starting follows straight on from the one before. */
+  carried = false
   patient = false
   /** Can the ship be used yet? */
   shipOpen = true
@@ -175,13 +181,24 @@ export class Game {
     this.bodies[slot] = new PlanetPhysics(new Planet({ ...def, center: SLOTS_AT[slot] }))
     this.grunts[slot] = []; this.things = this.things.filter((t) => t.body !== slot)
   }
+  /** Print the next planet while you are still near the one you left. Once you can reach it, it must not change any more. */
+  prepare() {
+    const def = this.soon
+    if (!def) return
+    this.soon = null; const slot = 1 - this.job
+    this.print(slot, def); this.ready = { slot, def }
+  }
+  /** Is the next mission's planet there already? */
+  get printed() { return !!this.next?.on && this.ready?.def === this.next.mission.planet }
   /** Get the next mission's planet printed and start it. */
   begin() {
     const n = this.next
     if (!n) return
-    this.next = null; this.edge = null; this.player.load = ''
-    const slot = n.mission.home ?? 1 - this.body
-    this.print(slot, n.mission.planet); this.job = slot; this.rules.start()
+    const early = this.printed ? this.ready!.slot : null
+    this.next = this.soon = this.ready = null; this.edge = null; this.player.load = ''; this.carried = !!n.on
+    const slot = early ?? n.mission.home ?? 1 - this.body
+    if (early === null) this.print(slot, n.mission.planet)
+    this.job = slot; this.rules.start()
     this.story.start(n.mission, n.from)
   }
 
@@ -267,7 +284,7 @@ export class Game {
 
   tick(inp: Input) {
     const dt = TICK
-    if (this.next && !this.patient) this.begin()
+    if (!this.patient) { this.prepare(); this.begin() }
     if (this.talk.asking && inp.swap > 0) { this.talk.answer(inp.swap - 1); inp = { ...inp, swap: 0 } }
     // A key pressed during a hit pause still counts when time moves again.
     const l = this.late
@@ -509,8 +526,11 @@ export class Game {
   private enemies(dt: number) {
     const p = this.player, phys = this.phys, gravity = phys.planet.def.gravity
     const pos = this.aboard ? v3().subVectors(this.ship.pos, this.center) : p.pos
-    const target = { pos, eye: this.aboard ? pos.clone() : p.eye(), vel: p.vel, alive: !p.dead && !this.aboard, down: p.down > 0 }
+    const target = { pos, eye: this.aboard ? pos.clone() : p.eye(), vel: p.vel, alive: !p.dead && !this.aboard, down: p.down > 0, facing: p.facing, ask: (g: Grunt, time: number) => this.squad.ask(g, time, pos, p.facing) }
     const all = this.grunts[this.body]
+    // Stand about and more of them dare to shoot. Moving is what keeps you safe.
+    this.idle = p.vel.length() > 2 || this.aboard ? 0 : this.idle + dt
+    this.squad.tick(dt, all); this.squad.extra = ((this.arena.on ? this.arena.n >= 6 : this.level >= 6) ? 1 : 0) + (this.idle > SQUAD.idle ? 2 : 0)
     if (this.noise && (this.noise.loud -= dt * 0.22) <= 0) this.noise = null
     for (const g of all) {
       if (!g.alive) { g.gone += dt; continue }
@@ -531,6 +551,8 @@ export class Game {
     }
   }
 
+  /** Who may attack right now. */
+  readonly squad = new Squad(); private idle = 0
   /** The loudest thing lately. Burrowers come to it. */
   noise: { pos: V3; loud: number } | null = null
   /** Something made a noise. Louder and newer wins. */

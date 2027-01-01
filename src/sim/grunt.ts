@@ -1,10 +1,10 @@
 import { anyTangent, clamp, damp, flatten, v3, type V3 } from '../core/math'
 import { range, type Rng } from '../core/rng'
-import { FOE, FOES, SIDEARM, type FoeDef, type FoeId } from '../data/tuning'
+import { FIGHT, FOE, FOES, SIDEARM, type FoeDef, type FoeId } from '../data/tuning'
 import { walk, type PlanetPhysics, type Walker } from '../world/physics'
 
 export type Mood = 'idle' | 'advance' | 'shoot' | 'toCover' | 'hide' | 'home' | 'scramble'
-export interface Target { pos: V3; eye: V3; vel: V3; alive: boolean; down: boolean }
+export interface Target { pos: V3; eye: V3; vel: V3; alive: boolean; down: boolean; /** Where it looks. */ facing?: V3; /** Asks for a turn to attack. Without it, anybody may. */ ask?: (g: Grunt, time: number) => boolean }
 export interface Shot { dir: V3; speed: number; damage: number; /** Not a bullet: hits everything this near. */ melee?: number; /** Where, if not at its feet. */ at?: V3; /** Misses anybody in the air. */ jumpable?: boolean; /** What it does to other enemies. */ mauls?: number }
 export interface Ball { c: V3; r: number; crit: boolean }
 
@@ -83,6 +83,12 @@ export class Grunt implements Walker {
   private strafe = 1
   private stuck = 0
   jump: Leap | null = null; private leapRest = 1.5
+  /** Where it is walking to shoot from, and seconds left standing there. */
+  private post: V3 | null = null; private postT = 0; private plant = 0
+  /** Seconds it is too hurt to do anything, and how much it was hurt lately. */
+  stagger = 0; private pain = 0; private calm = 0; private broke = false
+  /** The next burst goes past you: it has only just seen you. */
+  private wide = true; private off = v3()
   /** How hard it came down, 1 at the moment it lands. */
   landed = 0
 
@@ -126,6 +132,8 @@ export class Grunt implements Walker {
   hurt(n: number) {
     this.health -= n; this.flinch = 1; this.awake = true
     if (!this.alive) { this.laser = null; this.jump = null; return }
+    this.pain += n
+    if (this.pain > this.most * FIGHT.staggerAt && this.calm <= 0 && this.mood !== 'scramble') { this.stagger = FIGHT.stagger; this.calm = FIGHT.staggerRest; this.pain = 0; if (this.mood === 'shoot') this.set('advance', 0.4) }
     if (this.kind === 'longshot' && this.mood === 'shoot' && !this.locked && this.rng() < 0.5) this.set('toCover') // a hit spoils the aim
   }
   /** What could be taken from it, best first. */
@@ -146,6 +154,21 @@ export class Grunt implements Walker {
     this.mood = m; this.t = t
     if (m === 'toCover') this.spot = null
     if (m === 'shoot') this.shots = 0; else { this.laser = null; this.locked = false; this.windup = 0 }
+  }
+
+  /** Somewhere in the open to shoot from: in your view, at its own distance, near by, and not beside a friend. */
+  private pickPost(phys: PlanetPhysics, target: Target, others: Grunt[], near: number, far: number): V3 | null {
+    let best: V3 | null = null, score = -Infinity; const like = (near + far) / 2, out = flatten(v3().subVectors(this.pos, target.pos), this.up).normalize()
+    for (const a of [-0.55, -0.3, 0.3, 0.55]) for (const r of [-2.5, 0.5]) {
+      const dist = clamp(this.pos.distanceTo(target.pos) + r, near + 0.5, Math.max(near + 1, far - 0.5)), dir = out.clone().applyAxisAngle(this.up, a * Math.min(1, 9 / dist)), to = this.spotAt(phys, v3().copy(target.pos).addScaledVector(dir, dist))
+      if (!to) continue
+      const walk = to.distanceTo(this.pos); if (walk < 1.2) continue
+      let s = this.rng() * 1.5 - Math.abs(dist - like) * 0.25 - Math.max(0, walk - 4) * 0.6 + a * this.strafe
+      if (target.facing) s += dir.dot(target.facing) * 2.5
+      for (const o of others) if (o !== this && o.real) s -= Math.max(0, 4 - (o.post ?? o.pos).distanceTo(to)) * 0.8
+      if (s > score && phys.sees(to.clone().addScaledVector(this.up, 1.5), target.eye)) { best = to; score = s }
+    }
+    return best
   }
 
   private pickCover(phys: PlanetPhysics, target: Target, others: Grunt[]): V3 | null {
@@ -188,6 +211,8 @@ export class Grunt implements Walker {
   think(phys: PlanetPhysics, gravity: number, target: Target, others: Grunt[], dt: number): Shot[] {
     const k = this.def, g = this.armed ? k : { ...k, ...SIDEARM, near: 3, far: 11 }, sniper = this.kind === 'longshot' && this.armed
     this.t -= dt; this.side.t -= dt; this.flinch = Math.max(0, this.flinch - dt * 5); this.landed = Math.max(0, this.landed - dt * 2.6); this.leapRest -= dt
+    this.pain = Math.max(0, this.pain - this.most * 0.25 * dt); this.calm -= dt; this.plant -= dt; this.postT -= dt
+    if (this.stagger > 0) { this.stagger -= dt; this.flinch = Math.max(this.flinch, 0.5) } // it stays bent over, and nothing else happens
     if (this.jump) { this.fly(this.jump, dt); return [] }
     const to = v3().subVectors(target.pos, this.pos), dist = to.length()
     flatten(to, this.up).normalize()
@@ -197,6 +222,8 @@ export class Grunt implements Walker {
       if (!this.awake && this.seen && dist < FOE.see) this.awake = true
     }
     this.lost = this.seen ? 0 : this.lost + dt
+    if (this.lost > FIGHT.forget) this.wide = true
+    if (!this.broke && this.awake && !this.door && this.kind !== 'rusher' && this.health < this.most * FIGHT.breaks && this.mood !== 'scramble' && !target.down) { this.broke = true; this.set('toCover', 4) }
     let go: V3 | null = null, pace = k.speed, face: V3 = to, low = 0
     const shots: Shot[] = []
 
@@ -219,23 +246,30 @@ export class Grunt implements Walker {
         break
       }
       case 'advance': {
-        if (!this.seen || dist > g.far) { go = to.clone(); pace = k.run } else if (dist < g.near) go = to.clone().negate()
+        if (!this.seen || dist > g.far) { go = to.clone(); pace = k.run; this.post = null } else if (dist < g.near * 0.8) go = to.clone().negate()
         else if (this.kind === 'doorman' && this.door) { go = to.clone().applyAxisAngle(this.up, 0.5 * this.strafe) }
         else if (sniper) go = null
-        else go = to.clone().applyAxisAngle(this.up, 1.4 * this.strafe)
+        // Walk to a place, stop there, look at you. Then another place.
+        else if (this.post) { go = flatten(v3().subVectors(this.post, this.pos), this.up); pace = k.speed; if (go.length() < 0.5 || this.postT < 0) { go = null; this.post = null; this.plant = range(this.rng, FIGHT.plant[0], FIGHT.plant[1]) } }
+        else if (this.plant <= 0) { this.post = this.pickPost(phys, target, others, g.near, g.far); this.postT = 2; if (!this.post) this.plant = 0.5 }
         // Nobody plays ring-a-roses round a box for long.
         if (this.lost > 2.5 && dist < 14 && Math.sin(this.lost * 2.2) > -0.2) go = null
         // A rusher weaves on its way in.
-        if (this.kind === 'rusher' && dist > g.far) go = to.clone().applyAxisAngle(this.up, Math.sin(this.t * 3 + this.id) * 0.55)
+        if (this.kind === 'rusher' && dist > g.far) go = to.clone().applyAxisAngle(this.up, Math.sin(this.t * 1.6 + this.id) * 0.35)
         // Someone on the floor is not worth hiding from, and gets a fair chance.
         if (target.down) { if (dist < 14) go = null; break }
-        if (this.seen && dist < g.far + (sniper ? 25 : 1.5) && this.t < 0) { this.set('shoot', g.windup); this.windup = g.windup }
+        if (this.seen && dist < g.far + (sniper ? 25 : 1.5) && this.t < 0 && this.stagger <= 0 && (target.ask?.(this, g.windup + g.burst * g.shotGap) ?? true)) {
+          this.set('shoot', g.windup); this.windup = g.windup; this.post = null
+          const side = v3().crossVectors(to, this.up).normalize(); this.off.set(0, 0, 0)
+          if (this.wide && !sniper && target.ask) this.off.copy(side).multiplyScalar(range(this.rng, FIGHT.wide[0], FIGHT.wide[1]) * (this.rng() < 0.5 ? -1 : 1))
+          this.wide = false
+        }
         break
       }
       case 'shoot': {
         if (target.down) { this.set('advance', 1); break }
         this.windup = Math.max(0, this.windup - dt)
-        const at = target.eye.clone().addScaledVector(this.up, -0.35)
+        const at = target.eye.clone().addScaledVector(this.up, -0.35).add(this.off)
         if (sniper) at.addScaledVector(flatten(target.vel.clone(), this.up), FOE.lead) // aims where you are going: change direction
         if (sniper && this.shots === 0) {
           if (this.t > FOE.lock) { if (!this.seen) { this.set('advance', 0.3); break } this.laser = at } else this.locked = true
@@ -250,7 +284,7 @@ export class Grunt implements Walker {
         }
         this.t = g.shotGap
         if (++this.shots >= g.burst) {
-          this.strafe = this.rng() < 0.5 ? -1 : 1
+          this.strafe = this.rng() < 0.5 ? -1 : 1; this.plant = FIGHT.after
           if (sniper && others.some((o) => o !== this && o.alive)) this.set('toCover', 4); else this.set('advance', g.rest * range(this.rng, 0.7, 1.3))
         }
         break
@@ -258,7 +292,7 @@ export class Grunt implements Walker {
       case 'toCover': {
         if (!this.spot) { this.spot = this.pickCover(phys, target, others); this.t = 4; if (!this.spot) { this.set('advance', 0.6); break } }
         go = flatten(v3().subVectors(this.spot, this.pos), this.up); pace = k.run
-        if (go.length() < 0.7) { go = null; this.set('hide', range(this.rng, FOE.coverMin, FOE.coverMax)) }
+        if (go.length() < 0.4) { go = null; this.set('hide', range(this.rng, FOE.coverMin, FOE.coverMax)) }
         else if (this.t < 0) this.set('advance')
         else face = go.normalize()
         break
@@ -270,6 +304,7 @@ export class Grunt implements Walker {
         break
       }
     }
+    if (this.stagger > 0) go = null
     this.crouch += (low - this.crouch) * damp(12, dt)
 
     const vel = v3()
@@ -278,7 +313,7 @@ export class Grunt implements Walker {
       this.jump = this.vault(phys, dir)
       // A rusher covers the last stretch in a bound. You see it crouch first.
       if (!this.jump && this.kind === 'rusher' && this.mood === 'advance' && this.seen && dist > g.far + 2 && dist < g.far + 12 && Math.sin(this.lost + this.t * 1.7 + this.id) > 0.2 && phys.rayProps(v3().copy(this.pos).addScaledVector(this.up, 0.7), dir, 4.6) === Infinity) {
-        const to = this.spotAt(phys, v3().copy(this.pos).addScaledVector(dir, 3.5)); this.leapRest = 2.6; if (to) this.jump = { t: -GATHER, time: 0.62, from: this.pos.clone(), to, high: 0.75, dir, hand: null }
+        const to = this.spotAt(phys, v3().copy(this.pos).addScaledVector(dir, 3.5)); this.leapRest = 5; if (to) this.jump = { t: -GATHER, time: 0.62, from: this.pos.clone(), to, high: 0.75, dir, hand: null }
       }
       if (this.jump) return shots
     }
@@ -294,7 +329,7 @@ export class Grunt implements Walker {
       if (l < 1.3 && l > 1e-4) vel.addScaledVector(d.divideScalar(l), (1.3 - l) * 6)
     }
     const rise = this.vel.dot(this.up), flat = flatten(this.vel.clone(), this.up)
-    flat.lerp(vel, damp(this.grounded ? 11 : 2, dt))
+    flat.lerp(vel, damp(!this.grounded ? 2 : go ? FIGHT.accel : 12, dt))
     this.vel.copy(flat).addScaledVector(this.up, rise)
     // Turning takes time, most of all behind a door: that is how you get round it.
     const angle = Math.atan2(v3().crossVectors(this.facing, face).dot(this.up), this.facing.dot(face)), most = (this.door ? k.turn * (this.mood === 'shoot' ? 0.5 : 1) : 8) * dt
