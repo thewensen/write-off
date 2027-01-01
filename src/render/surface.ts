@@ -2,12 +2,15 @@ import * as THREE from 'three'
 import { METRES, SKIN, skins } from '../art/skins'
 import { air } from './air'
 import { letGo } from './memory'
-import { earth } from './noise'
+import { earth, grain } from './noise'
 
 /** Shared switches and values for every surface. 0 turns a part off. */
 export const surf = {
   uSkins: { value: skins },
+  /** The hand-drawn sheets, with their pen marks and wear. */
   uNoise: { value: 1 },
+  /** Soft noise in the colour of everything, by place: no pen marks, no lines. */
+  uGrain: { value: 1 }, uBlock: { value: grain },
   uNormal: { value: 1 },
   uRough: { value: 1 },
   uThin: { value: 1 },
@@ -37,7 +40,8 @@ export function cutWorld(on: boolean) { if (on === cutting) return; cutting = on
 const only = (code: string) => (cutting ? code : '')
 
 const HEAD = /* glsl */ `
-  uniform highp sampler2DArray uSkins; uniform float uNoise, uNormal, uRough, uThin, uToon, uTime, uBand; uniform vec4 uEdge, uDoomed; uniform vec3 uBounce, uUp;
+  uniform highp sampler2DArray uSkins; uniform highp sampler3D uBlock; uniform float uGrain, uNoise, uNormal, uRough, uThin, uToon, uTime, uBand; uniform vec4 uEdge, uDoomed; uniform vec3 uBounce, uUp;
+  vec2 lumps(vec3 p) { return (texture(uBlock, p).rg - 0.5) * 2.2; }
   float inkHere = 0.0, thin = 0.0, rim = 0.0;
   // Beyond the edge there is nothing. Just inside it, the paper is burning.
   void cut(vec3 eye, vec3 grain) { if (length(eye - uDoomed.xyz) > uDoomed.w) return; float d = uEdge.w - length(eye - uEdge.xyz) + sin(grain.x * 1.9) * sin(grain.y * 2.3 + 1.0) * sin(grain.z * 2.1 + uTime * 2.0) * 1.1; if (d < 0.0) discard; rim = uEdge.w > 1e6 ? 0.0 : 1.0 - smoothstep(0.0, 3.2, d); }
@@ -73,16 +77,32 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, surf, air, mine)
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-      attribute vec4 aFin; varying vec2 vAt; varying vec4 vFin;`).replace('#include <begin_vertex>', `#include <begin_vertex>
-      vAt = uv; vFin = vec4(aFin.x, aFin.yz / 255.0, aFin.w / 80.0 - 0.5);`).replace('#include <color_vertex>', '#include <color_vertex>\n vColor.rgb *= vColor.rgb; // kept as a square root')
+      attribute vec4 aFin; varying vec2 vAt; varying vec4 vFin; varying vec3 vSpot;`).replace('#include <begin_vertex>', `#include <begin_vertex>
+      vAt = uv; vFin = vec4(aFin.x, aFin.yz / 255.0, aFin.w / 80.0 - 0.5); vSpot = position;
+      #if defined(USE_INSTANCING) && !defined(LOOSE)
+        vSpot = (instanceMatrix * vec4(position, 1.0)).xyz; // no two rocks alike
+      #endif`).replace('#include <color_vertex>', '#include <color_vertex>\n vColor.rgb *= vColor.rgb; // kept as a square root')
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vAt; varying vec4 vFin; uniform float uFlash, uFill;${HEAD}`)
+      varying vec2 vAt; varying vec4 vFin; varying vec3 vSpot; uniform float uFlash, uFill;${HEAD}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       ${whole ? '' : only('cut(-vViewPosition, vViewPosition);')}
-      vec4 sheet = texture(uSkins, vec3(vAt, floor(vFin.x + 0.5)));
+      vec4 sheet = vec4(0.55, 0.5, 0.5, 0.0); if (uNoise + uNormal + uRough > 0.0) sheet = texture(uSkins, vec3(vAt, floor(vFin.x + 0.5)));
       thin = max(0.0, -vFin.w);
       diffuseColor.rgb *= mix(1.0, 0.45 + sheet.r, uNoise);
-      { // nothing here is new: rust on metal, soot and mud on cloth and wood, and paint that has seen too much sun
+      if (uGrain > 0.0) { // each material in its own way: broad fading, blotches, and a fine tooth you only see up close
+        float what = floor(vFin.x + 0.5); vec3 p = vSpot;
+        vec2 a = lumps(p / 15.0), b = lumps(p / 2.9 + a.rgr * 0.12), c = lumps(p / 0.5), d = lumps(p / 0.13 + c.grg * 0.1);
+        float soft = a.r * 0.5 + a.g * 0.3 + b.r * 0.45, spot = b.r * 0.6 + b.g * 0.5, fine = c.r * 0.7 + c.g * 0.45 + d.r * 0.55 + d.g * 0.4, tone = 0.0, warm = a.g + b.r * 0.5;
+        if (what == 1.0) { tone = soft * 0.55 + spot * 0.5 + fine * 0.3; warm *= 0.22; } // rock
+        else if (what == 2.0 || what == 7.0) { float vein = lumps(vec3(vAt * vec2(3.2, 0.3), 0.3 + what)).r; tone = soft * 0.4 + spot * 0.3 + vein * 0.55 + fine * 0.15; warm *= 0.16; } // wood and bark run along their length
+        else if (what == 3.0) { tone = soft * 0.45 + spot * 0.4 + fine * 0.22; warm *= 0.1; } // cloth
+        else if (what == 5.0) { tone = soft * 0.5 + spot * 0.45; warm *= 0.4; } // leaves: some yellow, some deep green
+        else if (what == 6.0) { tone = spot * 0.16 + fine * 0.1; warm = (b.g + c.r * 0.5) * 0.12; } // skin: barely there
+        else { float worn = smoothstep(0.1, 0.5, spot * 0.6 + a.r * 0.35 + c.r * 0.6 + d.r * 0.3); tone = soft * 0.42 + spot * 0.2 + fine * 0.26 - worn * 0.24; warm = warm * 0.08 + worn * 0.1; } // paint and metal: faded, with soft grime
+        float calm = uGrain * (1.0 - clamp(vFin.w * 3.0, 0.0, 1.0)); // lamps stay clean
+        diffuseColor.rgb *= max(vec3(0.0), (1.0 + tone * calm) * (1.0 + vec3(0.9, 0.1, -1.0) * warm * calm));
+      }
+      if (uNoise > 0.0) { // nothing here is new: rust on metal, soot and mud on cloth and wood, and paint that has seen too much sun
         float what = floor(vFin.x + 0.5), made = (what < 0.5 || what == 2.0 || what == 3.0) ? 1.0 : 0.0;
         float run = texture(uSkins, vec3(vAt * vec2(0.9, 0.55) + 0.17, 7.0)).r, blot = texture(uSkins, vec3(vAt.yx * 0.31 + 0.4, 0.0)).r;
         float old = smoothstep(0.49, 0.55, run * 0.55 + blot * 0.45) * made * uNoise * (1.0 - clamp(vFin.w * 3.0, 0.0, 1.0));
@@ -170,17 +190,27 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
       #else
         float close = 1.0 - smoothstep(30.0, 130.0, length(vViewPosition));
       #endif
-      vec4 dune = relief(vP / 47.0, axis), wide = relief(vP / 210.0 + 0.3, axis);
+      vec4 dune = vec4(0.5), wide = dune; if (uNoise + uNormal + uRough > 0.0) { dune = relief(vP / 47.0, axis); wide = relief(vP / 210.0 + 0.3, axis); } else dune.yzw = wide.yzw = vec3(0.0);
       float steep = 1.0 - smoothstep(0.86, 0.93, abs(dot(normalize(cross(dFdx(vP), dFdy(vP))), normalize(vP))));
       // Painted in flat patches with an inked rim, like areas of colour on a map.
       float patchy = dune.x * 0.7 + wide.x * 0.3, band = smoothstep(0.5, 0.512, patchy), band2 = smoothstep(0.6, 0.612, patchy);
       diffuseColor.rgb *= mix(vec3(1.0), vec3(0.9 + band * 0.14 - band2 * 0.02) * mix(vec3(1.0), vec3(1.05, 0.93, 0.84), band2), uNoise);
-      vec3 up1; vec4 sheet = page(vP / ${METRES.sand.toFixed(1)}, axis, ${SKIN.sand}.0, up1); rise = up1 * 0.8 * close;
-      if (steep > 0.01) { vec3 up2; vec4 cliff = page(vP / 9.0, axis, ${SKIN.rock}.0, up2); sheet = mix(sheet, cliff, steep); rise = mix(rise, up2, steep); diffuseColor.rgb = mix(diffuseColor.rgb, uRock * 1.15, steep * 0.8); }
+      vec3 up1 = vec3(0.0); vec4 sheet = vec4(0.55, 0.5, 0.5, 0.0); if (uNoise + uNormal > 0.0) sheet = page(vP / ${METRES.sand.toFixed(1)}, axis, ${SKIN.sand}.0, up1); rise = up1 * 0.8 * close;
+      if (steep > 0.01) { vec3 up2 = vec3(0.0); vec4 cliff = sheet; if (uNoise + uNormal > 0.0) cliff = page(vP / 9.0, axis, ${SKIN.rock}.0, up2); sheet = mix(sheet, cliff, steep); rise = mix(rise, up2, steep); diffuseColor.rgb = mix(diffuseColor.rgb, uRock * 1.15, steep * 0.8); }
       sheet.r = mix(0.55, sheet.r, close); inkHere = sheet.a * uNoise * close * close;
       rise += dune.yzw * 0.35;
       diffuseColor.rgb *= mix(1.0, 0.45 + sheet.r, uNoise); diffuseColor.rgb *= 1.0 - inkHere * 0.75;
-      float dry = length(vP) - uSea;
+      float dry = length(vP) - uSea, ripple = 0.0;
+      if (uGrain > 0.0) { // ground: wide patches that bend round each other, drifts inside them, and grains underfoot
+        vec2 a = lumps(vP / 520.0), b = lumps(vP / 130.0 + a.grg * 0.35), c = lumps(vP / 19.0 + b.rgr * 0.18), d = lumps(vP / 2.6), e = lumps(vP / 0.42);
+        float patch1 = smoothstep(-0.3, 0.26, a.r * 0.35 + b.r * 0.6 + b.g * 0.3 + c.r * 0.5), drift = c.r * 0.6 + c.g * 0.45;
+        vec3 tint = mix(vec3(0.72, 0.64, 0.6), vec3(1.14, 1.1, 1.0), patch1); // packed earth to loose, sunny dust
+        tint *= 1.0 + drift * 0.34 + (d.r * 0.6 + d.g * 0.5) * 0.2 + (e.r + e.g) * 0.11;
+        tint = mix(tint, vec3(1.0 + b.g * 0.5 + c.r * 0.45 + d.r * 0.3) * vec3(1.0 + c.g * 0.12, 1.0, 1.0 - c.g * 0.12), steep);
+        diffuseColor.rgb *= mix(vec3(1.0), max(tint, 0.0), uGrain);
+        diffuseColor.rgb *= 1.0 - uGrain * 0.3 * (1.0 - smoothstep(0.1, 0.9, dry + c.r * 1.2)); // damp along the shore
+        ripple = (lumps(vP / 60.0 + uTime * vec3(0.002, 0.001, -0.002)).r * 0.6 + lumps(vP / 17.0 - uTime * vec3(0.004, 0.005, 0.003)).r * 0.4) * uGrain;
+      }
       wet = 1.0 - smoothstep(0.03, 0.06, dry);
       diffuseColor.rgb *= 1.0 - 0.35 * uNoise * (1.0 - smoothstep(0.5, 0.56, dry + (dune.x - 0.5) * 0.8)); // damp sand along the shore
       if (wet > 0.0) { // small waves, two sets drifting across each other
@@ -189,7 +219,7 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
         rise = mix(rise, (w1.yzw + w2.yzw) * 0.11 * calm, wet);
         // Foam lines that follow the shore.
         float foam = smoothstep(0.62, 0.66, w1.x * 0.5 + w2.x * 0.5) * 0.35 * close * uNoise;
-        diffuseColor.rgb = mix(diffuseColor.rgb, uWater + foam, wet); inkHere *= 1.0 - wet;
+        diffuseColor.rgb = mix(diffuseColor.rgb, uWater * (1.0 + ripple * 0.55) + foam, wet); inkHere *= 1.0 - wet;
       }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(1.0 - 0.05 * uRough, 0.18, wet * uRough);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
