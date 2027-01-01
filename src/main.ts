@@ -66,6 +66,19 @@ async function boot() {
   for (const b of document.querySelectorAll<HTMLElement>('.back')) b.onclick = () => page('home')
   addEventListener('keydown', (e) => { if (e.code === 'Escape' && !waiting && !$('menu').hidden) page('home') })
   play.disabled = false; try { if (localStorage.getItem('write-off/save')) label('Continue', saved.where); else label('Play') } catch { label('Play') } $('arena').hidden = false
+  // Thumbs: move the buttons about, and make them larger or smaller.
+  try { controls.touch.spots = JSON.parse(saved.spots ?? '{}') } catch { /* an old or broken note: the usual places */ }
+  const arrange = (on: boolean) => { document.body.classList.toggle('arranging', on); $('arrange').hidden = !on; controls.touch.arrange(on, auto.checked); if (!on) { saved.spots = JSON.stringify(controls.touch.spots); store() } }
+  $('toArrange').onclick = () => arrange(true); $('arrangeDone').onclick = () => arrange(false); $('arrangeUsual').onclick = () => controls.touch.usual()
+  $('smaller').onclick = () => controls.touch.resize(-0.1); $('larger').onclick = () => controls.touch.resize(0.1)
+  /** Is there something above you worth hooking? Looked up a few times a second: it costs up to 17 rays. */
+  let hookAt = 0, hookYes = false
+  const hookable = () => {
+    const p = game.player, now = performance.now()
+    if (game.aboard || p.load || p.dead > 0 || p.down > 0 || p.hookRest > 0) return false
+    if (now - hookAt > 120) { hookAt = now; const to = p.findHook(game.phys); hookYes = !!to && to.sub(p.eye()).dot(p.up) > 1.5 }
+    return hookYes
+  }
   const auto = $<HTMLInputElement>('auto')
   auto.checked = saved.auto !== 'off'
   auto.addEventListener('change', () => {
@@ -195,10 +208,10 @@ async function boot() {
     hud.draw(dt)
     if (game.aboard || game.player.dead > 0 || game.player.empty) controls.aimed = false
     if (controls.touching) {
-      const p = game.player, wait = (t: number, s: string) => (t > 0 ? Math.ceil(t) : s), over = game.arena.over, thing = game.nearThing()
+      const p = game.player, over = game.arena.over, thing = game.nearThing()
       controls.touch.show({
-        aim: controls.aimed, aboard: game.aboard, war: game.aboard && game.sky.busy, auto: game.autoFire, carry: !!p.load, use: over ? 'Again' : thing ? thing.verb : game.aboard ? (game.ship.state === 'parked' ? 'Get out' : game.ship.canLand(game.phys) ? 'Land' : '') : game.nearShip() && !p.dead && !p.down ? 'Board' : '',
-        dash: p.grounded || p.sliding ? 'Slide' : 'Dash', grab: p.load ? 'Drop' : p.loot ? 'Throw' : wait(p.repoRest, 'Steal'), hook: wait(p.hookRest, 'Hook'), target: !!p.loot || (p.repoRest <= 0 && !game.aboard && !!game.grabTarget()),
+        aim: controls.aimed, aboard: game.aboard, war: game.aboard && game.sky.busy, auto: game.autoFire, guns: !p.empty && p.guns.length > 1, use: over ? 'Again' : thing ? thing.verb : game.aboard ? (game.ship.state === 'parked' ? 'Get out' : game.ship.canLand(game.phys) ? 'Land' : '') : game.nearShip() && !p.dead && !p.down ? 'Board' : '',
+        grab: p.load ? 'Drop' : p.loot ? 'Throw' : p.repoRest <= 0 && !game.aboard && !p.dead && game.grabTarget() ? 'Steal' : '', hook: p.hook ? 'Let go' : hookable() ? 'Hook' : '',
       })
     }
     voices.update(controls.playing || !!bot, (who) => game.things.some((t) => t.id === who && !t.gone && t.body === game.body && !game.aboard && t.pos.distanceTo(game.player.pos) < 14))

@@ -170,30 +170,32 @@ body:has(#menu:not([hidden])) :is(#hud,#touch,#scope),body:has(#guns:not([hidden
 #touch button>*{pointer-events:none}
 #touch button svg{font-size:20px}
 #touch button.on{--face:#fff;color:var(--ink);opacity:1}
-#touch [data-b=fire]{--face:linear-gradient(165deg,#f2604a 0 30%,var(--red) 30.5%);width:92px;height:92px;right:calc(14px + var(--r));bottom:44px;font-size:16px}#touch [data-b=fire] svg{font-size:31px}
-/* The whole lower right belongs to the looking thumb. What it presses is one row above that; what can wait is with the other thumb, above the stick. */
-#touch{--row:calc(min(250px,36vh) + var(--b));--s:54px;--g:5px}
-#touch :is([data-b=grab],[data-b=jump],[data-b=dash],[data-b=hook],.boost){width:var(--s);height:var(--s);bottom:var(--row);font-size:12px}#touch :is([data-b=grab],[data-b=jump],[data-b=dash],[data-b=hook],.boost) svg{font-size:20px}
-#touch [data-b=grab],#touch .boost{right:calc(10px + var(--r))}#touch [data-b=jump]{right:calc(10px + var(--s) + var(--g) + var(--r))}#touch [data-b=dash]{right:calc(10px + 2*(var(--s) + var(--g)) + var(--r))}#touch [data-b=hook]:not(.boost){right:calc(10px + 3*(var(--s) + var(--g)) + var(--r))}
-#touch :is([data-b=aim],[data-b=reload],[data-b=swap]){width:46px;height:46px;font-size:11px;bottom:var(--row);left:calc(10px + var(--l))}#touch :is([data-b=aim],[data-b=reload],[data-b=swap]) svg{font-size:16px}
-#touch [data-b=swap]{left:calc(61px + var(--l))}#touch [data-b=aim]{bottom:calc(var(--row) + 51px)}
-#touch .wait{--face:#17101a99;color:#ffffffb0;font:400 25px/1 var(--loud)!important}#touch .wait svg{display:none}#touch .ready{--face:linear-gradient(165deg,var(--sun) 0 30%,var(--gold) 30.5%);color:var(--ink);opacity:1}
-#touch [data-b=use]{--face:linear-gradient(172deg,var(--sun) 0 26%,var(--gold) 26.5%);--cut:polygon(0 7px,100% 0,calc(100% - 7px) 100%,6px calc(100% - 4px));right:calc(10px + var(--r));bottom:calc(var(--row) + 64px);width:auto;min-width:92px;max-width:170px;padding:0 16px;height:56px;color:var(--ink);font:400 20px/1 var(--loud);opacity:1}
-#touch [data-b=pause],#touch [data-b=bag]{width:46px;height:46px;right:calc(12px + var(--r));top:calc(12px + var(--t))}#touch [data-b=pause] span,#touch [data-b=bag] span{display:none}#touch [data-b=bag]{top:calc(66px + var(--t))}
+/* Places, not buttons: what shares a place shows one at a time. All on the right edge; the rest of that side is for looking. */
+#touch [data-slot=jump]{width:84px;height:84px;right:calc(12px + var(--r));bottom:calc(14px + var(--b));font-size:15px}#touch [data-slot=jump] svg{font-size:32px}
+#touch [data-slot=aim]{width:60px;height:60px;right:calc(12px + var(--r));bottom:calc(106px + var(--b))}#touch [data-slot=aim] svg{font-size:22px}
+#touch [data-slot=act]{width:70px;height:70px;right:calc(12px + var(--r));bottom:calc(174px + var(--b));font-size:15px}#touch [data-slot=act] svg{font-size:26px}
+#touch [data-slot=fire]{width:84px;height:84px;right:calc(106px + var(--r));bottom:calc(14px + var(--b));font-size:15px}#touch [data-slot=fire] svg{font-size:30px}#touch [data-b=fire],#touch .boost{--face:linear-gradient(165deg,#f2604a 0 30%,var(--red) 30.5%)}
+#touch .ready{--face:linear-gradient(165deg,var(--sun) 0 30%,var(--gold) 30.5%);color:var(--ink);opacity:1}
+#touch [data-b=use]{--face:linear-gradient(172deg,var(--sun) 0 26%,var(--gold) 26.5%);--cut:polygon(0 7px,100% 0,calc(100% - 7px) 100%,6px calc(100% - 4px));right:calc(92px + var(--r));bottom:calc(181px + var(--b));width:auto;min-width:92px;max-width:170px;padding:0 16px;height:56px;color:var(--ink);font:400 20px/1 var(--loud);opacity:1}
+#touch [data-b=pause],#touch [data-b=bag]{width:42px;height:42px;right:calc(12px + var(--r));top:calc(10px + var(--t))}#touch [data-b=pause] span,#touch [data-b=bag] span{display:none}#touch [data-b=bag]{right:calc(60px + var(--r))}
+/* Nothing to see: these lie over the shot count and the picture of the gun. */
+#touch [data-b=reload],#touch [data-b=swap]{background:none;width:76px;height:52px;right:calc(8px + var(--r));top:calc(54px + var(--t))}#touch [data-b=reload]{width:90px;right:calc(84px + var(--r))}#touch :is([data-b=reload],[data-b=swap])::before{display:none}#touch :is([data-b=reload],[data-b=swap]).on{background:#fff5;border-radius:10px}
+#arrange{position:fixed;z-index:12;left:50%;top:calc(12px + var(--t));transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;width:min(92vw,560px)}#arrange[hidden]{display:none}#arrange p{width:100%;text-align:center;margin:0;font:800 18px/1.2 var(--ui);color:#fff}#arrange button{min-width:48px;min-height:46px;padding:8px 16px 9px}
+body.arranging #menu{visibility:hidden!important}body.arranging #menu *{visibility:hidden!important}body.arranging #touch{display:block!important;visibility:visible!important;z-index:11;background:#17101ab0}body.arranging #touch :is([data-b=pause],[data-b=bag],[data-b=reload],[data-b=swap]){display:none}#touch .picked{--face:#fff;color:var(--ink);opacity:1}
 #stick{position:absolute;left:calc(88px + var(--l));bottom:-24px;width:0;height:0;pointer-events:none}
 #stick::before{content:"";position:absolute;width:120px;height:120px;left:-60px;top:-60px;border-radius:50%;background:#2a203066;border:4px solid var(--ink);box-shadow:inset 0 0 0 3px #fff6}
 #stick:not([style])::before,#stick:not([style]) i{margin-top:-108px}
 #stick i{position:absolute;width:54px;height:54px;left:-27px;top:-27px;border-radius:50%;background:linear-gradient(165deg,var(--sun) 0 30%,var(--gold) 30.5%);border:4px solid var(--ink)}
 /* The display on a phone: everything you read at the top, everything you press at the bottom */
 .touch #hud{z-index:2}
-.touch #side{inset:auto;left:calc(12px + var(--l));top:calc(12px + var(--t));display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:calc(100vw - 156px)}
+.touch #side{inset:auto;left:calc(12px + var(--l));top:calc(12px + var(--t));display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:calc(100vw - 190px)}
 .touch #side>*{position:relative;inset:auto;transform:none}
 .touch #goal{font-size:18px;padding:6px 20px 7px 16px;max-width:100%}.touch #goal small{font-size:12px}
 .touch #life{width:172px;gap:3px;order:1}.touch .gauge{grid-template-columns:22px 1fr 34px;gap:6px;font-size:17px}.touch .gauge>[data-i]{width:22px;height:22px;border-width:2px;font-size:11px}.touch .gauge.sh{margin-left:4px}.touch .gauge.sh .bar{height:11px;border-width:2px}.touch .gauge.he .bar{height:15px;border-width:2px}
 .touch #rule,.touch #loot,.touch #fly{order:2}.touch #rule{font-size:15px;padding:6px 12px}.touch #fly{font-size:20px;padding:8px 16px 7px;text-align:left}.touch #fly small{font-size:15px;white-space:normal}.touch #loot{width:180px;text-align:left;font-size:15px;padding:6px 12px 8px}
 .touch #boss{top:calc(118px + var(--t));width:54vw}.touch #boss .plate{font-size:16px;padding:5px 14px}.touch #boss .bar{height:16px}
-.touch #ammo{right:calc(70px + var(--r));top:calc(14px + var(--t));bottom:auto;font-size:40px}.touch #ammo .of{font-size:18px}.touch #ammo small,.touch #slots{display:none}
-.touch #cash{right:calc(70px + var(--r));top:calc(58px + var(--t));font-size:19px}.touch #cash::before{width:16px;height:16px;border-width:2px}
+.touch #ammo{right:calc(88px + var(--r));top:calc(62px + var(--t));bottom:auto;font-size:36px}.touch #ammo .of{font-size:18px}.touch #ammo small,.touch #slots span:not(.on){display:none}.touch #slots{right:calc(12px + var(--r));top:calc(60px + var(--t));bottom:auto}.touch #slots span.on{width:68px;height:38px}
+.touch #cash{right:calc(14px + var(--r));top:calc(108px + var(--t));font-size:19px}.touch #cash::before{width:16px;height:16px;border-width:2px}
 .touch #feed{top:44%;margin-left:0;transform:translateX(-50%);text-align:center;font-size:17px;width:max-content}
 .touch #talk{bottom:auto;top:calc(190px + var(--t));width:min(440px,94vw);min-height:86px;font-size:19px;padding:12px 18px 12px 98px;z-index:5}.touch #face{width:84px}.touch #talk b{font-size:17px}
 .touch #stats{top:120px}.touch #tip{top:33%;font-size:17px}
@@ -201,14 +203,13 @@ body:has(#menu:not([hidden])) :is(#hud,#touch,#scope),body:has(#guns:not([hidden
 .touch #card{right:12px;left:12px;top:calc(150px + var(--t));width:auto;max-width:420px;margin:auto;font-size:16px}.touch .card .name{font-size:22px}.touch .card .big{font-size:17px}
 .touch .keys,body:not(.touch) .thumbs{display:none!important}
 @media(orientation:landscape){
-  .touch #side{max-width:26vw}.touch #goal.none{display:none}.touch #tip{max-width:45vw;top:auto;bottom:calc(68px + var(--b));left:43%}.touch #goal{font-size:16px}.touch #goal small{display:none}.touch #life{width:150px}
+  .touch #side{max-width:26vw}.touch #goal.none{display:none}.touch #tip{max-width:45vw;top:auto;bottom:calc(10px + var(--b));left:43%}.touch #goal{font-size:16px}.touch #goal small{display:none}.touch #life{width:150px}
   .touch #talk{top:8px;left:calc(50% - 9px);width:min(42vw,calc(100vw - 2*(190px + var(--r))));font-size:16px;min-height:66px;padding:9px 14px 9px 76px}.touch #face{width:64px}
   .touch #boss{top:8px;width:34vw}.touch #card{left:30vw;right:auto;top:8px;width:36vw;font-size:14px;margin:0}.touch .card .big{font-size:15px}.touch #card .past{display:none}.touch #card td{padding:2px 0 1px}
-  #touch [data-b=pause],#touch [data-b=bag]{width:42px;height:42px;top:calc(10px + var(--t))}#touch [data-b=bag]{top:calc(56px + var(--t))}
-  #touch{--row:calc(8px + var(--b));--s:56px;--g:8px}
-  #touch [data-b=reload]{left:calc(174px + var(--l))}#touch [data-b=swap]{left:calc(226px + var(--l))}#touch [data-b=aim]{left:calc(278px + var(--l));bottom:var(--row)}
-  #touch [data-b=fire]:not(.boost){bottom:calc(var(--row) + 66px)}#touch [data-b=use]{bottom:calc(var(--row) + 66px);right:calc(116px + var(--r));height:48px}}
-@media(orientation:landscape) and (min-width:740px){#touch [data-b=use]{right:calc(270px + var(--r));bottom:calc(var(--row) + 4px)}}
+  .touch #side{max-width:190px}.touch #ammo{right:calc(190px + var(--r));top:calc(14px + var(--t))}.touch #slots{right:calc(114px + var(--r));top:calc(12px + var(--t))}.touch #cash{right:calc(190px + var(--r));top:calc(54px + var(--t))}
+  .touch #talk{--w:min(42vw,calc(100vw - 490px - var(--l) - var(--r)));width:var(--w);left:calc(194px + var(--l) + var(--w)/2)}.touch #boss{left:47%;width:26vw}.touch #card{width:32vw}
+  #touch [data-b=reload]{right:calc(184px + var(--r));top:calc(4px + var(--t))}#touch [data-b=swap]{right:calc(108px + var(--r));top:calc(4px + var(--t))}
+  #touch [data-b=use]{right:calc(108px + var(--r));bottom:calc(24px + var(--b))}#touch.armed [data-b=use]{bottom:calc(108px + var(--b))}}
 @media(max-width:700px){#guns section{grid-template-columns:1fr;gap:12px}#gunsCash{font-size:18px}}
 @media(max-width:600px) and (orientation:portrait){
   #home{justify-content:flex-end;padding-left:calc(18px + var(--l))!important;background:linear-gradient(#17101a66,#17101a00 30% 48%,#17101acc 78%)}

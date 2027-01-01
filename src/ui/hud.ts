@@ -40,10 +40,10 @@ export class Hud {
   }
   /** The guns you carry, the one in your hand lit up. */
   private slots() {
-    const p = this.g.player, key = p.empty ? '' : p.guns.map((h, i) => `${h.def.look?.type ?? 'pistol'}${h.made?.rarity ?? 0}${i === p.slot && !p.stolen ? '*' : ''}`).join()
+    const p = this.g.player, key = (document.body.classList.contains('touch') ? 't' : '') + (p.empty ? '' : p.guns.map((h, i) => `${h.def.look?.type ?? 'pistol'}${h.made?.rarity ?? 0}${i === p.slot && !p.stolen ? '*' : ''}`).join())
     if (this.cache.get('slots') === key) return
     this.cache.set('slots', key)
-    $('slots').innerHTML = p.empty || p.guns.length < 2 ? '' : p.guns.map((h, i) => `<span class="cut${i === p.slot && !p.stolen ? ' on' : ''}" style="--q:${RARITIES[h.made?.rarity ?? 0].css}">${gunIcon(h.def.look?.type ?? 'pistol')}</span>`).join('')
+    $('slots').innerHTML = p.empty || (p.guns.length < 2 && !document.body.classList.contains('touch')) ? '' : p.guns.map((h, i) => `<span class="cut${i === p.slot && !p.stolen ? ' on' : ''}" style="--q:${RARITIES[h.made?.rarity ?? 0].css}">${gunIcon(h.def.look?.type ?? 'pistol')}</span>`).join('')
   }
   say(s: string, t = 2.2) { this.flash = s; this.flashT = t }
 
