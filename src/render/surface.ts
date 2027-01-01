@@ -53,12 +53,16 @@ let cutting = false; const all = new Set<THREE.Material>()
 export function cutWorld(on: boolean) { if (on === cutting) return; cutting = on; for (const m of all) m.needsUpdate = true }
 const only = (code: string) => (cutting ? code : '')
 
+/** Where the world ends. Whatever draws only a shape has to stop there too, or it leaves a black hole in the sky. */
+const CUT = /* glsl */ `
+  float rim = 0.0;
+  void cut(vec3 eye, vec3 grain) { if (length(eye - uDoomed.xyz) > uDoomed.w) return; float d = uEdge.w - length(eye - uEdge.xyz) + sin(grain.x * 1.9) * sin(grain.y * 2.3 + 1.0) * sin(grain.z * 2.1 + uTime * 2.0) * 1.1; if (d < 0.0) discard; rim = uEdge.w > 1e6 ? 0.0 : 1.0 - smoothstep(0.0, 3.2, d); }`
 const HEAD = /* glsl */ `
   uniform highp sampler2DArray uSkins; uniform highp sampler3D uBlock; uniform float uHollow, uGrain, uNoise, uNormal, uRough, uThin, uToon, uTime, uBand; uniform vec4 uEdge, uDoomed; uniform vec3 uBounce, uUp, uSkyUp, uSkyLow;
   vec2 lumps(vec3 p) { return (texture(uBlock, p).rg - 0.5) * 2.2; }
-  float inkHere = 0.0, thin = 0.0, rim = 0.0, grime = 0.0, fleshy = 0.0, bare = 0.0, hollow = 1.0, shine1 = 1.0; vec3 smoothly = vec3(0.0); // the normal before the bumps
+  float inkHere = 0.0, thin = 0.0, grime = 0.0, fleshy = 0.0, bare = 0.0, hollow = 1.0, shine1 = 1.0; vec3 smoothly = vec3(0.0); // the normal before the bumps
   // Beyond the edge there is nothing. Just inside it, the paper is burning.
-  void cut(vec3 eye, vec3 grain) { if (length(eye - uDoomed.xyz) > uDoomed.w) return; float d = uEdge.w - length(eye - uEdge.xyz) + sin(grain.x * 1.9) * sin(grain.y * 2.3 + 1.0) * sin(grain.z * 2.1 + uTime * 2.0) * 1.1; if (d < 0.0) discard; rim = uEdge.w > 1e6 ? 0.0 : 1.0 - smoothstep(0.0, 3.2, d); }
+${CUT}
 `
 /** Where bumps are smaller than a pixel, shine is spread out instead of glittering. */
 const CALM = 'if (uRough > 0.0) { vec3 nx = dFdx(normal), ny = dFdy(normal); roughnessFactor = sqrt(sqrt(min(1.0, pow(roughnessFactor, 4.0) + min(0.3, 0.5 * (dot(nx, nx) + dot(ny, ny)))))); }'
@@ -258,11 +262,11 @@ const DEEP_V = `#include <common>\n attribute vec4 aFin; attribute vec3 aOut; at
 export const grownFirst = (() => {
   const m = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false, alphaToCoverage: true, fog: false })
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uTime: surf.uTime, uWind: surf.uWind, uFar: surf.uFar, uSwap: surf.uSwap, uLeaves: { value: leaves } })
-    s.vertexShader = s.vertexShader.replace('#include <common>', DEEP_V).replace('#include <begin_vertex>', `${MOVE}${GROW}\n vCard = vec3(uv, aFin.x); vOff = 0.0;\n #ifdef USE_INSTANCING\n if (aSwaps > 0.0) vOff = length(cameraPosition - modelMatrix[3].xyz - instanceMatrix[3].xyz);\n #endif`)
-    s.fragmentShader = `varying vec3 vCard; varying float vOff; uniform vec2 uSwap;${CARD}\n void main() { if (vOff > uSwap.x && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < smoothstep(uSwap.x, uSwap.y, vOff)) discard; float there; card(vCard.xy, floor(vCard.z + 0.5), there); float a = vCard.z > 7.5 ? clamp((there - 0.5) / max(fwidth(there), 0.06) + 0.5, 0.0, 1.0) : 1.0; if (a < 0.12) discard; gl_FragColor = vec4(a); }`
+    Object.assign(s.uniforms, { uTime: surf.uTime, uWind: surf.uWind, uFar: surf.uFar, uSwap: surf.uSwap, uEdge: surf.uEdge, uDoomed: surf.uDoomed, uLeaves: { value: leaves } })
+    s.vertexShader = s.vertexShader.replace('#include <common>', DEEP_V + '\nvarying vec3 vEye;').replace('#include <project_vertex>', '#include <project_vertex>\n vEye = mvPosition.xyz;').replace('#include <begin_vertex>', `${MOVE}${GROW}\n vCard = vec3(uv, aFin.x); vOff = 0.0;\n #ifdef USE_INSTANCING\n if (aSwaps > 0.0) vOff = length(cameraPosition - modelMatrix[3].xyz - instanceMatrix[3].xyz);\n #endif`)
+    s.fragmentShader = `varying vec3 vCard; varying float vOff; uniform vec2 uSwap; varying vec3 vEye; uniform vec4 uEdge, uDoomed; uniform float uTime;${CUT}${CARD}\n void main() { ${only('cut(vEye, -vEye);')} if (vOff > uSwap.x && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < smoothstep(uSwap.x, uSwap.y, vOff)) discard; float there; card(vCard.xy, floor(vCard.z + 0.5), there); float a = vCard.z > 7.5 ? clamp((there - 0.5) / max(fwidth(there), 0.06) + 0.5, 0.0, 1.0) : 1.0; if (a < 0.12) discard; gl_FragColor = vec4(a); }`
   }
-  m.customProgramCacheKey = () => 'grownFirst'; return m
+  m.customProgramCacheKey = () => 'grownFirst' + cutting; all.add(m); return m
 })()
 /** The same plants as the sun sees them: shadows with holes in them, that move. */
 export const grownShade = (() => {
@@ -351,6 +355,12 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
       float patchy = dune.x * 0.7 + wide.x * 0.3, band = smoothstep(0.5, 0.512, patchy), band2 = smoothstep(0.6, 0.612, patchy);
       diffuseColor.rgb *= mix(vec3(1.0), vec3(0.9 + band * 0.14 - band2 * 0.02) * mix(vec3(1.0), vec3(1.05, 0.93, 0.84), band2), uNoise);
       vec3 up1 = vec3(0.0); vec4 sheet = vec4(0.55, 0.5, 0.5, 0.0); if (uNoise + uNormal > 0.0) sheet = page(vP / ${METRES.sand.toFixed(1)}, axis, ${SKIN.sand}.0, up1); rise = up1 * 0.8 * close;
+      #ifndef FAR
+      { // right under your feet the same sheet again, four times as fine, from one side only: grit instead of a smear
+        float by = (1.0 - smoothstep(5.0, 16.0, length(vViewPosition))) * (1.0 - steep); vec3 tall = step(axis.yzx, axis) * step(axis.zxy, axis), q = vP / 1.27; vec2 at = tall.x > 0.5 ? q.zy : tall.y > 0.5 ? q.xz : q.xy, qx = dFdx(at), qy = dFdy(at);
+        if (by > 0.01 && uNormal > 0.0) { vec4 grit = textureGrad(uSkins, vec3(at, ${SKIN.sand}.0), qx, qy); vec2 g = grit.gb * 2.0 - 1.0; rise += (tall.x > 0.5 ? vec3(0.0, g.y, g.x) : tall.y > 0.5 ? vec3(g.x, 0.0, g.y) : vec3(g, 0.0)) * 0.55 * by; sheet.r = mix(sheet.r, sheet.r * 0.6 + grit.r * 0.42, by); }
+      }
+      #endif
       if (steep > 0.01) { vec3 up2 = vec3(0.0); vec4 cliff = sheet; if (uNoise + uNormal > 0.0) cliff = page(vP / 9.0, axis, ${SKIN.rock}.0, up2); sheet = mix(sheet, cliff, steep); rise = mix(rise, up2, steep); diffuseColor.rgb = mix(diffuseColor.rgb, uRock * 1.15, steep * 0.8); }
       sheet.r = mix(0.55, sheet.r, close); hollow = 1.0 - uHollow * (1.0 - smoothstep(0.05, 0.5, sheet.r)) * 0.4 * (1.0 - wet); inkHere = sheet.a * uNoise * close * close;
       rise += dune.yzw * 0.35;

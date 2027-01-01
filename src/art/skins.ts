@@ -81,11 +81,11 @@ const RELIEF: Record<Skin, Relief> = {
   cloth: (() => { const fold = fbm('n-fold', 4, 3), nap = fbm('n-nap', 36, 2); return { steep: 0.13, height: (x: number, y: number) => fold(x, y) * 0.9 + nap(x, y) * 0.05 } })(),
   // Wind ripples that come and go, loose grains, and a few buried stones.
   sand: (() => {
-    const bend = fbm('n-bend', 3, 3), fade = fbm('n-fade', 4, 2), grain = fbm('n-sand', 40, 2), lump = fbm('n-lump', 8, 3), r = makeRng('n-stones'), stones = Array.from({ length: 46 }, () => [r(), r(), 0.006 + r() ** 3 * 0.022])
-    return { steep: 0.26, height: (x: number, y: number) => {
-      const w = Math.sin((y * 15 + bend(x, y) * 5) * 6.2832) * 0.5 + 0.5; let up = 0
-      for (const [a, b, z] of stones) { let dx = Math.abs(x - a), dy = Math.abs(y - b); if (dx > 0.5) dx = 1 - dx; if (dy > 0.5) dy = 1 - dy; if (dx < z && dy < z) up = Math.max(up, Math.sqrt(Math.max(0, 1 - (dx * dx + dy * dy) / z / z)) * z * 4) }
-      return w * w * 0.05 * smooth(0.4, 0.62, fade(x, y)) + lump(x, y) * 0.28 + grain(x, y) * 0.045 + up
+    const fade = fbm('n-fade', 4, 3), grain = fbm('n-sand', 60, 3), lump = fbm('n-lump', 7, 4), clod = fbm('n-clod', 22, 3), crack = fbm('n-dry', 9, 4), r = makeRng('n-stones'), stones = Array.from({ length: 150 }, () => [r(), r(), 0.003 + r() ** 4 * 0.02, 0.6 + r() * 0.5])
+    return { steep: 0.3, height: (x: number, y: number) => {
+      let up = 0; for (const [a, b, z, k] of stones) { let dx = Math.abs(x - a), dy = Math.abs(y - b) / k; if (dx > 0.5) dx = 1 - dx; if (dy > 0.5) dy = 1 - dy; if (dx < z && dy < z) up = Math.max(up, Math.sqrt(Math.max(0, 1 - (dx * dx + dy * dy) / z / z)) * z * 5) }
+      const loose = smooth(0.42, 0.6, fade(x, y)) // trodden flat in one place, crumbly in the next
+      return lump(x, y) * 0.16 + Math.max(0, clod(x, y) - 0.46) * 0.24 * loose + grain(x, y) * (0.03 + 0.03 * loose) - ridge(crack(x, y)) ** 12 * 0.035 * (1 - loose) + up
     } }
   })(),
   leaf: { steep: 0.34 },

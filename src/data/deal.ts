@@ -22,11 +22,11 @@ type Colors = PlanetDef['colors']
 export const PALETTES: { biome: number; colors: Colors }[] = [
   { biome: 0, colors: { low: 0xd9b36c, mid: 0xc98d4b, high: 0xf0dcae, rock: 0x8a5a44, sea: 0x3f8fb5, sky: 0x9fd0d8, leaf: 0x4f8a5b } },
   { biome: 1, colors: { low: 0xb8a4c9, mid: 0x8f77ad, high: 0xf2e6f0, rock: 0x5b4a72, sea: 0xd46a7e, sky: 0xe6b7c4, leaf: 0xe0a13c } },
-  { biome: 0, colors: { low: 0x9db35c, mid: 0x6f8f4a, high: 0xdfe0a8, rock: 0x6d6a58, sea: 0x3a86a8, sky: 0xa9d6e6, leaf: 0xc8562f } },
+  { biome: 0, colors: { low: 0x948c5c, mid: 0x6d6c46, high: 0xc9bd92, rock: 0x6d6a58, sea: 0x3a86a8, sky: 0xa9d6e6, leaf: 0xc8562f } },
   { biome: 1, colors: { low: 0x6f7f96, mid: 0x4c5a74, high: 0xc3cfda, rock: 0x39435a, sea: 0x2b9a94, sky: 0xf0a86a, leaf: 0xd8c24a } },
   { biome: 1, colors: { low: 0xe8b7a0, mid: 0xcf8276, high: 0xf8e4cf, rock: 0x8c4f55, sea: 0x4aa7a2, sky: 0xf6d5b0, leaf: 0x6f9a6a } },
   { biome: 0, colors: { low: 0x86706a, mid: 0x5f4a4c, high: 0xd8b98f, rock: 0x3c3136, sea: 0xe0762f, sky: 0xd98d6b, leaf: 0x9fae4e } },
-  { biome: 0, colors: { low: 0xf0cf7a, mid: 0xdca24a, high: 0xfff0c0, rock: 0xa06a3c, sea: 0x2fa0a8, sky: 0x8fcfe0, leaf: 0x2f7f6a } },
+  { biome: 0, colors: { low: 0xcfa87c, mid: 0xab7c54, high: 0xe8d4b0, rock: 0xa06a3c, sea: 0x2fa0a8, sky: 0x8fcfe0, leaf: 0x2f7f6a } },
   { biome: 1, colors: { low: 0x74a99a, mid: 0x4d857d, high: 0xd4ead2, rock: 0x37585a, sea: 0xb0588a, sky: 0xbfe0c8, leaf: 0xe88a5a } },
   { biome: 0, colors: { low: 0xe4ecf2, mid: 0xb4c6d6, high: 0xffffff, rock: 0x64788c, sea: 0x5fb4d4, sky: 0xc4dcf0, leaf: 0x3f7a78 } },
 ]
