@@ -532,6 +532,7 @@ export class View {
   /** A small fire: flames, sparks and dark smoke. */
   flame(at: V3, up: V3, size = 1) {
     if (Math.random() < 0.7) this.dust.add(at.clone().add(this.any(0.3 * size)), up.clone().multiplyScalar(1.6), { color: Math.random() < 0.5 ? 0xff9a2a : 0xffd24a, size: 0.34 * size, to: 0.05, life: 0.45, glow: 1, power: 1.5 })
+    if (this.fx.particles && Math.random() < 0.05 * this.fx.particles) this.dust.add(at.clone().add(this.any(0.2 * size)), up.clone().multiplyScalar(3).add(this.any(1.3)), { color: 0xff8a2a, size: 0.045, to: 0.015, life: 1.6 + Math.random() * 1.6, glow: 1, power: 3, fall: -0.5 }, up) // embers
     if (Math.random() < 0.25) this.dust.add(at.clone().add(this.any(0.2)).addScaledVector(up, 0.4), up.clone().multiplyScalar(1.9).add(this.any(0.3)), { color: 0x3a3230, size: 0.3 * size, to: 1.3 * size, life: 1.8 })
   }
   private lastArm: Held = issue('pistol')
@@ -580,7 +581,7 @@ export class View {
       // three.js would add a full-colour picture that nobody looks at, and twice the depth that is needed.
       const t = (shadow.map = new THREE.WebGLRenderTarget(map, map, { format: THREE.RedFormat })), d = (t.depthTexture = new THREE.DepthTexture(map, map, THREE.UnsignedShortType)); d.compareFunction = THREE.LessEqualCompare; d.minFilter = d.magFilter = THREE.LinearFilter; this.renderer.initRenderTarget(t); shadow.camera.updateProjectionMatrix()
     }
-    this.dust.density = fx.particles / 2
+    this.dust.density = fx.particles
     this.mirror.part = [0, 0.3, 0.5][fx.mirror]; this.mirror.resize()
     this.post.set(fx)
   }
@@ -669,18 +670,28 @@ export class View {
   }
 
   private mote = new THREE.Color()
+  private wind = v3(); private sunny = new THREE.Color(); private shady = new THREE.Color(); private gust = 0
+  /** Thin veils of dust that the wind drags over the ground in gusts, never right in front of you. */
+  private veil(dt: number) {
+    const g = this.game, { planet } = g.phys; this.gust += dt * this.fx.particles * 2.2 * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(this.time * 0.5)) * (1 + Math.sin(this.time * 0.17)))
+    for (; this.gust > 1; this.gust--) {
+      const eye = v3().subVectors(this.camera.position, g.center), ahead = v3(0, 0, -1).applyQuaternion(this.camera.quaternion); ahead.addScaledVector(this.up, -ahead.dot(this.up)).normalize().applyAxisAngle(this.up, (Math.random() - 0.5) * 2.2)
+      const d = eye.addScaledVector(ahead, 11 + Math.random() * 42).addScaledVector(this.wind, -3).normalize(), h = planet.ground(d); if (h < planet.def.radius + planet.def.sea + 0.1) continue
+      this.dust.add(d.clone().multiplyScalar(h + 0.6).add(g.center), v3().copy(this.wind).multiplyScalar(1.2), { color: this.mote.set(planet.def.colors.high).lerp(WHITE, 0.25).getHex(), size: 3, to: 8 + Math.random() * 4, life: 4.5 + Math.random() * 2.5, alpha: 0.4, glow: -1 })
+    }
+  }
   /** Smoke from the huts and light from the engines. */
   private scenery(burn: number, dt: number, alt: number) {
     const g = this.game, { planet } = g.phys
-    this.smoke += dt * this.fx.particles
-    if (this.smoke > 0.32) {
+    this.smoke += dt * this.fx.particles; if (alt < 40) this.veil(dt)
+    if (this.smoke > 0.5) {
       this.smoke = 0
       if (alt < 300) for (const p of planet.props) if (p.kind === 'hut' && p.pos.distanceToSquared(v3().subVectors(this.camera.position, g.center)) < 250 ** 2) {
         const up = p.pos.clone().normalize(), top = v3(p.half.x * 0.5, p.half.y + 0.4, 0).applyQuaternion(p.quat).add(p.pos).add(g.center)
-        this.dust.add(top, up.clone().multiplyScalar(2.6).add(this.any(0.4)), { color: 0x9a938c, size: 0.6, to: 4.5, life: 5 + Math.random() * 2, alpha: 0.42, fall: -0.5 }, up)
+        this.dust.add(top, up.clone().multiplyScalar(2.6).add(this.any(0.4)), { color: 0x9a938c, size: 0.6, to: 5, life: 6 + Math.random() * 3, alpha: 0.5, fall: -0.35 }, up)
       }
     }
-    if (alt < 90 && this.fx.particles) for (const f of this.planets[g.body]?.fires ?? []) { const at = f.clone().add(g.center); if (at.distanceToSquared(this.camera.position) < 70 ** 2) this.flame(at, f.clone().normalize(), 0.7) }
+    if (alt < 90 && this.fx.particles) for (const f of this.planets[g.body]?.fires ?? []) { const at = f.clone().add(g.center); if (at.distanceToSquared(this.camera.position) < 70 ** 2) this.flame(at, f.clone().normalize(), 1) }
     this.trail += dt
     if (burn > 0 && this.trail > 1 / 60) {
       this.trail = 0
@@ -853,7 +864,9 @@ export class View {
     if (p.sliding && dt > 0 && g.pause <= 0) this.cloud(this.feet(), 1, 1.6, 0.3, undefined, 0.7, 0.45)
     this.flash -= dt; this.muzzle.visible = this.flash > 0; this.muzzle.rotation.z = Math.random() * 3; this.muzzle.scale.setScalar((0.4 + Math.random() * 0.4) * (d.pellets > 1 ? 1.8 : 1))
     surf.uTime.value = this.time
-    this.dust.update(this.time, cam, surf.uScreen.value.y, v3().crossVectors(up, this.sunDir).multiplyScalar(0.5).addScaledVector(up, 0.08), this.mote.set(g.phys.planet.def.colors.high).multiplyScalar(1.1), 1 - out)
+    this.wind.crossVectors(up, this.sunDir).normalize().multiplyScalar(0.9)
+    this.sunny.copy(this.sun.color).multiplyScalar(this.sun.intensity / 3.4); this.shady.copy(this.hemi.color).multiplyScalar(0.28 + 0.34 * smooth(0, 0.5, up.dot(this.sunDir)))
+    this.dust.update(this.time, cam, surf.uScreen.value.y, this.wind, this.mote.set(g.phys.planet.def.colors.high).multiplyScalar(1.1), 1 - out, this.sunDir, this.sunny, this.shady)
     cam.updateMatrixWorld()
     const here = this.planets.find((p) => p.planet === g.phys.planet)!, level = g.phys.planet.def.radius + g.phys.planet.def.sea
     this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))

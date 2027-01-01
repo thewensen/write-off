@@ -1,6 +1,7 @@
 // Pictures of fixed spots plus the cost of a frame, to compare looks before and after a change.
 // Usage: npm run build && node scripts/visuals.mjs <label> [spot,spot] [fx overrides as JSON]
 // Software drawing here: the milliseconds only mean something next to another run on the same machine.
+import { writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -70,6 +71,7 @@ try {
       face: () => { // Three grunts close by, the sun behind them and to one side.
         const d = pad.dir.clone().addScaledVector(toCamp, -0.32).normalize(), t = sun(); t.addScaledVector(d, -t.dot(d)).normalize().applyAxisAngle(d, 0.5); const s = stand(0, d, 1.65, t, -0.02), f = v3(0, 0, -1).applyQuaternion(s.quat), r = v3(1, 0, 0).applyQuaternion(s.quat)
         g.grunts[0].slice(0, 3).forEach((e, i) => { const a = d.clone().multiplyScalar(600).addScaledVector(f, 0.95).addScaledVector(r, (i - 1) * 0.62 - 0.1).normalize(); e.pos.copy(a).multiplyScalar(planet(0).ground(a)); e.up.copy(a); e.facing.copy(f).negate(); e.vel.set(0, 0, 0) }); return s },
+      fire: () => { const f = view.planets[0].fires[0].clone(), d = f.clone().normalize(), t = sun(); t.addScaledVector(d, -t.dot(d)).normalize(); return stand(0, d.clone().addScaledVector(t, -4.2 / 600), 1.6, t, -0.12) },
       lake: () => lake(0), lake2: () => lake(1),
       shore: () => { // A tree across the water.
         const p = planet(0), wet = (d) => p.ground(d) < p.def.radius + p.def.sea + 0.05; let best = null, score = 0
@@ -103,6 +105,10 @@ try {
     }))
     process.exit()
   }
+  if (label === 'film') { // What moves: 30 frames from one spot, a fifteenth of a second apart, with a shot into the ground halfway.
+    const shots = await page.evaluate((n) => { const { view } = writeOff, v = writeOff.v3, { s, q, draw } = shoot(n), out = []; draw(18, 0.25); for (let i = 0; i < 30; i++) { if (i === 12) view.burst(v(0.9, -0.5, -3).applyQuaternion(q).add(s.pos), 0xffc070, 16, 6, 0.05, 3); draw(2, 1 / 30); out.push(document.getElementById('view').toDataURL('image/jpeg', 0.9)) } return out }, only)
+    shots.forEach((x, i) => writeFileSync(`shots/visuals/film-${String(i).padStart(2, '0')}.jpg`, Buffer.from(x.split(',')[1], 'base64'))); console.log(errors.length ? errors : 'no errors'); process.exit()
+  }
   const names = only ? only.split(',') : await page.evaluate(() => spotNames), cost = {}
   for (const n of names) {
     cost[n] = await page.evaluate((n) => {
@@ -111,8 +117,8 @@ try {
       const t = performance.now(); draw(5, 1 / 60); done(); return Math.round((performance.now() - t) / 5)
     }, n)
     // Draw and grab in the same task, or the canvas is already empty again.
-    const png = await page.evaluate((n) => { const { s, q, draw } = shoot(n); draw(n === 'second' ? 22 : 4, n === 'second' ? 0.25 : 0.1); if (n === 'camp') { const e = writeOff.game.grunts[0].find((e) => e.pos.distanceTo(s.pos) < 8), v = writeOff.v3; if (e) { writeOff.view.react({ type: 'hit', dir: v(0, 0, -1).applyQuaternion(q), at: e.chest().add(writeOff.game.center), damage: 9, crit: false, kill: true, id: 0 }) } writeOff.view.react({ type: 'shot', from: s.pos, to: v(0, 0, -9).applyQuaternion(q).add(s.pos), solid: true }) } draw(4); return document.getElementById('view').toDataURL('image/jpeg', 0.9) }, n)
-    ;(await import('node:fs')).writeFileSync(`shots/visuals/${label}-${n}.jpg`, Buffer.from(png.split(',')[1], 'base64'))
+    const png = await page.evaluate((n) => { const { view } = writeOff, { s, q, draw } = shoot(n); const long = ['second', 'start', 'fire', 'sun', 'yard'].includes(n); draw(long ? 26 : 4, long ? 0.2 : 0.1); if (n === 'fire') { const v = writeOff.v3; draw(24, 0.016); view.burst(v(0.9, 0.1, -3).applyQuaternion(q).add(s.pos), 0xffc070, 16, 6, 0.05, 3); draw(5, 0.016) } if (n === 'camp') { const e = writeOff.game.grunts[0].find((e) => e.pos.distanceTo(s.pos) < 8), v = writeOff.v3; if (e) { writeOff.view.react({ type: 'hit', dir: v(0, 0, -1).applyQuaternion(q), at: e.chest().add(writeOff.game.center), damage: 9, crit: false, kill: true, id: 0 }) } writeOff.view.react({ type: 'shot', from: s.pos, to: v(0, 0, -9).applyQuaternion(q).add(s.pos), solid: true }) } draw(4); return document.getElementById('view').toDataURL('image/jpeg', 0.9) }, n)
+    writeFileSync(`shots/visuals/${label}-${n}.jpg`, Buffer.from(png.split(',')[1], 'base64'))
   }
   console.log(label, 'ms per frame', JSON.stringify(cost), errors.length ? errors.slice(0, 4) : 'no errors')
   if (errors.length) process.exitCode = 1
