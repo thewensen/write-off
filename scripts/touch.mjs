@@ -39,8 +39,19 @@ async function run(name, width, height) {
   const mid = (b) => page.evaluate((b) => { const r = document.querySelector(`[data-b=${b}]`).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }, b)
   const wait = (t) => page.waitForTimeout(t)
   const a = await s()
-  check(`${name}: buttons show after Play`, await page.isVisible('[data-b=fire]'))
-  if (!(await page.isVisible('[data-b=fire]'))) return ctx.close()
+  check(`${name}: buttons show after Play`, await page.isVisible('[data-b=jump]'))
+  if (!(await page.isVisible('[data-b=jump]'))) return ctx.close()
+  // Auto shoot is on from the start: no fire button, and its corner turns you without shooting.
+  const flip = async () => { await page.evaluate(() => document.getElementById('auto').click()); await wait(200) }
+  check(`${name}: auto shoot hides Fire`, !(await page.isVisible('[data-b=fire]')))
+  await page.screenshot({ path: `shots/${name}-auto.png` })
+  await flip(); check(`${name}: Fire is back without auto shoot`, await page.isVisible('[data-b=fire]'))
+  const [cx, cy] = await mid('fire'); await flip()
+  await page.evaluate(() => { writeOff.game.grunts[0] = [] })
+  const l0 = await s(); await down(5, cx, cy); await wait(100); await move(5, cx - 60, cy); await wait(300); const l1 = await s(); await up(5)
+  check(`${name}: its corner looks around`, l0.f.some((x, i) => Math.abs(x - l1.f[i]) > 0.05))
+  check(`${name}: and does not shoot`, l1.ammo === l0.ammo)
+  await page.evaluate(() => writeOff.game.spawn('x', { site: 'camp' }, ['rusher'], {})); await flip()
   // Three thumbs' worth at once: run, hold fire, drag the fire button to turn.
   await down(1, 80, height - 90); await move(1, 80, height - 150); await wait(500)
   const run1 = await s(); check(`${name}: stick sprints`, run1.v > 8, run1.v.toFixed(1) + ' m/s')

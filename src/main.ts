@@ -197,7 +197,7 @@ async function boot() {
     if (controls.touching) {
       const p = game.player, wait = (t: number, s: string) => (t > 0 ? Math.ceil(t) : s), over = game.arena.over, thing = game.nearThing()
       controls.touch.show({
-        aim: controls.aimed, aboard: game.aboard, war: game.aboard && game.sky.busy, carry: !!p.load, use: over ? 'Again' : thing ? thing.verb : game.aboard ? (game.ship.state === 'parked' ? 'Get out' : game.ship.canLand(game.phys) ? 'Land' : '') : game.nearShip() && !p.dead && !p.down ? 'Board' : '',
+        aim: controls.aimed, aboard: game.aboard, war: game.aboard && game.sky.busy, auto: game.autoFire, carry: !!p.load, use: over ? 'Again' : thing ? thing.verb : game.aboard ? (game.ship.state === 'parked' ? 'Get out' : game.ship.canLand(game.phys) ? 'Land' : '') : game.nearShip() && !p.dead && !p.down ? 'Board' : '',
         dash: p.grounded || p.sliding ? 'Slide' : 'Dash', grab: p.load ? 'Drop' : p.loot ? 'Throw' : wait(p.repoRest, 'Steal'), hook: wait(p.hookRest, 'Hook'), target: !!p.loot || (p.repoRest <= 0 && !game.aboard && !!game.grabTarget()),
       })
     }

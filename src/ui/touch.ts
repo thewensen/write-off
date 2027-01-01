@@ -3,14 +3,14 @@ import { icon } from './icons'
 
 type Button = 'fire' | 'aim' | 'jump' | 'reload' | 'use' | 'dash' | 'grab' | 'hook' | 'swap'
 /** What each button says and does right now. A number is seconds until it is ready. */
-export type TouchMode = { aboard: boolean; /** Somebody to shoot at up here. */ war?: boolean; carry?: boolean; use: string; dash: string; grab: string | number; hook: string | number; target: boolean; aim: boolean }
+export type TouchMode = { aboard: boolean; /** Somebody to shoot at up here. */ war?: boolean; /** The gun fires by itself, so its button makes room for the looking thumb. */ auto?: boolean; carry?: boolean; use: string; dash: string; grab: string | number; hook: string | number; target: boolean; aim: boolean }
 /** The picture for each word a button can show. */
 const PICTURE: Record<string, string> = { Fire: 'fire', Aim: 'aim', Boost: 'boost', Down: 'down', Jump: 'jump', Up: 'jump', Slide: 'slide', Dash: 'dash', Reload: 'reload', Gun: 'swap', Steal: 'steal', Throw: 'throw', Drop: 'drop', Hook: 'hook' }
 const STICK = 52
 
 /**
  * Thumbs. Left side: a stick that appears where you touch. Right side: drag to look.
- * Dragging from the fire button looks too, so you can shoot and turn with one thumb.
+ * Dragging from any button looks too. With auto shoot on, the fire button is gone and its corner is for looking.
  */
 export class Touch {
   yaw = 0; pitch = 0
@@ -79,7 +79,7 @@ export class Touch {
   /** Label the buttons for what they do right now. */
   show(m: TouchMode) {
     this.aboard = m.aboard; this.war = !!m.war
-    const fly = m.aboard, text: Record<Button, string | number> = { fire: fly && !m.war ? 'Boost' : 'Fire', aim: fly ? '' : 'Aim', jump: fly ? 'Down' : 'Jump', dash: fly ? 'Up' : m.dash, reload: fly ? '' : 'Reload', swap: fly ? '' : 'Gun', grab: fly ? '' : m.grab, hook: fly ? (m.war ? 'Boost' : '') : m.carry ? '' : m.hook, use: m.use }
+    const fly = m.aboard, text: Record<Button, string | number> = { fire: fly && !m.war ? 'Boost' : m.auto ? '' : 'Fire', aim: fly ? '' : 'Aim', jump: fly ? 'Down' : 'Jump', dash: fly ? 'Up' : m.dash, reload: fly ? '' : 'Reload', swap: fly ? '' : 'Gun', grab: fly ? '' : m.grab, hook: fly ? (m.war ? 'Boost' : '') : m.carry ? '' : m.hook, use: m.use }
     const key = Object.values(text).join('|') + m.target + m.aim
     if (key === this.last) return
     this.last = key
