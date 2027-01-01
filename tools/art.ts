@@ -18,7 +18,8 @@ const show = (name: string, turn = 0.6, zoom = 1, high = 0.35, lift = 0) => {
   const sun = new THREE.DirectionalLight(0xffe2b8, 3.4); sun.position.set(-size, size * 1.1, -size * 0.8).add(mid); sun.target.position.copy(mid); sun.castShadow = true; sun.shadow.mapSize.setScalar(2048); sun.shadow.normalBias = size * 0.004
   Object.assign(sun.shadow.camera, { left: -size, right: size, top: size, bottom: -size, near: 0.01, far: size * 5 })
   if (q.has('flat')) { scene.background = new THREE.Color(0x00ff00); floor.visible = false } // for cutting out
-  scene.add(model, floor, sun, sun.target, new THREE.HemisphereLight(0xc8e4ea, 0x8a6a48, 1.6))
+  const soft = q.get('soft'); if (soft) { scene.background = new THREE.Color(parseInt(soft, 16)); floor.visible = false; sun.intensity = 2.2; sun.position.set(-Math.sin(turn + 0.55), 0.75, -Math.cos(turn + 0.55)).multiplyScalar(size).add(mid) } // a portrait: light from the front, and a plain wall
+  scene.add(model, floor, sun, sun.target, new THREE.HemisphereLight(0xc8e4ea, 0x8a6a48, soft ? 3.4 : 1.6))
   const d = (size * 1.25) / zoom; mid.y += lift; cam.position.set(-Math.sin(turn) * Math.cos(high) * d, Math.sin(high) * d, -Math.cos(turn) * Math.cos(high) * d).add(mid); cam.lookAt(mid)
   r.render(scene, cam)
   let tris = 0; model.traverse((o) => { if (o instanceof THREE.Mesh && o.name !== 'line') tris += (o.geometry.getIndex()?.count ?? o.geometry.getAttribute('position').count) / 3 }); return tris

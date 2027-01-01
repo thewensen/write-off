@@ -156,6 +156,14 @@ export class Hud {
   /** Clicking or tapping the box moves the talking on. */
   readonly skips = ['click', 'touchstart'].forEach((k) => $('talk').addEventListener(k, () => this.g.talk.skip(), { passive: true }))
 
+  /** Where the target marker may stand: never on the crosshair, nor under a thumb. */
+  private clear(x: number, y: number): [number, number] {
+    const W = innerWidth, H = innerHeight, touch = document.body.classList.contains('touch')
+    if (touch && W > H) { if (y > H - 250 && x > W - 290) x = W - 290; if (y > H - 190 && x < 190) x = 190 }
+    const dx = x - W / 2, dy = y + 10 - H / 2
+    return Math.abs(dx) < 46 && Math.abs(dy) < 52 ? [x, H / 2 - 62] : [x, y]
+  }
+
   draw(dt: number) {
     const { g, view } = this, p = g.player
     // Waypoint, pinned to the edge of the screen when it is out of view.
@@ -166,7 +174,8 @@ export class Hud {
       let x = s.x - 0.5, y = s.y - 0.5
       if (s.behind) { x = -x; y = Math.abs(y) + 0.5 }
       const k = Math.max(Math.abs(x) / Math.max(0.2, 0.5 - 95 / innerWidth), Math.abs(y) / (y > 0 ? 0.26 : 0.38), 1)
-      way.style.left = `${(x / k + 0.5) * 100}%`; way.style.top = `${(y / k + 0.5) * 100}%`
+      const [X, Y] = this.clear((x / k + 0.5) * innerWidth, (y / k + 0.5) * innerHeight)
+      way.style.left = `${X}px`; way.style.top = `${Y}px`
       if (p.sight > 0.5 && !s.behind && Math.hypot(x * innerWidth, y * innerHeight) < (p.glass ? 0.47 : 0.14) * Math.min(innerWidth, innerHeight)) way.hidden = true // never over what you aim at
       const d = w.at.distanceTo(view.camera.position)
       this.text('way', `${w.name ? w.name + '  ' : ''}${d > 1500 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m'}`)

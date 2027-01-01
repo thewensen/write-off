@@ -199,10 +199,10 @@ body:has(#menu:not([hidden])) :is(#hud,#touch,#scope),body:has(#guns:not([hidden
 .touch #card{right:12px;left:12px;top:calc(150px + var(--t));width:auto;max-width:420px;margin:auto;font-size:16px}.touch .card .name{font-size:22px}.touch .card .big{font-size:17px}
 .touch .keys,body:not(.touch) .thumbs{display:none!important}
 @media(orientation:landscape){
-  .touch #side{max-width:26vw}.touch #goal.none{display:none}.touch #tip{max-width:45vw;top:auto;bottom:calc(10px + var(--b));left:43%}.touch #cash{right:calc(196px + var(--r));top:calc(25px + var(--t))}.touch #goal{font-size:16px}.touch #goal small{display:none}.touch #life{width:150px}
-  .touch #talk{top:8px;left:51%;width:42vw;font-size:16px;min-height:66px;padding:9px 14px 9px 76px}.touch #face{width:64px}
+  .touch #side{max-width:26vw}.touch #goal.none{display:none}.touch #tip{max-width:45vw;top:auto;bottom:calc(10px + var(--b));left:43%}.touch #goal{font-size:16px}.touch #goal small{display:none}.touch #life{width:150px}
+  .touch #talk{top:8px;left:calc(50% - 9px);width:min(42vw,calc(100vw - 2*(190px + var(--r))));font-size:16px;min-height:66px;padding:9px 14px 9px 76px}.touch #face{width:64px}
   .touch #boss{top:8px;width:34vw}.touch #card{left:30vw;right:auto;top:8px;width:36vw;font-size:14px;margin:0}.touch .card .big{font-size:15px}.touch #card .past{display:none}.touch #card td{padding:2px 0 1px}
-  #touch [data-b=bag]{right:calc(140px + var(--r));top:calc(12px + var(--t))}}
+  #touch [data-b=pause],#touch [data-b=bag]{width:42px;height:42px;top:calc(10px + var(--t))}#touch [data-b=bag]{top:calc(56px + var(--t))}}
 @media(max-width:700px){#guns section{grid-template-columns:1fr;gap:12px}#gunsCash{font-size:18px}}
 @media(max-width:600px) and (orientation:portrait){
   #home{justify-content:flex-end;padding-left:calc(18px + var(--l))!important;background:linear-gradient(#17101a66,#17101a00 30% 48%,#17101acc 78%)}
