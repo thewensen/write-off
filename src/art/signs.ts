@@ -13,7 +13,7 @@ export type Sign = 'total' | 'denied' | 'claims' | 'fragile' | 'wanted' | 'dog' 
 
 function sheet() {
   const c = document.createElement('canvas'); c.width = c.height = S
-  const g = c.getContext('2d')!, r = makeRng('signs'), FONT = '"Avenir Next Condensed", "HelveticaNeue-CondensedBlack", Impact, "Arial Narrow", sans-serif'
+  const g = c.getContext('2d')!, r = makeRng('signs'), FONT = 'Strike, "Avenir Next Condensed", "HelveticaNeue-CondensedBlack", Impact, "Arial Narrow", sans-serif'
   const on = (n: string, draw: (w: number, h: number) => void) => { const [x, y, w, h] = AT[n]; g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.translate(x, y); draw(w, h); g.restore() }
   /** Words squeezed to fit a width. */
   const say = (t: string, x: number, y: number, size: number, wide: number, color: string, tilt = 0) => { g.save(); g.translate(x, y); g.rotate(tilt); g.font = `900 ${size}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = color; const m = g.measureText(t).width; g.scale(Math.min(1.25, wide / m), 1); g.fillText(t, 0, 0); g.restore() }

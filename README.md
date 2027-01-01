@@ -18,3 +18,12 @@ Milestone 1 of 6: two round planets, one gun, one enemy and a ship, with no load
 - `src/art` holds every model, built by code when the game starts: `kit.ts` is the modelling workshop, `skins.ts` the hand-drawn surfaces, `signs.ts` anything with words on it, and one file each for enemies, gun, ship, camps and nature. To look at a model alone, run `npx vite` and open `/tools/art.html#grunts`.
 - `src/render` draws the 3D world: `view.ts` puts it together, `surface.ts` the ink and comic shading everything uses, `sky.ts` the sky and its light, `mirror.ts` lakes, `particles.ts` dust and smoke, `post.ts` what happens to the finished picture, `fx.ts` the graphics levels. `src/ui` controls, heads-up display, sound.
 - `src/assets/sounds.mp3` holds every sound effect, cut from free CC0 recordings by `tools/sounds/build.py`. `tools/sounds/SOURCES.md` lists where they come from. `node scripts/sound.mjs` renders each game event and prints how loud it is.
+
+## The look
+
+Two hands at work. The Company prints forms: cream paper, typewriter, red stamps. You slap hazard yellow over them: knife-cut shapes, thick ink edges, loud letters.
+
+- `src/ui/style.css` holds all colours, type and shapes as variables at the top. `src/ui/icons.ts` is the icon set. `src/ui/title.ts` films the front page in the real world.
+- `tools/brand/logo.mjs` draws the logo, the mark and the app icon from hand-cut letters: `node tools/brand/logo.mjs`. Results are in `brand/`, with PNG icons and the share picture `cover.jpg`.
+- Type: Protest Strike, Barlow Condensed and Courier Prime, under the licence in `src/ui/brand/OFL.txt`.
+- `node scripts/look.mjs` takes a picture of every screen at phone, sideways phone and desktop size.

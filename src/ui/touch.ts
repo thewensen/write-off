@@ -1,8 +1,11 @@
 import type { Input } from '../sim/input'
+import { icon } from './icons'
 
 type Button = 'fire' | 'jump' | 'reload' | 'use' | 'dash' | 'grab' | 'hook' | 'swap'
 /** What each button says and does right now. A number is seconds until it is ready. */
 export type TouchMode = { aboard: boolean; /** Somebody to shoot at up here. */ war?: boolean; carry?: boolean; use: string; dash: string; grab: string | number; hook: string | number; target: boolean }
+/** The picture for each word a button can show. */
+const PICTURE: Record<string, string> = { Fire: 'fire', Boost: 'boost', Down: 'down', Jump: 'jump', Up: 'jump', Slide: 'slide', Dash: 'dash', Reload: 'reload', Gun: 'swap', Steal: 'steal', Throw: 'throw', Drop: 'drop', Hook: 'hook' }
 const STICK = 52
 
 /**
@@ -79,7 +82,7 @@ export class Touch {
     this.last = key
     for (const [b, s] of Object.entries(text)) {
       const el = this.root.querySelector<HTMLElement>(`[data-b=${b}]`)!
-      el.textContent = String(s); el.hidden = s === ''; el.classList.toggle('wait', typeof s === 'number'); el.classList.toggle('ready', b === 'grab' && m.target)
+      const word = document.createElement('span'); word.textContent = String(s); el.innerHTML = PICTURE[s] ? icon(PICTURE[s]) : ''; el.append(word); el.hidden = s === ''; el.classList.toggle('wait', typeof s === 'number'); el.classList.toggle('ready', b === 'grab' && m.target)
     }
   }
 

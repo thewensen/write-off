@@ -15,7 +15,7 @@ try {
     page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
     await page.goto(`http://localhost:${server.address().port}/`)
     await page.waitForFunction(() => window.writeOff && !document.getElementById('play').disabled, null, { timeout: 60000 })
-    await page.selectOption('#gfx', gfx); await page.evaluate(() => writeOff.manual())
+    await page.click('#toSettings'); await page.selectOption('#gfx', gfx); await page.click('#settings .back'); await page.evaluate(() => writeOff.manual())
     if (phone) await page.tap('#play'); else await page.click('#play')
     const t = await page.evaluate(([mission, step, wait, dx, dy, pre]) => {
       const { game: g, bot, frame, ACT1 } = writeOff; g.crew.add('od'); g.crew.add('dez'); g.salt = 'x'

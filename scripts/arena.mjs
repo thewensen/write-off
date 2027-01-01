@@ -14,7 +14,7 @@ try {
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 600)) })
   await page.goto(`http://localhost:${server.address().port}/`)
   await page.waitForFunction(() => window.writeOff && !document.getElementById('play').disabled, null, { timeout: 60000 })
-  await page.selectOption('#gfx', process.argv[3] ?? '1'); await page.evaluate(() => { writeOff.view.adaptive = false; writeOff.manual() })
+  await page.click('#toSettings'); await page.selectOption('#gfx', process.argv[3] ?? '1'); await page.click('#settings .back'); await page.evaluate(() => { writeOff.view.adaptive = false; writeOff.manual() })
   await page[phone ? 'tap' : 'click']('#arena')
   const moments = { laser: 'g.grunts[0].some((e) => e.laser && e.real) && g.time > 4', door: "g.player.loot?.what === 'door' && g.player.loot.left < 5.6", gun: 'g.player.stolen && g.player.loot.left < 5.6', slide: 'g.player.sliding', doorman: "g.grunts[0].some((e) => e.door && e.real && e.pos.distanceTo(g.player.pos) < 9 && g.player.aim().angleTo(e.chest().sub(g.player.eye())) < 0.3)", down: 'g.player.down > 0 && g.player.down < 5.5' }
   for (const [name, test] of Object.entries(moments)) {

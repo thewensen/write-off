@@ -9,7 +9,7 @@ let chromium
 try { ({ chromium } = require('playwright')) } catch { ({ chromium } = require(execSync('npm root -g').toString().trim() + '/playwright')) }
 mkdirSync('shots', { recursive: true })
 const page0 = readFileSync('dist/index.html')
-const csp = "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'"
+const csp = "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'self'"
 const server = createServer((q, r) => {
   if (q.url === '/game') { r.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': csp }); r.end(page0) }
   else { r.writeHead(200, { 'content-type': 'text/html' }); r.end('<body style="margin:0"><iframe src="/game" sandbox="allow-scripts allow-pointer-lock" style="border:0;width:100vw;height:100vh">') }
@@ -25,7 +25,7 @@ try {
   const shot = (n) => page.screenshot({ path: `shots/${n}.png` })
   await shot('0-menu')
   // Lowest graphics: this checks the game, and software drawing cannot keep up with the full effects.
-  await f.selectOption('#gfx', '1')
+  await f.click('#toSettings'); await f.selectOption('#gfx', '1'); await f.click('#settings .back')
   await f.click('#play'); await page.waitForTimeout(1500)
   console.log('mouse capture in a sandboxed frame:', await f.evaluate(() => writeOff.controls.capture))
   // Real keys and mouse first.

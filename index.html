@@ -4,113 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Write-Off</title>
-<meta name="claude:search" content="Write-Off, a first-person looter-shooter prototype on small round planets. Milestone 1 test build: walk around a tiny world, clear a camp with one pistol, board a ship, fly to a second planet and land with no loading screen. Plays on desktop with keyboard and mouse, or on a phone with touch controls.">
-<style>
-:root{color-scheme:dark;--ink:#fff8e7;--gold:#f7b92b;--red:#e2452f;--dark:#1d2430}
-*{box-sizing:border-box;margin:0}
-html,body{height:100%;overflow:hidden;background:#9fd0d8;color:var(--ink);font:600 16px/1.45 "Trebuchet MS","Segoe UI",system-ui,sans-serif;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
-canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
-#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 1px 3px #000a}
-#hud>*{position:absolute}
-#cross{left:50%;top:50%;width:0;height:0}
-#cross i{position:absolute;background:#fff;box-shadow:0 0 2px #000}
-#cross i:nth-child(1),#cross i:nth-child(2){width:9px;height:2px;top:-1px}#cross i:nth-child(3),#cross i:nth-child(4){width:2px;height:9px;left:-1px}
-#mark{left:50%;top:50%;opacity:0}
-#mark b{position:absolute;width:14px;height:3px;background:#fff;left:-7px;top:-1.5px}
-#mark b:nth-child(1){transform:rotate(45deg) translateX(-13px)}#mark b:nth-child(2){transform:rotate(45deg) translateX(13px)}#mark b:nth-child(3){transform:rotate(-45deg) translateX(-13px)}#mark b:nth-child(4){transform:rotate(-45deg) translateX(13px)}
-#goal{top:18px;left:20px;max-width:min(420px,70vw);font-size:18px}
-#boss{left:50%;top:60px;transform:translateX(-50%);width:min(420px,56vw);text-align:center;font-size:15px}#boss .bar span{background:#ff7a3a}
-#rule{position:absolute;right:20px;top:52px;padding:3px 10px;background:#1d2430cc;border-left:4px solid var(--gold);font-size:14px;white-space:nowrap}#rule.bad{background:#a5281acc;border-color:#fff}
-#sight{position:absolute;width:34px;height:34px;margin:-17px;border:2px solid #fffc;border-radius:50%}#sight.on{border-color:var(--gold);border-width:4px}
-.skiff{position:absolute;margin:-23px;width:42px;height:42px;border:2px solid #ff6a3a;font-size:12px;text-align:center;line-height:78px;background:linear-gradient(90deg,#ff6a3a var(--h,100%),#0008 0) bottom/100% 4px no-repeat}
-#goal small{display:block;font-size:14px;opacity:.85}
-#life{left:20px;bottom:20px;width:230px}
-.bar{height:14px;background:#0007;margin-top:5px;border-radius:3px;overflow:hidden}.bar span{display:block;height:100%}
-#shield{background:#55c8ee}#health{background:var(--red)}
-#ammo{right:24px;bottom:16px;font-size:40px;line-height:1;text-align:right}#ammo small{display:block;font-size:14px;margin-top:4px}
-#tip{left:50%;top:64%;transform:translateX(-50%);background:#000a;padding:6px 14px;border-radius:5px;text-align:center}
-#fly{left:50%;bottom:22px;transform:translateX(-50%);text-align:center;font-size:20px;white-space:nowrap}#fly small{display:block;font-size:14px}
-#way{white-space:nowrap;transform:translate(-50%,-50%);text-align:center;font-size:14px}
-#way::before{content:"";display:block;width:12px;height:12px;margin:0 auto 3px;background:var(--gold);transform:rotate(45deg);box-shadow:0 0 4px #000}
-#hurt{inset:0;opacity:0;box-shadow:inset 0 0 130px 30px var(--red)}
-#from{left:50%;top:50%;width:0;height:0;opacity:0}#from::before{content:"";position:absolute;left:-26px;top:-128px;border:26px solid transparent;border-top:0;border-bottom:16px solid var(--red)}
-#banner{left:0;right:0;top:20%;text-align:center;font-size:clamp(28px,6vw,54px);line-height:1.1;color:var(--gold);text-shadow:3px 3px 0 #1d2430;transform:rotate(-1.5deg)}
-#feed{left:50%;top:58%;margin-left:70px;font-size:15px;line-height:1.5}#feed b{color:var(--gold)}
-#take{width:56px;height:76px;margin:-38px 0 0 -28px;border:3px solid var(--gold);border-top-color:transparent;border-bottom-color:transparent;border-radius:8px}#take span{position:absolute;top:100%;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:13px;color:var(--gold)}
-#loot{left:50%;bottom:64px;transform:translateX(-50%);width:min(280px,60vw);text-align:center;font-size:14px}#lootBar{background:var(--gold)}
-#moves{left:50%;bottom:20px;transform:translateX(-50%);display:flex;gap:20px;font-size:14px;white-space:nowrap}#moves b{font-weight:600}#moves .wait{opacity:.5}
-kbd{font:700 12px ui-monospace,monospace;background:#0009;border:1px solid #fff8;border-radius:4px;padding:1px 6px}
-#down{left:50%;top:30%;transform:translateX(-50%);width:min(320px,80vw);text-align:center;font-size:18px}#down b{display:block;font-size:64px;line-height:1;color:var(--gold)}#downBar{background:var(--red)}
-#over{inset:0;display:grid;place-items:center;background:#1d2430cc;font-size:34px;text-align:center;padding:20px}#over small{display:block;font-size:17px;margin-top:10px}
-.num.weak{font-size:15px;color:#cfd8dc}
-#talk{left:50%;bottom:112px;transform:translateX(-50%);width:min(620px,86vw);background:#1d2430d9;border-left:5px solid var(--gold);border-radius:4px;padding:10px 16px;font-size:18px;line-height:1.35}
-#talk b{display:block;font-size:13px;color:var(--gold)}#talk[data-who=od]{border-color:#7fb0d8}#talk[data-who=od] b{color:#7fb0d8}#talk[data-who=dez]{border-color:#ff8a5c}#talk[data-who=dez] b{color:#ff8a5c}#talk[data-who=fp]{border-color:#5fe0c4}#talk[data-who=fp] b{color:#5fe0c4}#talk[data-who=pell]{border-color:#e6d3ff}#talk[data-who=pell] b{color:#e6d3ff}
-#talk{pointer-events:auto}
-#picks{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}#picks:empty{display:none}#picks button{pointer-events:auto;font-size:16px;padding:11px 14px;background:#f7b92b22;color:var(--ink);border:1px solid var(--gold);text-align:left}
-#memory{inset:0;display:grid;place-items:center;text-align:center;padding:12vw;font-size:clamp(20px,3.4vw,32px);font-style:italic;background:radial-gradient(#2f6fb0cc,#2f6fb033);color:#eaf6ff}
-#printing{position:fixed;inset:0;display:grid;place-items:center;background:#1d2430;text-align:center;font-size:22px;color:var(--ink)}#printing b{font-size:34px;color:var(--gold)}
-.card{font-weight:500;font-size:14px;line-height:1.35}.card .name{display:block;font-size:20px;line-height:1.15}.card .kind{font-size:13px;opacity:.85}.card p{margin:4px 0}.card .big{font-size:16px;font-weight:700}.card .fine{font-size:12px;font-style:italic;opacity:.8}.card .past{font-size:12px;opacity:.8}
-.card table{width:100%;border-spacing:0;margin-top:5px}.card td{padding:1px 0}.card td:nth-child(2){font-weight:800;text-align:right;padding-right:10px}.card td:nth-child(3){width:64px;opacity:.7}.card .up td:nth-child(3){color:#8fe08a;opacity:1}.card .down td:nth-child(3){color:#ff9a80;opacity:1}
-#card{right:20px;top:14%;width:290px;background:#1d2430e0;border-radius:5px;padding:12px 14px}
-#cash{right:24px;bottom:84px;font-size:15px;color:var(--gold);text-align:right}
-#ring{left:50%;top:50%;width:74px;height:74px;margin:-37px;border-radius:50%;background:conic-gradient(var(--c,#fff) var(--p,0%),#0004 0);-webkit-mask:radial-gradient(#0000 28px,#000 29px);mask:radial-gradient(#0000 28px,#000 29px)}#ring i{position:absolute;left:50%;top:0;width:3px;height:9px;background:#fff;transform-origin:0 37px;transform:rotate(var(--at,317deg))}#ring i[hidden]{display:none}
-#guns{position:fixed;inset:0;z-index:9;background:#1d2430f5;overflow:auto;padding:max(14px,env(safe-area-inset-top)) 18px 24px}#guns>div{max-width:900px;margin:auto}#guns header{display:flex;align-items:center;gap:16px;margin-bottom:8px}#gunsBack{flex:none;font-size:16px;padding:13px 18px}#guns h2{font-size:clamp(20px,5vw,28px);color:var(--gold);flex:1;line-height:1.1}#guns h3{font-size:14px;margin:10px 0 6px;opacity:.8}#gunsCash{color:var(--gold)}
-#guns section{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:24px}@media(max-width:560px){#guns section{grid-template-columns:1fr;gap:10px}}
-#gunsHand,#gunsPack{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:7px}#gunsEmpty{font-weight:500;font-size:14px;opacity:.8}
-.gunItem{text-align:left;padding:9px 11px;background:#ffffff14;color:var(--ink);font-size:14px;border:2px solid transparent}.gunItem:hover{background:#ffffff22}.gunItem.on{border-color:var(--gold)}.gunItem b{display:block;line-height:1.2}.gunItem small{font-weight:500;font-size:12px;opacity:.85}
-#gunsCard{background:#ffffff10;border-radius:6px;padding:12px 14px}#gunsActs{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}#gunsActs button{font-size:14px;padding:12px 14px;text-align:left}#gunsActs p{width:100%;font-size:14px;font-weight:500;margin-top:4px}
-#dead{inset:0;display:grid;place-items:center;background:#1d2430cc;font-size:30px;text-align:center}
-.num{font-size:20px;font-weight:800;transform:translate(-50%,-50%)}.num.crit{font-size:29px;color:#ffe14a}
-#stats{right:16px;top:14px;font:13px/1.5 ui-monospace,monospace;text-align:right;white-space:pre}
-#menu{position:fixed;inset:0;display:grid;place-items:safe center;background:linear-gradient(180deg,#1d2430f2,#1d2430b0);overflow:auto;padding:24px}
-#menu>div{width:min(680px,100%)}
-h1{font-size:clamp(44px,9vw,84px);line-height:1;letter-spacing:-.02em;transform:rotate(-2deg);color:var(--gold);text-shadow:4px 4px 0 var(--red)}
-#menu p{margin:14px 0;font-weight:500}
-#build{font-size:13px;opacity:.75}
-#menu dl{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:6px 14px;margin:18px 0;font-size:15px}
-dt{color:var(--gold)}dd{font-weight:500}
-button{font-family:inherit;font-weight:800;font-size:20px;line-height:1;color:#1d2430;background:var(--gold);border:0;border-radius:6px;padding:15px 30px;cursor:pointer}
-button:hover{background:#ffd05e}button:disabled{opacity:.6;cursor:wait}button.plain{background:#ffffff22;color:var(--ink);font-size:16px}
-button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
-.set{display:flex;flex-wrap:wrap;gap:10px 26px;margin-top:20px;font-size:14px;font-weight:500}.set label{display:flex;align-items:center;gap:9px;min-height:32px}.set input{accent-color:var(--gold);width:120px}
-#menu select{font:inherit;color:var(--ink);background:#2c3648;border:1px solid #ffffff44;border-radius:5px;padding:7px 10px}.set input[type=checkbox]{width:18px;height:18px}
-#menu details{margin-top:12px;font-size:14px}#menu summary{cursor:pointer;min-height:32px;display:list-item;font-weight:500}#fx{margin-top:6px;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:4px 16px}
-#touch{position:fixed;inset:0;touch-action:none;display:none}
-.touch #hud:not([hidden])~#touch{display:block}
-#touch button{position:absolute;padding:0;border-radius:50%;background:#1d243088;color:#fff;border:2px solid #ffffffaa;font-size:14px;width:64px;height:64px;touch-action:none}
-#touch button.on{background:var(--gold);color:#1d2430}
-#touch [data-b=fire]{width:88px;height:88px;right:16px;bottom:44px;font-size:18px;background:#e2452faa}
-#touch [data-b=jump]{right:114px;bottom:18px}#touch [data-b=dash]{right:112px;bottom:92px}
-#touch [data-b=grab]{right:22px;bottom:142px;width:72px;height:72px;font-size:16px}#touch [data-b=hook]{right:104px;bottom:166px;width:58px;height:58px}
-#touch [data-b=swap]{right:188px;bottom:22px;width:50px;height:50px;font-size:13px}#touch [data-b=reload]{right:186px;bottom:82px;width:50px;height:50px;font-size:12px}
-#touch .wait{opacity:.55;font-size:20px!important}#touch .ready{background:var(--gold);color:#1d2430;border-color:#fff}
-#touch [data-b=use]{right:18px;bottom:226px;width:80px;height:56px;border-radius:28px;background:var(--gold);color:#1d2430;font-size:16px}
-#touch [data-b=pause]{right:12px;top:12px;width:44px;height:44px;font-size:15px;letter-spacing:2px}
-#stick{position:absolute;left:84px;bottom:-24px;width:0;height:0;pointer-events:none}
-#stick::before{content:"";position:absolute;width:112px;height:112px;left:-56px;top:-56px;border-radius:50%;background:#1d243055;border:2px solid #ffffff77}
-#stick:not([style])::before,#stick:not([style]) i{margin-top:-108px}
-#stick i{position:absolute;width:50px;height:50px;left:-25px;top:-25px;border-radius:50%;background:#ffffffaa}
-.touch #rule{right:auto;left:14px;top:158px;font-size:12px}
-.touch #boss{top:86px;display:flex;flex-direction:column-reverse;font-size:12px;width:36vw}.touch #boss[hidden]{display:none}
-.touch #goal{font-size:16px;top:12px;left:14px;max-width:calc(100vw - 150px)}
-.touch #life{top:66px;bottom:auto;left:14px;width:130px;font-size:13px}.touch #life .bar{height:9px;margin:2px 0 4px}
-.touch #ammo{right:66px;top:12px;bottom:auto;font-size:32px}.touch #ammo small{display:none}
-.touch #fly{bottom:auto;top:92px;left:14px;transform:none;text-align:left;font-size:17px}
-.touch #loot{bottom:auto;top:124px;left:14px;transform:none;width:150px;text-align:left;font-size:13px}.touch #feed{top:44%;margin-left:0;transform:translateX(-50%);text-align:center;font-size:14px}
-.touch #talk{bottom:auto;top:176px;width:min(420px,92vw);font-size:16px;padding:8px 12px;z-index:5}.touch #hud{z-index:2}
-@media(orientation:landscape){.touch #rule{left:50%;top:auto;bottom:8px;transform:translateX(-50%)}.touch #talk{top:10px;left:50%;width:46vw;font-size:14px}.touch #goal{max-width:26vw}.touch #goal small{display:none}}
-.touch #memory{place-items:end center;padding-bottom:36vh}
-.touch #cash{right:66px;top:46px;bottom:auto;font-size:14px}.touch #card{right:12px;left:12px;top:134px;width:auto;padding:9px 11px;font-size:13px}.touch #card .name{font-size:17px}
-@media(orientation:landscape){.touch #card{right:auto;left:160px;top:8px;width:calc(50vw - 200px);min-width:185px;font-size:12px}.touch #card .big{font-size:13px}.touch #card .past{display:none}}
-#touch [data-b=bag]{right:12px;top:64px;width:44px;height:44px;font-size:12px}
-@media(orientation:landscape){#touch [data-b=bag]{right:136px;top:12px}}
-.touch #stats{top:66px}.touch #tip{top:30%;width:max-content;max-width:86vw}
-.touch .keys,body:not(.touch) .thumbs{display:none!important}
-@media(orientation:landscape) and (max-height:460px){h1{font-size:40px}#menu{padding:12px 20px}#menu dl,#menu p{margin:8px 0}.set{margin-top:10px}}
-[hidden]{display:none!important}
-@media(max-width:600px){#build{font-size:13px;opacity:.75}
-#menu dl{grid-template-columns:auto 1fr}}
-</style>
+<meta name="claude:search" content="Write-Off, a first-person looter-shooter prototype on small round planets. Explore tiny printed worlds, steal enemy guns, fly your own ship and argue with an insurance company that has declared you dead. Comic ink look in hazard yellow and cream paper, like Borderlands. Plays on desktop with keyboard and mouse, or on a phone with touch controls.">
+<meta name="description" content="You have been declared a total loss. So has the planet. Somebody has to object.">
+<meta name="theme-color" content="#17101a">
+<meta name="apple-mobile-web-app-title" content="Write-Off">
+<meta property="og:title" content="Write-Off">
+<meta property="og:description" content="You have been declared a total loss. So has the planet. Somebody has to object.">
+<meta property="og:image" content="https://thewensen.github.io/write-off/cover.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="%ICON%">
+<link rel="apple-touch-icon" href="%TOUCH%">
+<link rel="stylesheet" href="/src/ui/style.css">
 </head>
 <body>
 <canvas id="view" tabindex="-1"></canvas>
@@ -118,60 +22,98 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
   <div id="hurt"></div><div id="from"></div>
   <div id="way"></div>
   <div id="cross"><i></i><i></i><i></i><i></i></div><div id="mark"><b></b><b></b><b></b><b></b></div>
-  <div id="goal"></div>
-  <div id="life"><span id="shieldWord">Shield</span><div class="bar"><span id="shield"></span></div><div id="healthRow">Health<div class="bar"><span id="health"></span></div></div></div>
-  <div id="boss" hidden><span id="bossName"></span> <small id="bossPlates"></small><div class="bar"><span id="bossBar"></span></div></div>
-  <div id="rule" hidden></div><div id="sight" hidden></div><div class="skiff" id="skiff0" hidden></div><div class="skiff" id="skiff1" hidden></div><div class="skiff" id="skiff2" hidden></div>
-  <div id="ammo"></div><div id="fly"></div><div id="tip"></div><div id="stats" hidden></div>
+  <div id="side">
+    <div id="goal"></div>
+    <div id="life">
+      <div class="gauge sh" id="shieldRow"><i data-i="shield"></i><div class="bar"><i id="shieldLag"></i><span id="shield"></span></div><b id="shieldNum" class="out"></b></div>
+      <div class="gauge he" id="healthRow"><i data-i="health"></i><div class="bar"><i id="healthLag"></i><span id="health"></span></div><b id="healthNum" class="out"></b></div>
+    </div>
+    <div id="rule" hidden></div><div id="fly"></div>
+    <div id="loot" hidden><span id="lootName"></span><div class="bar"><span id="lootBar"></span></div></div>
+  </div>
+  <div id="boss" hidden><div class="plate"><span id="bossName"></span> <small id="bossPlates"></small></div><div class="bar"><i id="bossLag"></i><span id="bossBar"></span></div></div>
+  <div id="sight" hidden></div><div class="skiff" id="skiff0" hidden></div><div class="skiff" id="skiff1" hidden></div><div class="skiff" id="skiff2" hidden></div>
+  <div id="ammo"></div><div id="slots"></div><div id="tip"></div><div id="stats" hidden></div>
   <div id="banner" hidden></div><div id="feed"></div>
   <div id="take" hidden><span id="takeWord"></span></div>
-  <div id="loot" hidden><span id="lootName"></span><div class="bar"><span id="lootBar"></span></div></div>
-  <div id="moves" class="keys"><span><kbd data-k="KeyQ">Q</kbd> <b id="m-grab"></b></span><span><kbd data-k="KeyF">F</kbd> <b id="m-hook"></b></span><span><kbd data-k="KeyC">C</kbd> <b>Slide, dash</b></span></div>
-  <div id="down" hidden><b id="downNum"></b>Get a kill to stand back up<div class="bar"><span id="downBar"></span></div></div>
+  <div id="moves" class="keys"><span class="cut"><i data-i="steal"></i><kbd data-k="KeyQ">Q</kbd><b id="m-grab"></b></span><span class="cut"><i data-i="hook"></i><kbd data-k="KeyF">F</kbd><b id="m-hook"></b></span><span class="cut"><i data-i="slide"></i><kbd data-k="KeyC">C</kbd><b>Slide, dash</b></span></div>
+  <div id="down" hidden><b id="downNum"></b><span class="out">Get a kill to stand back up</span><div class="bar"><span id="downBar"></span></div></div>
   <div id="over" hidden><div id="overText"></div></div>
   <div id="memory" hidden></div>
-  <div id="talk" hidden><b id="who"></b><span id="words"></span><div id="picks"></div></div>
+  <div id="talk" hidden><i id="face"></i><b id="who"></b><span id="words"></span><div id="picks"></div></div>
   <div id="card" class="card" hidden></div><div id="cash"></div><div id="ring" hidden><i></i></div>
-  <div id="dead" hidden><div>Claim denied.<br>Please wait.</div></div>
+  <div id="dead" hidden><div><span class="stamp">Claim denied</span><p>Please wait.</p></div></div>
 </div>
 <div id="touch">
   <div id="stick"><i></i></div>
-  <button data-b="fire">Fire</button><button data-b="jump">Jump</button><button data-b="reload">Reload</button><button data-b="dash">Slide</button><button data-b="grab">Steal</button><button data-b="hook">Hook</button><button data-b="swap">Gun</button><button data-b="bag">Bag</button><button data-b="use" hidden></button><button data-b="pause" aria-label="Pause">II</button>
+  <button data-b="fire"><i data-i="fire"></i><span>Fire</span></button><button data-b="jump"><i data-i="jump"></i><span>Jump</span></button><button data-b="reload"><i data-i="reload"></i><span>Reload</span></button><button data-b="dash"><i data-i="slide"></i><span>Slide</span></button><button data-b="grab"><i data-i="steal"></i><span>Steal</span></button><button data-b="hook"><i data-i="hook"></i><span>Hook</span></button><button data-b="swap"><i data-i="swap"></i><span>Gun</span></button><button data-b="bag" aria-label="Your guns"><i data-i="bag"></i><span>Bag</span></button><button data-b="use" hidden></button><button data-b="pause" aria-label="Pause"><i data-i="pause"></i><span>Pause</span></button>
 </div>
-<div id="printing" hidden><div>Printing planet<br><b id="printName"></b></div></div>
-<div id="guns" hidden><div><header><h2 id="gunsTitle"></h2><span id="gunsCash"></span><button id="gunsBack">Back to it</button></header><section><div><h3>Carried</h3><div id="gunsHand"></div><h3>Backpack</h3><div id="gunsPack"></div><p id="gunsEmpty">Nothing yet. Guns you pick up with full hands end up here.</p></div><div><div id="gunsCard" class="card"></div><div id="gunsActs"></div></div></section></div></div>
-<div id="menu"><div>
-  <h1>Write-Off</h1>
-  <p id="blurb">You have been declared a total loss. So has the planet. Somebody has to object.</p>
-  <dl class="keys">
-    <dt>W A S D</dt><dd>Move</dd><dt>Mouse</dt><dd>Look, steer the ship</dd>
-    <dt>Shift</dt><dd>Sprint, boost</dd><dt>Click</dt><dd>Shoot</dd>
-    <dt>Space</dt><dd>Jump, again in the air. Fly up</dd><dt>R</dt><dd>Reload</dd>
-    <dt data-k="KeyQ">Q</dt><dd>Repossess: take their gun, door or plate. Again to throw it</dd><dt><span data-k="KeyF">F</span>, right click</dt><dd>Grapple</dd>
-    <dt data-k="KeyC">C</dt><dd>Slide, or dash in the air. Fly down</dd><dt>1 2 3, wheel</dt><dd>Change gun</dd>
-    <dt data-k="KeyE">E</dt><dd>Board, land, get out</dd><dt data-k="KeyS">S</dt><dd>Brake</dd>
-    <dt data-k="Tab">Tab</dt><dd>Your guns</dd><dt>Esc</dt><dd>Pause</dd><dt>P</dt><dd>Show performance</dd>
-  </dl>
-  <dl class="thumbs">
-    <dt>Left thumb</dt><dd>Move. Push all the way up to sprint</dd><dt>Right thumb</dt><dd>Drag to look and steer the ship</dd>
-    <dt>Shooting</dt><dd>Automatic when an enemy is on the crosshair. Fire also works</dd><dt>Steal</dt><dd>Rip away their gun, door or plate. Tap again to throw it</dd>
-    <dt>Slide</dt><dd>Becomes Dash in the air. Jump works twice</dd><dt>Hook</dt><dd>Pulls you to whatever you look at</dd><dt>In the ship</dt><dd>Stick up for speed, down to brake</dd>
-  </dl>
-  <button id="play" disabled>Printing planets…</button> <button id="bag" class="plain" hidden>Guns</button> <button id="arena" hidden>Arena</button> <button id="anew" class="plain" hidden>Start over</button> <button id="full" class="plain">Full screen</button> <button id="perf" class="plain">Show fps</button>
-  <div class="set">
+<div id="printing" hidden><div><div class="press"><img src="/src/ui/brand/mark.svg" alt=""></div>Printing planet<b id="printName"></b></div></div>
+<div id="guns" hidden><div><header><h2 id="gunsTitle"></h2><span id="gunsCash"></span><button id="gunsBack">Back to it</button></header><section><div><h3>Carried</h3><div id="gunsHand"></div><h3>Backpack</h3><div id="gunsPack"></div><p id="gunsEmpty">Nothing yet. Guns you pick up with full hands end up here.</p></div><div><div id="gunsCard" class="card cut"></div><div id="gunsActs"></div></div></section></div></div>
+<div id="menu" data-page="home" data-state="title">
+<div id="home" class="page">
+  <h1><img id="logo" src="/src/ui/brand/logo.svg" alt="Write-Off"></h1>
+  <p id="slip" class="cut"><span id="blurb">You have been declared a total loss. So has the planet. Somebody has to object.</span></p>
+  <p id="note" class="cut" hidden></p>
+  <nav>
+    <button id="play" disabled>Printing planets…</button>
+    <button id="arena" class="plain" hidden>Arena</button><button id="bag" class="plain" hidden>Guns</button>
+    <button id="toControls" class="plain">How to play</button><button id="toSettings" class="plain">Settings</button>
+    <button id="anew" class="plain" hidden>Start over</button>
+  </nav>
+  <p id="build">Build 18, new look</p>
+</div>
+<div id="settings" class="page"><div class="sheet cut">
+  <div class="head"><div><p class="typed">Form 12-B, request for adjustment</p><h2>Settings</h2></div><button class="back">Back</button></div>
+  <h3>Play</h3>
+  <div class="rows">
     <label for="sens">Look speed <input id="sens" type="range" min="0.2" max="3" step="0.05" value="1"></label>
     <label for="fov">Field of view <input id="fov" type="range" min="65" max="105" step="1" value="80"></label>
     <label for="shake">Screen shake <input id="shake" type="range" min="0" max="1.5" step="0.05" value="1"></label>
-    <label for="vol">Volume <input id="vol" type="range" min="0" max="1" step="0.05" value="0.7"></label>
-    <label for="subs">Subtitles <input id="subs" type="checkbox" checked style="width:24px;height:24px"></label>
-    <label for="auto" class="thumbs">Auto shoot <input id="auto" type="checkbox" checked style="width:24px;height:24px"></label>
+    <label for="auto" class="thumbs">Auto shoot <input id="auto" type="checkbox" checked></label>
   </div>
-  <div class="set"><label for="gfx">Graphics <select id="gfx"><option value="0">Automatic</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label></div>
-  <details><summary>Choose effects one by one</summary><div class="set" id="fx"></div></details>
-  <details class="keys"><summary>Change keys</summary><div class="set" id="binds"></div><button id="unbind" class="plain">Back to the usual keys</button></details>
-  <p id="note" hidden></p>
-  <p id="build">Build 17, fuller worlds, new characters. <span class="keys">keyboard and mouse</span><span class="thumbs">touch controls</span></p>
+  <h3>Sound</h3>
+  <div class="rows">
+    <label for="vol">Volume <input id="vol" type="range" min="0" max="1" step="0.05" value="0.7"></label>
+    <label for="subs">Subtitles <input id="subs" type="checkbox" checked></label>
+  </div>
+  <h3>Picture</h3>
+  <div class="rows"><label for="gfx">Graphics <select id="gfx"><option value="0">Automatic</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label></div>
+  <details><summary>Choose effects one by one</summary><div class="rows" id="fx"></div></details>
+  <details class="keys"><summary>Change keys</summary><div class="rows" id="binds"></div><div class="more"><button id="unbind" class="plain">Back to the usual keys</button></div></details>
+  <div class="more"><button id="full" class="plain">Full screen</button><button id="perf" class="plain">Show fps</button></div>
 </div></div>
+<div id="controls" class="page"><div class="sheet cut">
+  <div class="head"><div><p class="typed">Form 88-D, notes for the recently deceased</p><h2>How to play</h2></div><button class="back">Back</button></div>
+  <dl class="how keys">
+    <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move</dd></div>
+    <div><dt><kbd>Mouse</kbd></dt><dd>Look, steer the ship</dd></div>
+    <div><dt><kbd>Click</kbd></dt><dd>Shoot</dd></div>
+    <div><dt><kbd>Shift</kbd></dt><dd>Sprint, boost</dd></div>
+    <div><dt><kbd>Space</kbd></dt><dd>Jump, again in the air. Fly up</dd></div>
+    <div><dt><kbd>R</kbd></dt><dd>Reload</dd></div>
+    <div><dt><kbd data-k="KeyQ">Q</kbd></dt><dd>Repossess: take their gun, door or plate. Again to throw it</dd></div>
+    <div><dt><kbd data-k="KeyF">F</kbd></dt><dd>Grapple. Right click does it too</dd></div>
+    <div><dt><kbd data-k="KeyC">C</kbd></dt><dd>Slide, or dash in the air. Fly down</dd></div>
+    <div><dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dt><dd>Change gun. So does the wheel</dd></div>
+    <div><dt><kbd data-k="KeyE">E</kbd></dt><dd>Board, land, get out</dd></div>
+    <div><dt><kbd data-k="KeyS">S</kbd></dt><dd>Brake</dd></div>
+    <div><dt><kbd data-k="Tab">Tab</kbd></dt><dd>Your guns</dd></div>
+    <div><dt><kbd>Esc</kbd></dt><dd>Pause</dd></div>
+    <div><dt><kbd>P</kbd></dt><dd>Show performance</dd></div>
+  </dl>
+  <dl class="how thumbs">
+    <div><dt>Left thumb</dt><dd>Move. Push all the way up to sprint</dd></div>
+    <div><dt>Right thumb</dt><dd>Drag to look and steer the ship</dd></div>
+    <div><dt><i data-i="fire"></i></dt><dd>Shooting is automatic when an enemy is on the crosshair. Fire also works</dd></div>
+    <div><dt><i data-i="steal"></i></dt><dd>Steal: rip away their gun, door or plate. Tap again to throw it</dd></div>
+    <div><dt><i data-i="slide"></i></dt><dd>Slide. Becomes Dash in the air</dd></div>
+    <div><dt><i data-i="jump"></i></dt><dd>Jump. Works twice</dd></div>
+    <div><dt><i data-i="hook"></i></dt><dd>Hook: pulls you to whatever you look at</dd></div>
+    <div><dt><i data-i="boost"></i></dt><dd>In the ship, stick up for speed, down to brake</dd></div>
+  </dl>
+</div></div>
+</div>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

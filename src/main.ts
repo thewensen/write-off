@@ -12,16 +12,20 @@ import { roll } from './sim/loot'
 import { Bot } from './sim/bot'
 import { Game, TICK } from './sim/game'
 import type { Input } from './sim/input'
+import { fillIcons } from './ui/icons'
 import { ACTIONS, keyName, Keys } from './ui/keys'
 import { Controls } from './ui/controls'
 import { GunScreen } from './ui/guns'
 import { Hud, $ } from './ui/hud'
 import { Sound } from './ui/sound'
+import { Title } from './ui/title'
 import { initPhysics } from './world/physics'
 
 async function boot() {
   const play = $<HTMLButtonElement>('play')
+  fillIcons()
   await new Promise((r) => setTimeout(r, 30)) // let the menu paint first
+  await document.fonts.load('40px Strike').catch(() => {}) // the signs in the world are painted with it
   await initPhysics()
   const game = new Game(), canvas = $<HTMLCanvasElement>('view')
   const view = new View(game, canvas), hud = new Hud(game, view), sound = new Sound(), controls = new Controls(canvas, $('touch'))
@@ -32,9 +36,10 @@ async function boot() {
   const store = () => { try { localStorage.setItem('write-off/settings', JSON.stringify(saved)) } catch { /* private window */ } }
   const setting = (id: string, use: (v: number) => void) => {
     const el = $<HTMLInputElement>(id)
+    const fill = () => el.style.setProperty('--at', `${((+el.value - +el.min) / (+el.max - +el.min)) * 100}%`)
     if (saved[id]) el.value = saved[id]
-    use(+el.value)
-    el.addEventListener('input', () => { use(+el.value); saved[id] = el.value; store() })
+    use(+el.value); fill()
+    el.addEventListener('input', () => { fill(); use(+el.value); saved[id] = el.value; store() })
   }
   setting('sens', (v) => (controls.sensitivity = v)); setting('fov', (v) => (view.baseFov = v)); setting('shake', (v) => (view.shakeScale = v)); setting('vol', (v) => sound.setVolume(v))
 
@@ -59,7 +64,13 @@ async function boot() {
   view.quality(+level.value, own)
   level.addEventListener('input', () => { for (const k of boxes.keys()) delete own[k]; delete saved.careful; view.careful = 0; view.quality(+level.value, own); saved.gfx = level.value; saved.fx = '{}'; store() })
 
-  play.disabled = false; play.textContent = (() => { try { return localStorage.getItem('write-off/save') ? 'Continue' : 'Play' } catch { return 'Play' } })(); $('arena').hidden = false
+  /** The big button: what it does, and where that puts you. */
+  const label = (word: string, where = '') => { const s = document.createElement('small'); s.textContent = where; play.replaceChildren(word, ...(where ? [s] : [])) }
+  const page = (name: string) => { $('menu').dataset.page = name; $('menu').scrollTop = 0 }
+  $('toSettings').onclick = () => page('settings'); $('toControls').onclick = () => page('controls')
+  for (const b of document.querySelectorAll<HTMLElement>('.back')) b.onclick = () => page('home')
+  addEventListener('keydown', (e) => { if (e.code === 'Escape' && !waiting && !$('menu').hidden) page('home') })
+  play.disabled = false; try { if (localStorage.getItem('write-off/save')) label('Continue', saved.where); else label('Play') } catch { label('Play') } $('arena').hidden = false
   const auto = $<HTMLInputElement>('auto')
   auto.checked = saved.auto !== 'off'
   auto.addEventListener('change', () => {
@@ -95,10 +106,10 @@ async function boot() {
   if (!document.documentElement.requestFullscreen) $('full').hidden = true
   // The story: where you were, or the beginning.
   game.patient = true
-  const keep = () => { if (!game.arena.on) { try { localStorage.setItem('write-off/save', save(game)) } catch { /* private window */ } } }
+  const keep = () => { if (!game.arena.on) { try { localStorage.setItem('write-off/save', save(game)); saved.where = game.bodies[game.job].planet.def.name; store() } catch { /* private window */ } } }
   game.story.onSave = keep
   // The graphics card can forget everything. Nothing is lost but the picture: save, and offer to start again from here.
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); keep(); controls.pause(); mark1(false); saved.careful = String(Math.min(2, (+saved.careful || 0) + 1)); store(); $('menu').hidden = false; $('note').hidden = false; $('note').textContent = 'The graphics stopped. Your game is saved.'; play.textContent = 'Start again'; play.onclick = () => location.reload() })
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); keep(); controls.pause(); mark1(false); saved.careful = String(Math.min(2, (+saved.careful || 0) + 1)); store(); $('menu').hidden = false; $('note').hidden = false; $('note').textContent = 'The graphics stopped. Your game is saved.'; label('Start again'); play.onclick = () => location.reload() })
   const stored = () => { try { return localStorage.getItem('write-off/save') } catch { return null } }
   const resume = () => { const s = stored(); if (!s || !load(game, s)) game.next = { mission: ACT1[0], from: 0 } }
   if (stored()) $('anew').hidden = false
@@ -117,7 +128,8 @@ async function boot() {
     if (arena) { game.next = null; game.arena.start() } else if (arena === false) { if (game.arena.on) game.arena.leave(); resume() }
     useTouch(phone || performance.now() - touched < 2000)
     sound.start(); $('menu').hidden = true; $('hud').hidden = false; $('bag').hidden = false; controls.play(); mark1(true)
-    fresh = false; $('arena').textContent = game.arena.on ? 'Leave the arena' : 'Arena'
+    if (fresh) title.clear()
+    fresh = false; $('arena').textContent = game.arena.on ? 'Leave arena' : 'Arena'
     if (arena !== null) { read(); mark() }
   }
   let fresh = true
@@ -129,7 +141,7 @@ async function boot() {
   guns.onClose = () => { $('hud').hidden = false; go(null) }
   $('bag').onclick = () => openGuns(); controls.onBag = controls.touch.onBag = () => openGuns()
   $('full').onclick = () => { document.documentElement.requestFullscreen?.().catch(() => { $('note').hidden = false; $('note').textContent = 'This page is not allowed to go full screen here.' }) }
-  controls.onPause = () => { mark1(false); $('menu').hidden = false; play.textContent = 'Carry on'; $('blurb').textContent = 'Paused. The paperwork can wait.' }
+  controls.onPause = () => { mark1(false); $('menu').hidden = false; $('menu').dataset.state = 'paused'; page('home'); label('Carry on', game.arena.on ? 'Arena' : game.phys.planet.def.name); $('blurb').textContent = game.arena.on || !game.story.text ? 'Paused. The paperwork can wait.' : `Paused. Still to do: ${game.story.text[0].toLowerCase()}${game.story.text.slice(1)}.` }
   const toggleStats = () => { $('stats').hidden = !$('stats').hidden }
   addEventListener('keydown', (e) => { if (e.code === 'KeyP') toggleStats() })
   $('perf').onclick = toggleStats
@@ -146,6 +158,7 @@ async function boot() {
   const read = () => { game.camera(cur.pos, cur.quat); cur.ship.copy(game.ship.pos); cur.shipQ.copy(game.ship.quat) }
   read(); mark()
 
+  const title = new Title(game)
   const stats = { frames: 0, time: 0, slow: 0, fps: 60, warned: false }
   const frame = (dt: number, bot?: () => Input) => {
     const look = controls.takeLook(dt)
@@ -174,10 +187,13 @@ async function boot() {
     const a = game.pause > 0 ? 1 : left / TICK, pos = v3().lerpVectors(old.pos, cur.pos, a)
     // On foot the view turns with the mouse at once instead of waiting for a tick.
     const quat = game.aboard ? new Quaternion().slerpQuaternions(old.quat, cur.quat, a) : game.player.view()
-    view.draw(pos, quat, {
+    const shot = fresh && !bot && !manual ? title.shot(dt, view.camera.aspect) : null
+    view.posed = shot?.fov ?? 0
+    view.draw(shot?.pos ?? pos, shot?.quat ?? quat, {
       ship: v3().lerpVectors(old.ship, cur.ship, a), shipQ: new Quaternion().slerpQuaternions(old.shipQ, cur.shipQ, a),
       grunt: (g) => v3().lerpVectors(was.get(g) ?? g.pos, g.pos, a), bullet: (i) => { const b = game.bullets[i]; return v3().lerpVectors(was.get(b) ?? b.pos, b.pos, a) },
     }, dt, flatten(game.player.vel.clone(), game.player.up).length())
+    view.posed = 0
     hud.draw(dt)
     if (controls.touching) {
       const p = game.player, wait = (t: number, s: string) => (t > 0 ? Math.ceil(t) : s), over = game.arena.over, thing = game.nearThing()

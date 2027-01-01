@@ -3,6 +3,7 @@ import { SLOTS } from '../data/tuning'
 import type { Game } from '../sim/game'
 import { SLOTS_OF, build, dps, partOf, repair, worth, type Recipe } from '../sim/loot'
 import { $ } from './hud'
+import { gunIcon } from './icons'
 
 const TYPE = { pistol: 'pistol', shotgun: 'shotgun', rifle: 'rifle', launcher: 'launcher' }
 const row = (name: string, now: number, was: number | null, show: (n: number) => string, less = false) => {
@@ -14,7 +15,7 @@ export function card(r: Recipe, old?: Recipe, brief = false): string {
   const d = build(r), o = old ? build(old) : null, q = RARITIES[r.rarity], L = r.legend && LEGENDS[r.legend], E = r.element && ELEMENTS[r.element]
   const does = SLOTS_OF.map((s) => partOf(r, s).does).filter(Boolean), n = (x: number) => String(Math.round(x))
   const past = r.kills || r.worlds.length ? `<p class="past">${r.kills} ${r.kills === 1 ? 'kill' : 'kills'}, ${r.worlds.length} ${r.worlds.length === 1 ? 'planet' : 'planets'}${r.repairs ? `, repaired ${r.repairs === 1 ? 'once' : r.repairs + ' times'}` : ''}</p>` : ''
-  return `<b class="name" style="color:${q.css}">${r.name}</b><span class="kind">${q.mark} ${q.name} ${TYPE[r.type]}, level ${r.level}, ${MAKERS[r.maker].name}</span>
+  return `<header style="--q:${q.css}"><b class="name">${r.name}</b><span class="kind">${q.mark} ${q.name} ${TYPE[r.type]}, level ${r.level}, ${MAKERS[r.maker].name}</span></header>
   ${L ? `<p class="big">${L.does}</p><p class="fine">Fine print: ${L.catch}</p>` : ''}${brief && L ? '' : `<p class="${L ? '' : 'big'}">${MAKERS[r.maker].does}</p>`}${E ? `<p style="color:${E.css}">${E.name}. ${E.does}.</p>` : ''}${does.length && !(brief && L) ? `<p>${does.join('. ')}.</p>` : ''}
   <table>${row('Damage a second', dps(d), o && dps(o), n)}${d.price ? `<tr><td>Costs</td><td>${d.price} a shot</td><td></td></tr>` : row('Shots', d.mag, o && !o.price ? o.mag : null, n)}${d.price || brief ? '' : row('Reload', d.reload, o && !o.price ? o.reload : null, (x) => x.toFixed(1) + ' s', true)}${brief || d.shell ? '' : row('Reach', d.fade[1], o && !o.shell ? o.fade[1] : null, (x) => n(x) + ' m')}</table>${past}`
 }
@@ -36,7 +37,8 @@ export class GunScreen {
   private item(r: Recipe | undefined, where: 'hand' | 'pack', i: number) {
     const b = document.createElement('button'), q = r && RARITIES[r.rarity]
     b.className = 'gunItem' + (this.at.where === where && this.at.i === i ? ' on' : ''); b.disabled = !r
-    b.innerHTML = r ? `<b style="color:${q!.css}">${r.name}</b><small>${q!.mark} ${r.type}, level ${r.level}</small>` : '<small>Empty hand</small>'
+    b.innerHTML = r ? `${gunIcon(r.type)}<b>${r.name}</b><small>${q!.mark} ${r.type}, level ${r.level}</small>` : '<small>Empty hand</small>'
+    if (q) b.style.setProperty('--q', q.css)
     b.onclick = () => { this.at = { where, i }; this.draw() }
     return b
   }

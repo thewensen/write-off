@@ -4,8 +4,9 @@ import type { Who } from '../sim/talk'
 import { WORDS } from '../data/words'
 import { clamp, v3, type V3 } from '../core/math'
 import type { Game, GameEvent } from '../sim/game'
-import { CHARGE, ELEMENTS, MAKERS, RAMP } from '../data/guns'
+import { CHARGE, ELEMENTS, MAKERS, RAMP, RARITIES } from '../data/guns'
 import { card } from './guns'
+import { gunIcon } from './icons'
 import { Assessor } from '../sim/boss'
 import { RULES } from '../data/rules'
 import type { View } from '../render/view'
@@ -28,6 +29,21 @@ export class Hud {
     const s = big + '|' + small
     if (this.cache.get(id) === s) return
     this.cache.set(id, s); const sm = document.createElement('small'); sm.textContent = small; $(id).replaceChildren(big, sm)
+  }
+  private width(id: string, k: number) { const w = `${Math.round(Math.min(1, Math.max(0, k)) * 1000) / 10}%`; if (this.cache.get(id + '%') !== w) { this.cache.set(id + '%', w); $(id).style.width = w; const lag = document.getElementById(id + 'Lag'); if (lag) lag.style.width = w } }
+  /** Shots left, how many it holds, and the name of the gun. */
+  private ammo(big: string, of: string, name: string, few = false) {
+    const s = `${big}|${of}|${name}|${few}`
+    if (this.cache.get('ammo') === s) return
+    this.cache.set('ammo', s); const o = document.createElement('span'), n = document.createElement('small'); o.className = 'of'; o.textContent = of; n.textContent = name
+    $('ammo').replaceChildren(big, o, n); $('ammo').classList.toggle('few', few)
+  }
+  /** The guns you carry, the one in your hand lit up. */
+  private slots() {
+    const p = this.g.player, key = p.empty ? '' : p.guns.map((h, i) => `${h.def.look?.type ?? 'pistol'}${h.made?.rarity ?? 0}${i === p.slot && !p.stolen ? '*' : ''}`).join()
+    if (this.cache.get('slots') === key) return
+    this.cache.set('slots', key)
+    $('slots').innerHTML = p.empty || p.guns.length < 2 ? '' : p.guns.map((h, i) => `<span class="cut${i === p.slot && !p.stolen ? ' on' : ''}" style="--q:${RARITIES[h.made?.rarity ?? 0].css}">${gunIcon(h.def.look?.type ?? 'pistol')}</span>`).join('')
   }
   say(s: string, t = 2.2) { this.flash = s; this.flashT = t }
 
@@ -98,7 +114,7 @@ export class Hud {
   private boss() {
     const { g } = this, b = g.foes.filter((e) => e.named && e.awake).sort((x, y) => y.most - x.most)[0]; $('boss').hidden = !b || g.aboard
     if (!b) return
-    const big = b instanceof Assessor; this.text('bossName', b.named + (big ? [': armor on. Take it off', ': stay alive', ': finish it'][b.phase - 1] : '')); $('bossBar').style.width = `${Math.max(0, b.health / b.most) * 100}%`; this.text('bossPlates', big && b.plates ? `Plates ${b.plates}` : big && b.phase === 2 ? `${Math.ceil(b.storm)} s` : '')
+    const big = b instanceof Assessor; this.text('bossName', b.named + (big ? [': armor on. Take it off', ': stay alive', ': finish it'][b.phase - 1] : '')); this.width('bossBar', b.health / b.most); $('bossLag').style.width = $('bossBar').style.width; this.text('bossPlates', big && b.plates ? `Plates ${b.plates}` : big && b.phase === 2 ? `${Math.ceil(b.storm)} s` : '')
   }
   private seen: unknown; private seenOld: unknown; private coins = -1
   /** The gun at your feet, your money, and the ring round the crosshair for guns that charge or lose their temper. */
@@ -106,7 +122,7 @@ export class Hud {
     const { g } = this, p = g.player, t = g.nearThing(), gun = t?.gun, old = p.guns.length < 3 ? undefined : p.guns[p.slot]?.made
     $('card').hidden = !gun || g.talk.asking !== null
     if (gun && (gun !== this.seen || old !== this.seenOld)) { this.seen = gun; this.seenOld = old; $('card').innerHTML = card(gun, old ?? p.held.made, true) }
-    if (g.cash !== this.coins) { this.coins = g.cash; $('cash').textContent = `${g.cash} coins` }
+    if (g.cash !== this.coins) { this.coins = g.cash; $('cash').textContent = `${g.cash}`; $('cash').setAttribute('aria-label', `${g.cash} coins`) }
     $('cash').hidden = g.aboard || p.empty || g.arena.on && !p.gun.price
     const d = p.gun, on = !g.aboard && !p.dead && ((d.charge && g.guns.charge > 0) || (d.ramp && g.guns.heat > 0.25)), ring = $('ring'); ring.hidden = !on
     if (!on) return
@@ -148,6 +164,7 @@ export class Hud {
     }
     if (g.arena.on) this.two('goal', `${g.arena.score}`, `${g.arena.n ? ARENA_WORDS.wave(g.arena.n) + `, ${g.arena.left} left` : ARENA_WORDS.start}${g.arena.best ? `  ${ARENA_WORDS.best} ${g.arena.best}` : ''}`)
     else this.two('goal', g.story.text, g.phys.planet.def.name)
+    $('goal').classList.toggle('none', !g.arena.on && !g.story.text)
 
     $('cross').hidden = g.aboard || p.dead > 0 || p.empty
     const gap = 5 + (p.bloom + p.gun.spread * 0.8) * 620, c = $('cross').children as HTMLCollectionOf<HTMLElement>
@@ -163,18 +180,21 @@ export class Hud {
       from.style.transform = `rotate(${Math.atan2(d.dot(r), d.dot(p.facing))}rad)`
     }
     const hull = g.aboard && (g.sky.busy || g.sky.hull < 99)
-    $('life').hidden = g.aboard && !hull; $('ammo').hidden = g.aboard
-    this.text('shieldWord', g.aboard ? 'Hull' : p.shield > PLAYER.shield ? 'Shield, plus plate' : 'Shield')
-    $('shield').style.width = `${g.aboard ? g.sky.hull : Math.min(100, (p.shield / PLAYER.shield) * 100)}%`; $('health').style.width = `${Math.max(0, p.health / PLAYER.health) * 100}%`; $('healthRow').hidden = g.aboard
+    $('life').hidden = g.aboard && !hull; $('ammo').hidden = $('slots').hidden = g.aboard; this.slots()
+    const sh = g.aboard ? g.sky.hull : p.shield, hp = Math.max(0, p.health)
+    this.width('shield', g.aboard ? sh / 100 : sh / PLAYER.shield); this.width('health', hp / PLAYER.health); $('healthRow').hidden = g.aboard
+    this.text('shieldNum', String(Math.ceil(sh))); this.text('healthNum', String(Math.ceil(hp))); $('healthRow').classList.toggle('low', hp < 30); $('shieldRow').classList.toggle('low', g.aboard && sh < 30)
     // The sight in space sits where a shot would meet them.
     const foe = g.aboard ? g.sky.skiffs.map((k) => ({ k, s: view.toScreen(k.pos), d: k.pos.distanceTo(g.ship.pos) })).sort((a, b) => a.d - b.d) : [], sight = $('sight'); sight.hidden = !g.aboard || !g.sky.busy
     if (!sight.hidden) { const s = view.toScreen(g.ship.pos.clone().addScaledVector(g.ship.ahead(), 300)); sight.style.left = `${s.x * 100}%`; sight.style.top = `${s.y * 100}%`; sight.classList.toggle('on', !!g.sky.target()) }
     for (let i = 0; i < 3; i++) { const b = $('skiff' + i), f = foe[i]; b.hidden = !f; if (!f) continue; let x = f.s.x - 0.5, y = f.s.y - 0.5; if (f.s.behind) { x = -x; y = -y } const k = Math.max(Math.abs(x) / 0.44, Math.abs(y) / 0.4, f.s.behind ? 1.0001 : 1); if (f.s.behind) { const l = Math.max(Math.abs(x) / 0.44, Math.abs(y) / 0.4) || 1; x /= l; y /= l } else { x /= k; y /= k } b.style.left = `${(x + 0.5) * 100}%`; b.style.top = `${(y + 0.5) * 100}%`; this.text('skiff' + i, `${Math.round(f.d)}`); b.style.setProperty('--h', `${(f.k.health / f.k.most) * 100}%`) }
     const R = g.rules.id && !g.aboard ? RULES[g.rules.id] : null; $('rule').hidden = !R
     if (R) { const st = g.rules, say = R.id === 'static' ? (st.live ? 'Storm: keep out of the water' : st.warning ? 'Storm coming' : `Storm in ${Math.ceil(st.storm)}`) : R.id === 'day' ? (st.dark > 0.5 ? 'Night: stay by a lamp' : `Night in ${Math.max(0, Math.ceil(178 - st.clock))}`) : R.id === 'loud' ? (st.din > 0.55 ? 'Too loud' : st.din > 0.25 ? 'Getting loud' : 'Quiet') : R.id === 'light' ? 'Shoot down to go up' : R.id === 'magnet' ? 'Follow the dots' : 'Rob the dead'; this.text('rule', `${R.name}: ${say}`); $('rule').classList.toggle('bad', (R.id === 'static' && (st.live || st.warning)) || (R.id === 'loud' && st.din > 0.55) || (R.id === 'day' && st.dark > 0.5)) }
-    if (p.empty) this.two('ammo', '', '')
-    else if (p.stolen) this.two('ammo', `${Math.ceil(p.loot!.left)}s`, p.gun.name)
-    else this.two('ammo', p.reloading > 0 ? '…' : p.gun.price ? `${g.cash}` : `${p.held.ammo}`, p.reloading > 0 ? 'Reloading' : p.gun.price ? `coins, ${p.gun.price} a shot  ${p.gun.name}` : `of ${p.gun.mag}  ${p.gun.name}`)
+    if (p.empty) this.ammo('', '', '')
+    else if (p.stolen) this.ammo(`${Math.ceil(p.loot!.left)}`, 's', p.gun.name)
+    else if (p.reloading > 0) this.ammo('…', '', 'Reloading')
+    else if (p.gun.price) this.ammo(`${g.cash}`, '', `coins, ${p.gun.price} a shot. ${p.gun.name}`, g.cash < p.gun.price * 5)
+    else this.ammo(`${p.held.ammo}`, `/${p.gun.mag}`, p.gun.name, p.held.ammo <= p.gun.mag * 0.25)
     this.fight(dt)
     $('dead').hidden = p.dead <= 0 || g.arena.over
     const over = $('over'); over.hidden = !g.arena.over

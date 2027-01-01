@@ -11,7 +11,7 @@ try {
   const ctx = await browser.newContext(phone ? { viewport: tall ? { width: 390, height: 700 } : { width: 750, height: 340 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 } : { viewport: { width: 960, height: 540 } }), page = await ctx.newPage()
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
   await page.goto(`http://localhost:${server.address().port}/`); await page.waitForFunction(() => window.writeOff && !document.getElementById('play').disabled, null, { timeout: 60000 })
-  await page.selectOption('#gfx', '2'); await page.evaluate(() => writeOff.manual()); if (phone) await page.tap('#play'); else await page.click('#play')
+  await page.click('#toSettings'); await page.selectOption('#gfx', '2'); await page.click('#settings .back'); await page.evaluate(() => writeOff.manual()); if (phone) await page.tap('#play'); else await page.click('#play')
   const tag = phone ? (tall ? 'tall' : 'phone') : 'desk'
   await page.evaluate(() => {
     const { game: g, frame, roll, ACT1 } = writeOff, idle = () => ({ ...writeOff.controls.take(), x: 0, z: 0 })

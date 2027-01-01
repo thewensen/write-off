@@ -407,6 +407,8 @@ export class View {
   /** Lower the resolution by itself when frames are slow. */
   adaptive = true
   baseFov = 80
+  /** The front page looks through its own lens, with no hands in the picture. Zero in play. */
+  posed = 0
   private scene = new THREE.Scene()
   private planets: PlanetView[]
   private grunts = new Map<Grunt, FoeView>()
@@ -679,7 +681,7 @@ export class View {
     // Tall screens need a taller view, or you would be looking through a slot.
     const tall = (2 * Math.atan(Math.tan(0.5) / cam.aspect) * 180) / Math.PI
     const fov = Math.min(112, Math.max(this.baseFov, Math.min(98, tall)) + boost * (cam.aspect < 1 ? 0.6 : 1) + (foot ? this.rush * 9 + (me.hook ? 6 : 0) + (me.sliding ? 4 : 0) : 0))
-    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = lerp(cam.fov, fov, damp(foot ? 14 : 6, dt)); cam.updateProjectionMatrix() }
+    if (this.posed) { cam.fov = this.posed; cam.updateProjectionMatrix() } else if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = lerp(cam.fov, fov, damp(foot ? 14 : 6, dt)); cam.updateProjectionMatrix() }
     const near = g.aboard && this.blend >= 1 ? 0.8 : 0.08
     if (cam.near !== near) { cam.near = near; cam.updateProjectionMatrix() }
 
@@ -749,7 +751,7 @@ export class View {
 
     // The gun in your hand.
     const p = g.player, held = p.empty ? this.lastArm : p.held, d = held.def, a = this.arm(held), long = !a.parts || a.parts.long, loot = p.loot && !p.stolen ? p.loot : null
-    this.gun.visible = !g.aboard && !p.dead && !p.empty && this.blend > 0.6
+    this.gun.visible = !this.posed && !g.aboard && !p.dead && !p.empty && this.blend > 0.6
     this.bob += moving * dt * (p.sliding ? 0 : 1.05); this.raise += ((p.raising > 0 ? 1 : 0) - this.raise) * damp(18, dt)
     const r = p.reloading > 0 ? Math.sin((1 - p.reloading / d.reload) * Math.PI) : 0, sway = p.grounded && !p.sliding ? clamp(moving / 10, 0, 1) : 0.1, k = Math.min(1.8, this.kick)
     this.gun.position.set((long ? 0.12 : 0.135) * clamp(cam.aspect, 0.6, 1) + Math.sin(this.bob) * 0.009 * sway, (long ? -0.15 : -0.135) + Math.abs(Math.cos(this.bob)) * 0.01 * sway - r * 0.05 - this.dip * 0.045 - this.raise * 0.2, (long ? -0.33 : -0.37) + k * 0.055)
