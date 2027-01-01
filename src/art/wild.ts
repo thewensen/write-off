@@ -1,7 +1,9 @@
 import type * as THREE from 'three'
-import { smooth } from '../core/math'
+import { smooth, v3, type V3 } from '../core/math'
 import type { PlanetDef } from '../data/planets'
 import { Clay } from './clay'
+import { crown, grow, sprig, turn, type Tip } from './grow'
+import type { Leaf } from './leaves'
 import { Kit, type Tint } from './kit'
 
 type Colors = PlanetDef['colors']
@@ -51,13 +53,6 @@ export function buildLog(c: Colors, biome: number): THREE.BufferGeometry {
     .fold((x, y, z) => Math.sin(Math.atan2(y, z) * 8 + x * 2.5) * 0.014)
   k.paint(biome ? 0x42303c : 0x4c382a, bark).clay(clay, { tint: (q, n, col) => { if (Math.abs(n.x) > 0.8 && Math.abs(q.x) > 0.8) col.setHex(biome ? 0x8a6c74 : 0x9a7a50).multiplyScalar(0.75 + 0.25 * Math.sin(Math.hypot(q.y, q.z) * 70)); else if (n.y > 0.5 && Math.sin(q.x * 5 + 1) > -0.2) col.lerp(col.clone().setHex(mixHex(c.leaf, 0x50502c, 0.4)), 0.6) } })
   return k.paint(biome ? 0x8a6a70 : 0x8a7048, { rough: 0.8 }).repeat(4, (i) => k.lathe([[0.02, 0], [0.11 - i * 0.012, 0.015], [0.085, 0.05], [0.001, 0.06]], 8, { at: [-0.5 + i * 0.16, 0.06 + (i % 2) * 0.09, 0.27], rot: [0.5, 0, 0] })).done()
-}
-/** A dead tree, trunk one metre high like the living ones. */
-export function buildDead(biome: number): THREE.BufferGeometry {
-  const k = new Kit('dead'), clay = new Clay(0.021), limb = (p: P3[], r: number[]) => clay.limb(p, r, { k: 0.03 })
-  limb([[0, -0.1, 0], [0.01, 0.2, 0.01], [-0.03, 0.6, 0.0], [0.03, 1.02, 0.03], [0.0, 1.35, 0.02]], [0.115, 0.07, 0.056, 0.042, 0.018]); for (let i = 0; i < 4; i++) { const a = i * 1.6 + 0.4; limb([[0, 0.03, 0], [Math.cos(a) * 0.19, -0.07, Math.sin(a) * 0.19]], [0.055, 0.02]) }
-  limb([[-0.02, 0.62, 0], [0.2, 0.84, 0.05], [0.28, 1.12, 0.02], [0.42, 1.26, 0.06]], [0.04, 0.032, 0.022, 0.01]); limb([[0.24, 0.96, 0.04], [0.44, 1.0, 0.12]], [0.02, 0.008]); limb([[0.02, 0.88, 0.02], [-0.18, 1.06, 0.1], [-0.25, 1.32, 0.05]], [0.034, 0.024, 0.009]); limb([[-0.15, 1.03, 0.08], [-0.36, 1.1, 0.2]], [0.02, 0.008]); limb([[0, 0.72, 0], [0.03, 0.92, -0.2], [-0.05, 1.14, -0.3]], [0.03, 0.02, 0.008])
-  return k.paint(biome ? 0x54404e : 0x6a5a4a, bark).clay(clay.fold((x, y, z) => Math.sin(Math.atan2(z, x) * 7 + y * 9) * 0.004)).done()
 }
 /** A power pole in real size. y = 0 is its middle, the wires leave at the top, along z. */
 export const WIRES: P3[] = [[-0.95, 3.25, 0], [0.95, 3.25, 0], [0, 3.78, 0]]
@@ -110,34 +105,49 @@ export function buildJunk(c: Colors): THREE.BufferGeometry[] {
 export const PLANTS = ['tuft', 'stones', 'bush', 'tall', 'shrub', 'flower', 'twigs', 'reed'] as const
 export type Plant = (typeof PLANTS)[number]
 export function buildPlants(c: Colors, biome: number): THREE.BufferGeometry[] {
-  const dry = biome ? 0x6e3436 : 0x8c713c, pale = mixHex(dry, 0xc8b488, 0.35), green = biome ? 0x4a4250 : 0x5e5a36, leaf = { skin: 'cloth', rough: 0.9, glow: -0.7 } as const, soft = { skin: 'leaf', rough: 0.85, glow: -0.6 } as const
-  // From far off a few broad blades do for many thin ones.
-  const grass = (k: Kit, all: number, h: number, wide: number, a: number, b: number, w = 0.045) => { const n = Kit.far ? Math.ceil(all * 0.45) : all; for (let i = 0; i < n; i++) { const t = i * 2.4 + k.r() * 0.5, d = wide * Math.sqrt((i + 0.5) / n), H = h * (0.6 + k.r() * 0.6) * (1 - d / wide * 0.35); k.paint(i % 3 ? a : b, leaf).blade(Kit.far ? w * 1.9 : w, H, H * (0.18 + d * 0.9 + k.r() * 0.2), { at: [Math.cos(t) * d, -0.05, Math.sin(t) * d], rot: [0, -t + 1.57, 0] }) } }
+  const dry = biome ? 0x6e3436 : 0x8c713c, pale = mixHex(dry, 0xc8b488, 0.35), green = biome ? 0x4a4250 : 0x5e5a36
+  const stem = biome ? 0x4a3038 : 0x5a4630
+  /**
+   * A clump of grass. Blades start close together and lean out, the whole clump is combed one way, a few are bent over or dead. Dark at the root, where little light gets, and pale at the tip.
+   * From far off three cards with a picture of grass on them do the same.
+   */
+  const grass = (k: Kit, n: number, h: number, wide: number, lean: number, w: number, a: number, b: number, card: 'tuft' | 'tall' = 'tuft') => {
+    const comb = k.r() * 6.28, cx = Math.cos(comb), cz = Math.sin(comb), up = (p: V3) => v3(p.x * 0.8, 1, p.z * 0.8).normalize()
+    if (Kit.far) { for (let i = 0; i < 3; i++) { const t = i * 1.047 + k.r() * 0.4; k.paint(i ? a : b).card(card, [v3(cx * 0.03, -0.04, cz * 0.03), v3(cx * h * lean * 0.3, h * 1.05, cz * h * lean * 0.3)], [wide * 2 + h * 0.75, wide * 2 + h * 0.75], v3(Math.cos(t), 0, Math.sin(t)), { light: up, deep: [0.3, 1], give: [0, 1], tone: [0.6, 1.25] }) } return }
+    for (let i = 0; i < n; i++) {
+      const t = i * 2.4 + k.r(), d = Math.sqrt((i + 0.5) / n), H = h * (0.45 + k.r() * 0.65) * (1.1 - d * 0.3), out = lean * (0.25 + d * 0.9) * (0.6 + k.r() * 0.8), fall = k.r() < 0.16 ? 0.6 : 0.12 + out * 0.3
+      const dx = Math.cos(t) * out + cx * lean * 0.45, dz = Math.sin(t) * out + cz * lean * 0.45, x = Math.cos(t) * d * wide, z = Math.sin(t) * d * wide, pts = [0, 0.4, 0.75, 1].map((q) => v3(x + dx * H * q * q, -0.05 + H * q * (1 - fall * q * q), z + dz * H * q * q)), side = t + 1.57 + (k.r() - 0.5) * 1.4, W = w * (0.7 + k.r() * 0.6)
+      k.paint(k.r() < 0.35 ? b : a).card('blade', pts, [W * 0.8, W, W * 0.62, 0], v3(Math.cos(side - 1.57), 0.25, Math.sin(side - 1.57)), { light: up, deep: [0.2, 1], give: [0, 0.8], tone: [0.45, 1.3], through: 0.5 })
+    }
+  }
+  /** A bush: wood from the ground up with sprigs on it. */
+  const bush = (k: Kit, seed: string, kind: Leaf, leaf: number, size: number, cards: number, way: V3, dense: number) => {
+    const far = Kit.far, body = crown(v3(0, size * 0.42, 0), v3(size * 0.75, size * 0.55, size * 0.75)), stems = 4, tips: Tip[] = []
+    for (let i = 0; i < stems; i++) { const a = i * 1.571 + 0.4; tips.push(...grow(k.paint(stem, bark), v3(Math.cos(a) * 0.03, -0.05, Math.sin(a) * 0.03), v3(Math.cos(a) * way.x, way.y, Math.sin(a) * way.x), 0.012 * size, { seed: seed + i, long: [size * 0.42, size * 0.28, size * 0.16], fork: [2, 2], spread: [0.5, 0.6], crooked: 0.7, steer: (_p, d) => { d.y += 0.06 } }, 1, far ? (i % 2 ? -1 : 0) : 2, far ? 3 : 4)) }
+    tips.forEach((t, i) => { if (far ? i % 4 : (i * 7) % 10 >= dense * 10) return; for (let j = 0; j < (far ? 1 : cards); j++) { const s = size * (0.15 + t.r() * 0.09) * (far ? 2.3 : 1); sprig(k.paint(i % 4 ? leaf : mixHex(leaf, 0xa08a50, 0.4)), kind, t.at, turn(t.way, t.r() * 6.28, 0.3 + t.r() * 0.8), s, s, t.r, { body, far, flat: 0.3, droop: 0.1 }) } })
+  }
   const MAKE: Record<Plant, (k: Kit) => void> = {
-    tuft: (k) => grass(k, 13, 0.42, 0.24, dry, pale),
-    tall: (k) => { grass(k, 17, 1.0, 0.28, dry, pale, 0.038); if (!Kit.far) k.paint(mixHex(pale, 0xffffff, 0.2), leaf).repeat(5, (i) => { const a = i * 1.3; k.ball(0.028, 0.13, 0.028, { at: [Math.cos(a) * 0.3, 0.74 + (i % 2) * 0.12, Math.sin(a) * 0.3], rot: [Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5], detail: 0 }) }) },
-    reed: (k) => { grass(k, 12, 1.5, 0.26, green, mixHex(green, 0xa09058, 0.35), 0.036); k.paint(biome ? 0x6a4a50 : 0x4f3826, bark).repeat(Kit.far ? 2 : 5, (i) => { const a = i * 1.26, x = Math.cos(a) * 0.17, z = Math.sin(a) * 0.17; k.cyl(0.03, 0.03, 0.2, 6, { at: [x * 1.5, 1.3 + (i % 3) * 0.12, z * 1.5] }); k.tube([[x, 0, z], [x * 1.5, 1.25 + (i % 3) * 0.12, z * 1.5]], 0.011, 4) }) },
+    tuft: (k) => { // one clump, and its young scattered round it
+      grass(k, 34, 0.46, 0.15, 0.75, 0.011, dry, pale)
+      for (let i = 0; i < 4; i++) { const a = i * 1.57 + k.r(), d = 0.28 + k.r() * 0.3; if (!Kit.far || i < 2) k.group({ at: [Math.cos(a) * d, 0, Math.sin(a) * d] }, () => grass(k, 7, 0.2 + k.r() * 0.14, 0.07, 0.8, 0.009, i % 2 ? dry : pale, pale)) }
+    },
+    tall: (k) => { grass(k, 42, 0.95, 0.17, 0.5, 0.012, dry, pale, 'tall'); if (!Kit.far) for (let i = 0; i < 7; i++) { const a = i * 2.4, o = 0.1 + k.r() * 0.2, h = 0.85 + k.r() * 0.3, x = Math.cos(a), z = Math.sin(a), at = v3(x * (0.06 + o * 0.7), h * 0.72, z * (0.06 + o * 0.7)); k.paint(pale).card('blade', [v3(x * 0.05, -0.04, z * 0.05), v3(x * (0.05 + o * 0.3), h * 0.4, z * (0.05 + o * 0.3)), at], [0.007, 0.006, 0.005], v3(z, 0, x), { deep: [0.3, 1], give: [0, 0.6] }).paint(mixHex(pale, 0xe0d0a8, 0.4)).card('plume', [at, v3(at.x + x * o * 0.35, h * 0.9, at.z + z * o * 0.35), v3(at.x + x * o, h * 1.02, at.z + z * o)], [0.2, 0.2, 0.2], v3(Math.cos(a * 3), 0.1, Math.sin(a * 3)), { deep: [0.8, 1], give: [0.6, 1] }) } },
+    reed: (k) => {
+      grass(k, 30, 1.35, 0.16, 0.26, 0.02, green, mixHex(green, 0xa09058, 0.4), 'tall')
+      const plumes = Kit.far ? 2 : 6; for (let i = 0; i < plumes; i++) { const a = i * 2.4 + 0.5, h = 1.25 + k.r() * 0.45, x = Math.cos(a) * 0.13, z = Math.sin(a) * 0.13; if (!Kit.far) k.paint(green).card('blade', [v3(x * 0.7, -0.05, z * 0.7), v3(x, h * 0.5, z), v3(x * 1.3, h, z * 1.3)], [0.014, 0.011, 0.008], v3(z, 0, x), { deep: [0.3, 1], give: [0, 0.6] }); k.paint(biome ? 0x9a6a68 : 0xa08c68).card('plume', [v3(x * 1.25, h * 0.9, z * 1.25), v3(x * 1.5, h * 1.12, z * 1.5), v3(x * 2.3, h * 1.28, z * 2.3)], [0.34, 0.34, 0.34], v3(Math.cos(a * 2), 0, Math.sin(a * 2)), { deep: [0.8, 1], give: [0.6, 1] }) }
+    },
     stones: (k) => { for (let i = 0; i < 7; i++) { const a = i * 1.4 + k.r(), d = 0.12 + k.r() * 0.55, r = 0.05 + k.r() ** 2 * 0.2; if (Kit.far && r < 0.09) continue; k.paint(i % 2 ? c.rock : mixHex(c.rock, c.high, 0.4), stone).ball(r, r * 0.7, r * 0.9, { at: [Math.cos(a) * d, r * 0.3, Math.sin(a) * d], detail: i ? 0 : 1, rough: 0.12, soft: false }) } },
-    bush: (k) => {
-      if (Kit.far && !biome) { k.paint(0x5c6440, { skin: 'flesh', rough: 0.7, glow: -0.3 }); for (const [x, y, h, t] of [[0, 0.24, 0.3, 0], [0.19, 0.56, 0.24, -0.5], [-0.14, 0.54, 0.22, 0.45], [0.3, 0.8, 0.15, -0.3]]) k.ball(h * 0.65, h, 0.08, { at: [x, y, 0], rot: [0, 0.3, t], detail: 0 }); return }
-      if (!biome) { // paddle cactus with a flower
-        const g = { skin: 'flesh', rough: 0.7, glow: -0.3 } as const, paddle = (x: number, y: number, z: number, s: number, tilt: number, turn: number) => k.paint(0x5c6440, g).ball(0.17 * s, 0.25 * s, 0.065 * s, { at: [x, y, z], rot: [0, turn, tilt], detail: 1, rough: 0.05 })
-        paddle(0, 0.2, 0, 1.15, 0, 0.3); paddle(0.17, 0.5, 0.02, 0.9, -0.5, 0.3); paddle(-0.14, 0.52, 0, 0.8, 0.45, 0.4); paddle(0.05, 0.6, 0.06, 0.7, 0.1, 1.2); paddle(0.31, 0.78, 0.03, 0.6, -0.4, 0.2)
-        k.paint(0x2a2018, bark); if (!Kit.far) for (let i = 0; i < 22; i++) { const [x, y, s] = [[0, 0.2, 1.15], [0.17, 0.5, 0.9], [-0.14, 0.52, 0.8], [0.05, 0.6, 0.7]][i % 4], a = i * 2.4, r = 0.15 * s; k.lathe([[0.008, 0], [0.0005, 0.11]], 3, { at: [x + Math.cos(a) * r, y + Math.sin(a) * r * 1.4, 0.03 * Math.sin(i)], rot: [Math.sin(i * 1.7) * 0.9, 0, a - 1.57] }) }
-      } else k.repeat(6, (i) => { const a = i * 1.05, h = 0.35 + k.r() * 0.5; k.paint(i % 2 ? 0x5a1c22 : 0x2f2630, { rough: 0.25, glow: 0.04 }).lathe([[0.06, -0.05], [0.085, h * 0.55], [0.001, h]], 5, { at: [Math.cos(a) * 0.12, 0, Math.sin(a) * 0.12], rot: [Math.sin(a) * 0.45, a, -Math.cos(a) * 0.45] }) }) // glass spikes
+    bush: (k) => { // a rosette of thick, pointed leaves: new ones stand up in the middle, old ones lie on the ground
+      const n = Kit.far ? 13 : 30, leaf = biome ? 0x6a3a44 : 0x64704e, edge = biome ? 0x8a5a50 : 0x8a8a5c
+      for (let i = 0; i < n; i++) { const a = i * 2.4, old = i / n, L = 0.5 * (0.6 + old * 0.5) * (0.85 + k.r() * 0.3), up = 1.45 - old * 1.35, pts = [v3()], p = v3(0, 0.02, 0), m = Kit.far ? 2 : 4, W = 0.085 * (Kit.far ? 1.5 : 1); for (let j = 1; j <= m; j++) { const e = up - (j / m) * 0.35; p.add(v3(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)).multiplyScalar(L / m)); pts.push(p.clone()) }
+        k.paint(old > 0.88 ? dry : i % 3 ? leaf : mixHex(leaf, edge, 0.4)).card('blade', pts, Kit.far ? [W * 0.8, W, 0] : [W * 0.7, W, W * 0.85, W * 0.5, 0], v3(0, 1, 0), { deep: [0.25, 1], give: [0, 0.15], tone: [0.7, 1.15], through: 0.15 }) }
     },
-    shrub: (k) => { // thorn: a knot of bare canes that hook at the ends, and a few leaves that have not given up
-      const low = biome ? 0x4a2630 : 0x4c4a2c; k.paint(biome ? 0x382832 : 0x473526, bark); const n = Kit.far ? 7 : 15
-      for (let i = 0; i < n; i++) { const a = i * 2.4, d = 0.28 + k.r() * 0.3, h = 0.4 + k.r() * 0.55; if (Kit.far) { k.blade(0.05, h * 1.2, d * 0.8, { at: [Math.cos(a) * 0.06, -0.04, Math.sin(a) * 0.06], rot: [0, -a + 1.57, 0] }); continue }
-        k.tube([[0, -0.05, 0], [Math.cos(a) * d * 0.6, h * 0.55, Math.sin(a) * d * 0.6], [Math.cos(a) * d, h, Math.sin(a) * d], [Math.cos(a) * d * 1.35, h * 0.86, Math.sin(a) * d * 1.35]], [0.022, 0.016, 0.009, 0.001], 3); for (let j = 0; j < 2; j++) { const t = 0.5 + j * 0.3; k.lathe([[0.009, 0], [0.0005, 0.1]], 3, { at: [Math.cos(a) * d * t, h * t, Math.sin(a) * d * t], rot: [Math.sin(a + 1.5) * 1.4, 0, -Math.cos(a + 1.5) * 1.4] }) } }
-      const puff = (x: number, y: number, z: number, r: number) => k.paint(low, soft).ball(r, r * 0.5, r * 0.9, { at: [x, y, z], detail: 1, rough: 0.34 }); puff(0.16, 0.5, 0.05, 0.19); puff(-0.17, 0.42, -0.14, 0.17)
+    shrub: (k) => bush(k, 'shrub' + biome, 'sprig', mixHex(biome ? 0x5a2c30 : 0x5c6038, c.leaf, 0.35), 1, 4, v3(0.75, 1, 0), 0.9),
+    flower: (k) => { // a low thorn bush gone to seed
+      bush(k, 'flower' + biome, 'feather', mixHex(dry, green, 0.45), 0.62, 3, v3(1, 0.8, 0), 0.8)
+      if (!Kit.far) for (let i = 0; i < 6; i++) { const a = i * 2.4, h = 0.42 + k.r() * 0.22, x = Math.cos(a) * 0.16, z = Math.sin(a) * 0.16; k.paint(stem).card('blade', [v3(x * 0.3, -0.03, z * 0.3), v3(x, h, z)], [0.008, 0.005], v3(z, 0, x), { give: [0, 0.5] }).paint(biome ? 0x8a3a3c : 0xa8683a).card('plume', [v3(x, h * 0.9, z), v3(x * 1.3, h * 1.3, z * 1.3)], [0.17, 0.17], v3(Math.cos(a * 2), 0, Math.sin(a * 2)), { deep: [0.8, 1], give: [0.5, 1] }) }
     },
-    flower: (k) => { // thistles, dead since spring
-      const head = biome ? [0x6e2a24, 0x3a2c34, 0x54202a] : [0x6a3a20, 0x4a3a26, 0x6e2a1c], n = Kit.far ? 4 : 7
-      for (let i = 0; i < n; i++) { const a = i * 2.4, d = 0.3 * Math.sqrt(i / n), h = 0.3 + k.r() * 0.34, x = Math.cos(a) * d, z = Math.sin(a) * d; if (Kit.far) { k.paint(mixHex(green, 0x2a2018, 0.4), leaf).blade(0.025, h, 0.03, { at: [x, -0.03, z] }).paint(head[i % 3]).lathe([[0.05, 0], [0.001, 0.1]], 4, { at: [x, h - 0.05, z + 0.02] }); continue }
-        k.paint(mixHex(green, 0x2a2018, 0.4), leaf).tube([[x, -0.04, z], [x * 1.25, h, z * 1.25]], 0.009, 3).blade(0.03, 0.2, 0.14, { at: [x, 0, z], rot: [0, a, 0] }).paint(head[i % 3], { rough: 0.9 }).ball(0.032, 0.036, 0.032, { at: [x * 1.25, h, z * 1.25], detail: 0 }).repeat(6, (j) => { const b = j * 1.047; k.lathe([[0.008, 0], [0.0005, 0.085]], 3, { at: [x * 1.25, h, z * 1.25], rot: [Math.sin(b) * (j % 2 ? 0.5 : 1.2), 0, -Math.cos(b) * (j % 2 ? 0.5 : 1.2)] }) }) }
-    },
-    twigs: (k) => { if (Kit.far) { k.paint(biome ? 0x54404e : 0x66543f, bark).blade(0.03, 1.0, 0.1, { at: [-0.5, 0.03, 0.1], rot: [0, 0.2, -1.5] }).blade(0.02, 0.5, 0.08, { at: [-0.05, 0.08, 0], rot: [0.5, 0, -1.1] }); return } k.paint(biome ? 0x54404e : 0x66543f, bark).tube([[-0.5, 0.03, 0.1], [-0.05, 0.1, 0], [0.5, 0.05, -0.16]], [0.03, 0.026, 0.01], 5).tube([[-0.05, 0.1, 0], [0.2, 0.24, 0.22], [0.36, 0.2, 0.4]], [0.02, 0.014, 0.006], 4).tube([[-0.3, 0.06, 0.06], [-0.24, 0.22, -0.2]], [0.016, 0.006], 4).tube([[0.2, 0.08, -0.06], [0.3, 0.2, -0.32]], [0.013, 0.005], 4).tube([[-0.1, 0.02, 0.5], [0.3, 0.05, 0.62]], [0.02, 0.01], 4) },
+    twigs: (k) => { const col = biome ? 0x6a5660 : 0x7c6a54, far = Kit.far; for (let i = 0; i < (far ? 2 : 3); i++) grow(k.paint(col, bark), v3(-0.45 + i * 0.2, 0.03, (i - 1) * 0.28), v3(1, 0.06, (i - 1) * 0.5), 0.02 - i * 0.003, { seed: 'twigs' + i, long: [0.6, 0.3, 0.16], fork: [2, 2], spread: [0.5, 0.6], crooked: 0.5, steer: (p, d) => { d.y += (0.07 - p.y) * 1.5 } }, 1, far ? 0 : 2, far ? 3 : 6) },
   }
   return PLANTS.map((n) => { const k = new Kit(`${n}-${biome}`); MAKE[n](k); return k.done() })
 }

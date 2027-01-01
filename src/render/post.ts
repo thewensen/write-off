@@ -21,11 +21,17 @@ const COMMON = /* glsl */ `
 
 class WorldPass extends Pass {
   readonly target: THREE.WebGLRenderTarget
-  constructor(renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.Camera) { super(); this.needsSwap = false; this.target = new THREE.WebGLRenderTarget(1, 1, { ...bright(renderer), samples: 4, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) }) }
+  /** White where a plant is. It shares the world's depth picture, which carries the mark that plants leave (see `grown` in surface.ts). */
+  readonly leaves = new THREE.WebGLRenderTarget(1, 1, { format: THREE.RedFormat, stencilBuffer: true })
+  private stamp = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }', depthTest: false, depthWrite: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.EqualStencilFunc }))
+  constructor(renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.Camera) { super(); this.needsSwap = false; this.target = new THREE.WebGLRenderTarget(1, 1, { ...bright(renderer), samples: 4, stencilBuffer: true, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedInt248Type, undefined, undefined, undefined, undefined, undefined, undefined, THREE.DepthStencilFormat) }); this.leaves.depthTexture = this.target.depthTexture }
   /** How often each pixel is looked at. Fewer is a rougher edge under the ink, and half the memory. */
-  set samples(n: number) { if (this.target.samples !== n) { this.target.samples = n; this.target.dispose() } }
-  setSize(w: number, h: number) { this.target.setSize(w, h) }
-  render(r: THREE.WebGLRenderer) { r.setRenderTarget(this.target); r.render(this.scene, this.camera) }
+  set samples(n: number) { if (this.target.samples !== n) { this.target.samples = n; this.target.dispose(); this.leaves.dispose() } }
+  setSize(w: number, h: number) { this.target.setSize(w, h); this.leaves.setSize(w, h) }
+  render(r: THREE.WebGLRenderer) {
+    r.setRenderTarget(this.target); r.render(this.scene, this.camera)
+    const auto = r.autoClear; r.autoClear = false; r.setRenderTarget(this.leaves); r.clear(true, false, false); this.stamp.render(r); r.autoClear = auto
+  }
 }
 
 class QuadPass extends Pass {
@@ -176,7 +182,7 @@ export class Post {
       }`, { ...share(), uWorld: { value: this.world.target.texture }, uSunAt: this.sunAt, uDark: this.dark, uToDark: this.toDark, uBeam: this.beam, uGlow: this.glow }, { STEPS: 24, FADE: '0.965' }), 0.25, bright(renderer))
     this.finish = new QuadPass(quad(/* glsl */ `
       ${EVEN}
-      uniform sampler2D uWorld, uShade, uShafts; uniform vec3 uSunAt; uniform mat4 uBefore; uniform float uShutter, uNear, uTick;
+      uniform sampler2D uWorld, uShade, uShafts, uLeaves; uniform vec3 uSunAt; uniform mat4 uBefore; uniform float uShutter, uNear, uTick;
       void main() {
         vec3 c = texture2D(uWorld, vUv).rgb; float still = 1.0;
         #ifdef BLUR
@@ -208,6 +214,7 @@ export class Post {
           float l2 = texture2D(uDepth, vUv - vec2(hop.x * 3.0, 0.0)).r, r2 = texture2D(uDepth, vUv + vec2(hop.x * 3.0, 0.0)).r, d2 = texture2D(uDepth, vUv - vec2(0.0, hop.y * 3.0)).r, u2 = texture2D(uDepth, vUv + vec2(0.0, hop.y * 3.0)).r;
           float slim = 0.05 * (1.0 - close); if ((dl - d0 > slim && dr - d0 > slim) || (dd - d0 > slim && du - d0 > slim) || (d0 - dl > slim && d0 - dr > slim)) edge = 0.0;
           if (far > 9.0 && ((min(l2, dl) - d0 > slim && r2 - d0 > slim) || (l2 - d0 > slim && min(r2, dr) - d0 > slim) || (min(d2, dd) - d0 > slim && u2 - d0 > slim) || (d2 - d0 > slim && min(u2, du) - d0 > slim))) edge = 0.0; // nor is a wire two pixels wide inked into a row of dashes
+          float leafy = max(texture2D(uLeaves, vUv).r, max(max(texture2D(uLeaves, vUv - vec2(hop.x, 0.0)).r, texture2D(uLeaves, vUv + vec2(hop.x, 0.0)).r), max(texture2D(uLeaves, vUv - vec2(0.0, hop.y)).r, texture2D(uLeaves, vUv + vec2(0.0, hop.y)).r))); edge *= 1.0 - leafy; // leaves and grass get no pen line
           // a blade of grass keeps its colour, and so do the gaps in a tuft
           c = mix(c, vec3(0.006, 0.004, 0.008), smoothstep(0.05, 0.14, edge) * 0.9 * still * step(uNear, far) * (1.0 - smoothstep(25.0, 220.0, far)));
         }
@@ -230,7 +237,7 @@ export class Post {
           gl_FragColor.rgb = c;
         #endif
         gl_FragColor = sRGBTransferOETF(gl_FragColor);
-      }`, { ...share(), uWorld: { value: this.world.target.texture }, uShade: { value: this.soften.target!.texture }, uShafts: { value: this.shafts.target!.texture }, uSunAt: this.sunAt, uBefore: this.before, uShutter: this.shutter, uTick: this.tick }, { SHADE: '' }), 1, { format: THREE.RGBAFormat })
+      }`, { ...share(), uWorld: { value: this.world.target.texture }, uLeaves: { value: this.world.leaves.texture }, uShade: { value: this.soften.target!.texture }, uShafts: { value: this.shafts.target!.texture }, uSunAt: this.sunAt, uBefore: this.before, uShutter: this.shutter, uTick: this.tick }, { SHADE: '' }), 1, { format: THREE.RGBAFormat })
     const edge = new THREE.ShaderMaterial({ vertexShader: FXAAShader.vertexShader, fragmentShader: FXAAShader.fragmentShader, uniforms: { tDiffuse: { value: this.finish.target!.texture }, resolution: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false })
     this.smooth = new QuadPass(edge, 1, { format: THREE.RGBAFormat })
     this.fit = new QuadPass(quad(FIT, { uPicture: { value: this.smooth.target!.texture }, uFrom: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(1, 1) }, uGrain: { value: 0.016 }, uTick: this.tick, uDepth: depth, uLens: this.lens }))

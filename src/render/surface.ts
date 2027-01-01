@@ -1,5 +1,6 @@
 import { FAR, NEAR, REACH } from './shadow'
 import * as THREE from 'three'
+import { leaves } from '../art/leaves'
 import { METRES, SKIN, skins } from '../art/skins'
 import { air } from './air'
 import { letGo } from './memory'
@@ -28,6 +29,8 @@ export const surf = {
   /** Width of the outlines in pixels on a 1080-line screen. */
   uLine: { value: 3.4 },
   uTime: { value: 0 },
+  /** Which way the wind blows over the ground, and how hard. */
+  uWind: { value: new THREE.Vector3(0.9, 0, 0) },
   /** Sunlight thrown back up by the ground round you, and which way up is. */
   uBounce: { value: new THREE.Color(0, 0, 0) },
   uUp: { value: new THREE.Vector3(0, 1, 0) },
@@ -193,13 +196,85 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
   return m
 }
 
+/**
+ * The wind, for everything that grows. The whole plant leans, more the higher up, in gusts that travel over the land; on top of that every leaf
+ * flutters by itself. The same few lines move the plant, its shadow and its outline, so they stay together. (After "Vegetation in Crysis", GPU Gems 3.)
+ */
+const WIND = /* glsl */ `
+  uniform vec3 uWind; uniform float uTime;
+  vec3 sway(vec3 p, vec3 leaf) { // leaf: how freely it moves, and when
+    #ifdef USE_INSTANCING
+      mat4 M = instanceMatrix;
+    #else
+      mat4 M = mat4(1.0);
+    #endif
+    vec3 root = M[3].xyz, q = mat3(M) * p; float big = length(M[1].xyz), high = max(0.0, dot(q, M[1].xyz / big));
+    float t = dot(root, uWind) * 0.22 - uTime * 1.5, gust = 0.5 + 0.32 * sin(t) + 0.18 * sin(t * 2.7 + dot(root, vec3(0.9, 1.3, 1.1)));
+    vec3 w = uWind * (0.25 + gust) * high * high * 0.3 / (big * big * (1.0 + 0.4 * big));
+    float f = leaf.y * 3.14 + dot(q, vec3(1.7)); // neighbours move nearly together
+    w += (vec3(sin(uTime * 4.1 + f), sin(uTime * 5.3 + f * 1.7), sin(uTime * 3.7 + f * 2.3)) + uWind * 0.6 * sin(uTime * 7.9 + f * 3.0)) * max(0.0, leaf.x) * (0.3 + gust) * (0.006 + 0.0045 * big);
+    return p + (w * mat3(M)) / vec3(dot(M[0].xyz, M[0].xyz), dot(M[1].xyz, M[1].xyz), dot(M[2].xyz, M[2].xyz));
+  }`
+const MOVE = '#include <begin_vertex>\n      transformed = sway(transformed, aFin.x > 7.5 ? aOut.xyz : vec3(0.0));', CARD = /* glsl */ `
+  uniform mediump sampler2DArray uLeaves;
+  // Far off a picture of leaves averages out to nothing much anywhere, and a crown would go bald: what is left counts for more there.
+  vec4 card(vec2 at, float n, out float there) { vec2 x = dFdx(at * 256.0), y = dFdy(at * 256.0); vec4 c = texture(uLeaves, vec3(at, max(0.0, n - 8.0))); there = c.a * (1.0 + 0.17 * max(0.0, 0.5 * log2(max(max(dot(x, x), dot(y, y)), 1e-6)))); return c; }`
+/**
+ * The material of everything that grows: bark as `inked` has it, and leaves that are cards with holes in them. A crown is many cards deep, so `grownFirst` draws
+ * the shape alone and cuts the holes, and then this colours only what is left in front: once per pixel, however thick the leaves are.
+ */
+export function grown() {
+  const m = inked({}, { side: THREE.DoubleSide, depthFunc: THREE.EqualDepth, depthWrite: false }), before = m.onBeforeCompile
+  // Marks where there are plants, so that no ink goes round every leaf (see post.ts). Drawn after everything solid, or the mark would be left on what stands in front.
+  m.stencilWrite = true; m.stencilRef = 1; m.stencilZPass = THREE.ReplaceStencilOp
+  m.onBeforeCompile = (s, r) => {
+    before.call(m, s, r); Object.assign(s.uniforms, { uLeaves: { value: leaves } })
+    s.vertexShader = s.vertexShader.replace('attribute vec4 aFin;', `attribute vec4 aFin; attribute vec3 aOut; varying vec2 vGrown; invariant gl_Position;${WIND}`).replace('#include <begin_vertex>', `${MOVE}\n vGrown = vec2(step(7.5, aFin.x), aOut.z * 0.5 + 0.5);`)
+    s.fragmentShader = s.fragmentShader.replaceAll('floor(vFin.x + 0.5)', 'skinId').replace('varying vec4 vFin;', `varying vec4 vFin; varying vec2 vGrown; float skinId = 0.0;${CARD}`)
+      .replace('vec4 sheet =', `bool leafy = vGrown.x > 0.5; float there; vec4 sprig = card(vAt, floor(vFin.x + 0.5), there); skinId = leafy ? 5.0 : floor(vFin.x + 0.5);
+      vec4 sheet =`)
+      .replace('if (uNoise + uNormal + uRough > 0.0) sheet = texture(uSkins, vec3(vAt, skinId));', 'vec2 ax = dFdx(vAt), ay = dFdy(vAt); if (!leafy && uNoise + uNormal + uRough > 0.0) sheet = textureGrad(uSkins, vec3(vAt, skinId), ax, ay);')
+      .replace('#include <shadowmap_pars_fragment>', THREE.ShaderChunk.shadowmap_pars_fragment.replace('if (shadowRadius > 2.0)', 'if (false)')) // among leaves nobody can tell how soft a shadow is, and looking costs as much as all the rest
+      .replace('i < 6; i++) sum1', 'i < 3; i++) sum1').replace('vogelDiskSample(i, 6, 0.4)', 'vogelDiskSample(i, 3, 0.4)').replace('sum1 / 6.0', 'sum1 / 3.0')
+      .replace('if (uGrain > 0.0) {', `if (leafy) { // light and dark of the leaf itself, no two the same green, a few gone yellow
+        sheet = vec4(sprig.r, 0.5, 0.5, 0.0); hollow = mix(1.0, vGrown.y, uHollow); thin *= 1.0 - sprig.b;
+        vec2 a = lumps(vSpot / 9.0); float own = sprig.g - 0.5 + a.r * 0.5;
+        diffuseColor.rgb *= (0.35 + 1.3 * sprig.r) * (1.0 + 0.25 * a.g) * (1.0 + vec3(0.55, 0.12, -0.35) * own);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1, 0.07, 0.045) * (0.5 + sprig.r), sprig.b * 0.85); grime = a.r;
+      } else if (uGrain > 0.0) {`)
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal *= faceDirection; // both sides of a leaf are lit by where it grows, not by which side you see')
+  }
+  const key = m.customProgramCacheKey; m.customProgramCacheKey = () => 'grown' + key(); return m
+}
+const DEEP_V = `#include <common>\n attribute vec4 aFin; attribute vec3 aOut; varying vec3 vCard; invariant gl_Position;${WIND}${FADES}`
+/** The shape of plants and nothing else, with soft edges where there are several samples to a pixel. Comes before `grown`, which must land on exactly the same depth. */
+export const grownFirst = (() => {
+  const m = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false, alphaToCoverage: true, fog: false })
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { uTime: surf.uTime, uWind: surf.uWind, uFar: surf.uFar, uLeaves: { value: leaves } })
+    s.vertexShader = s.vertexShader.replace('#include <common>', DEEP_V).replace('#include <begin_vertex>', `${MOVE}${GROW}\n vCard = vec3(uv, aFin.x);`)
+    s.fragmentShader = `varying vec3 vCard;${CARD}\n void main() { float there; card(vCard.xy, floor(vCard.z + 0.5), there); float a = vCard.z > 7.5 ? clamp((there - 0.5) / max(fwidth(there), 0.06) + 0.5, 0.0, 1.0) : 1.0; if (a < 0.12) discard; gl_FragColor = vec4(a); }`
+  }
+  m.customProgramCacheKey = () => 'grownFirst'; return m
+})()
+/** The same plants as the sun sees them: shadows with holes in them, that move. */
+export const grownShade = (() => {
+  const m = new THREE.MeshDepthMaterial()
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { uTime: surf.uTime, uWind: surf.uWind, uLeaves: { value: leaves } })
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n attribute vec4 aFin; attribute vec3 aOut; varying vec3 vCard;${WIND}`).replace('#include <begin_vertex>', `${MOVE}\n vCard = vec3(uv, aFin.x);`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n varying vec3 vCard;${CARD}`).replace('#include <alphatest_fragment>', 'float there; card(vCard.xy, floor(vCard.z + 0.5), there); if (vCard.z > 7.5 && there < 0.5) discard;')
+  }
+  m.customProgramCacheKey = () => 'grownShade'; return m
+})()
+
 /** The outline: the same shape again, a few pixels fatter, inside out and black. */
-const line = (whole = false) => {
+const line = (whole = false, blown = false) => {
   const m = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide })
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, air, { uFar: surf.uFar, uLine: surf.uLine, uScreen: surf.uScreen, uEdge: surf.uEdge, uDoomed: surf.uDoomed })
+    Object.assign(s.uniforms, air, { uTime: surf.uTime, uWind: surf.uWind, uFar: surf.uFar, uLine: surf.uLine, uScreen: surf.uScreen, uEdge: surf.uEdge, uDoomed: surf.uDoomed })
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vEye; uniform vec4 uEdge, uDoomed;').replace('#include <color_fragment>', '#include <color_fragment>\n' + (whole ? '' : only('if (length(vEye - uDoomed.xyz) < uDoomed.w && length(vEye - uEdge.xyz) > uEdge.w) discard;')))
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aOut; uniform float uLine; uniform vec2 uScreen; varying vec3 vEye;' + FADES).replace('#include <begin_vertex>', '#include <begin_vertex>' + GROW)
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aOut; uniform float uLine; uniform vec2 uScreen; varying vec3 vEye;' + FADES + (blown ? '\nattribute vec4 aFin;' + WIND : '')).replace('#include <begin_vertex>', (blown ? MOVE : '#include <begin_vertex>') + GROW)
       .replace('#include <project_vertex>', `#include <project_vertex>
       vEye = mvPosition.xyz;
       {
@@ -217,10 +292,10 @@ const line = (whole = false) => {
         gl_Position.xy += dir / max(length(dir), 1e-5) * wide * 2.0 / uScreen * gl_Position.w;
       }`)
   }
-  m.customProgramCacheKey = () => 'line' + (cutting && !whole); all.add(m)
+  m.customProgramCacheKey = () => 'line' + blown + (cutting && !whole); all.add(m)
   return m
 }
-export const outline = line(), outlineWhole = line(true)
+export const outline = line(), outlineWhole = line(true), outlineGrown = line(false, true)
 /** Adds the outline to a mesh. It stays out of reflections and shadows. */
 export function ink<T extends THREE.Mesh>(mesh: T, shadow = true, pen = outline): T {
   mesh.castShadow = mesh.receiveShadow = shadow; letGo(mesh.geometry)

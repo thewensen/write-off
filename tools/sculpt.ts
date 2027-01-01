@@ -5,7 +5,7 @@ import type { Clay } from '../src/art/clay'
 import { buildPerson } from '../src/art/crew'
 import { buildGrunt, CREWS, FACES } from '../src/art/grunt'
 import { Kit, whole, type Tint } from '../src/art/kit'
-import { buildArch, buildBones, buildBoulders, buildDead, buildLog, buildMesa } from '../src/art/wild'
+import { buildArch, buildBones, buildBoulders, buildLog, buildMesa } from '../src/art/wild'
 import { PLANETS } from '../src/data/planets'
 import { v3 } from '../src/core/math'
 import { simplify } from './simplify'
@@ -14,7 +14,7 @@ import { simplify } from './simplify'
 export function everything() {
   for (const sort of [0, 1, 2]) for (let who = 0; who < FACES; who++) buildGrunt(sort, CREWS[0], who)
   for (const who of ['od', 'dez']) buildPerson(who)
-  const c = PLANETS[0].colors; buildMesa(c, 0); buildMesa(c, 1); buildArch(c); buildBoulders(c); buildLog(c, 0); buildDead(0); buildBones()
+  const c = PLANETS[0].colors; buildMesa(c, 0); buildMesa(c, 1); buildArch(c); buildBoulders(c); buildLog(c, 0); buildBones()
 }
 export function sculpt(note: (s: string) => void = () => {}) {
   const all = new Map<string, { near: Carved; far: Carved; mark: number }>()

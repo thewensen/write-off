@@ -18,14 +18,14 @@ import { sunlight } from './air'
 import { Sight, sunk } from './cull'
 import { Fauna } from './fauna'
 import { OtherView, type FoeView } from './foes'
-import { ground, fades, ink, inked, LINED, outline, outlineWhole, cutWorld, SMALL, surf } from './surface'
+import { grown, grownFirst, grownShade, outlineGrown, ground, fades, ink, inked, LINED, outline, outlineWhole, cutWorld, SMALL, surf } from './surface'
 import { build, built, dress, hearth } from '../art/camp'
 import { buildTrim, lay, rubble, TRIM, trim } from '../art/trim'
 import { buildGun, buildHands, type GunParts } from '../art/gun'
 import { Kit, type Mark } from '../art/kit'
 import { TINY, tinies } from '../art/tiny'
-import { buildStack, buildTrees } from '../art/nature'
-import { buildArch, buildBones, buildBoulders, buildDead, buildHulk, buildJunk, buildLog, buildMesa, buildPlants, buildPole, PLANTS, WIRES, type Plant } from '../art/wild'
+import { buildDead, buildStack, buildTrees } from '../art/nature'
+import { buildArch, buildBones, buildBoulders, buildHulk, buildJunk, buildLog, buildMesa, buildPlants, buildPole, PLANTS, WIRES, type Plant } from '../art/wild'
 import { green, Near, step } from '../world/wilds'
 import { buildThing } from '../art/things'
 import { arm, bodyOf, chores, near, door, GruntView, PersonView, plate, shape, SORT } from './people'
@@ -46,6 +46,8 @@ const CHUNKS = 8
 const STONES = 1
 /** What everything built or grown is made of. */
 const stuff = inked()
+/** And of everything alive that the wind moves. */
+const plants = grown()
 /** For small things that move about in numbers: their colour stays with them. */
 const loose = inked(); loose.defines = { ...loose.defines, LOOSE: '' }
 
@@ -54,15 +56,21 @@ interface Copy { m: THREE.Matrix4; d: number; ball?: THREE.Sphere }
 class Flock {
   readonly mesh: THREE.InstancedMesh
   private line: THREE.InstancedMesh
+  /** Plants are drawn twice: shape first, then colour. */
+  private first: THREE.InstancedMesh | null = null; private bare = false
   private list: Copy[] = []; private lined = 0; private turn = -1
   /** How many are on screen, and how many when those only seen in the water are counted too, and then those that only throw a shadow into it. */
   private shown = 0; private wet = 0; private all = 0
   constructor(geo: THREE.BufferGeometry, private most: number, shadow = true) {
-    this.mesh = ink(new THREE.InstancedMesh(geo, stuff, most), shadow)
+    const { wood } = geo.userData as { wood?: number }, alive = wood !== undefined // see Kit.done
+    this.mesh = ink(new THREE.InstancedMesh(geo, alive ? plants : stuff, most), shadow, alive ? outlineGrown : outline)
+    if (alive) { this.mesh.customDepthMaterial = grownShade; this.mesh.renderOrder = 1; const f = (this.first = new THREE.InstancedMesh(geo, grownFirst, 0)); f.instanceMatrix = this.mesh.instanceMatrix; f.renderOrder = 0.5; f.frustumCulled = false; this.mesh.add(f) }
+    if (alive) { // leaves get no outline, only what they grow on
+       const l = this.mesh.children[0] as THREE.InstancedMesh, g = (l.geometry = new THREE.BufferGeometry()); for (const [n, a] of Object.entries(geo.attributes)) g.setAttribute(n, a); g.setIndex(geo.getIndex()); g.boundingSphere = geo.boundingSphere; g.setDrawRange(0, wood); this.bare = !wood }
     this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.count = 0
     this.line = this.mesh.children[0] as THREE.InstancedMesh
     // One list serves every picture: those on screen come first, so each picture only needs to know where to stop.
-    this.mesh.onBeforeRender = (_r, _s, cam) => { this.mesh.count = cam.layers.isEnabled(1) ? this.shown : this.wet }
+    for (const o of this.first ? [this.mesh, this.first] : [this.mesh]) o.onBeforeRender = (_r, _s, cam) => { o.count = cam.layers.isEnabled(1) ? this.shown : this.wet }
     this.mesh.onBeforeShadow = () => { this.mesh.count = this.all }
   }
   get size() { return this.list.length }
@@ -80,7 +88,7 @@ class Flock {
     for (const c of this.list) { const s = sight.sees(c.ball!); if (s === 3) { mesh.setMatrixAt(n++, c.m); if (c.d < this.lined) k = n } else if (s) (s === 2 ? wet : rest).push(c) }
     this.shown = n; for (const c of wet) mesh.setMatrixAt(n++, c.m)
     this.wet = n; for (const c of rest) mesh.setMatrixAt(n++, c.m)
-    this.all = mesh.count = n; this.line.count = k; this.line.visible = k > 0
+    this.all = mesh.count = n; this.line.count = k; this.line.visible = k > 0 && !this.bare
     mesh.instanceMatrix.clearUpdateRanges(); if (n) { mesh.instanceMatrix.addUpdateRange(0, n * 16); mesh.instanceMatrix.needsUpdate = true }
   }
 }
@@ -278,16 +286,16 @@ class PlanetView {
     sets(() => [buildMesa(c, 0), buildMesa(c, 1)], 'mesa', (p) => [p.pos, p.half], 420, 75)
     sets(() => [buildArch(c)], 'arch', (p) => [p.pos, v3(p.half.x, p.half.y, p.half.z * 2)], 420, 70)
     sets(() => buildBoulders(c), 'rock', (p) => [p.pos, v3(p.half.x, p.half.x, p.half.x)], 170, 24, 110)
-    sets(() => buildTrees(c, index), 'tree', (p) => { const h = p.half.y * 2; return [low(p, -p.half.y + 0.2), v3(h * 1.05, h, h * 1.05)] }, 230, 32, 120)
+    sets(() => buildTrees(c, index), 'tree', (p) => { const h = p.half.y * 2; return [low(p, -p.half.y + 0.2), v3(h * 1.05, h, h * 1.05)] }, 230, 30, 16)
     sets(() => [buildStack(c, index)], 'stack', (p) => [p.pos, p.half], 300, 60)
-    sets(() => [buildDead(index)], 'dead', (p) => { const h = p.half.y * 1.7; return [low(p, -p.half.y + 0.2), v3(h, h, h)] }, 180, 30)
+    sets(() => [buildDead(index)], 'dead', (p) => { const h = p.half.y * 1.7; return [low(p, -p.half.y + 0.2), v3(h, h, h)] }, 180, 30, 16)
     sets(() => [buildLog(c, index)], 'log', (p) => [p.pos, v3(p.half.x, 1, 1)], 70, 22)
     sets(() => [buildPole()], 'pole', (p) => [p.pos, one], 220, 25)
     sets(() => [buildHulk(c)], 'hulk', (p) => [p.pos, one], 150, 35)
     sets(() => [buildBones()], 'bones', (p) => [low(p, -p.half.y), one], 160, 32)
     sets(() => buildJunk(c), 'junk', (p) => [low(p, -p.half.y + 0.4), one], 62, 18, 40)
     this.litter = this.pair(() => buildPlants(c, index)).map(([a, b]) => ({ near: new Flock(a, 110, false), far: new Flock(b, 420, false) }))
-    this.litter.forEach((l, i) => { this.near.add(l.near.mesh, l.far.mesh); if (PLANTS[i] !== 'reed' && PLANTS[i] !== 'shrub') l.near.mesh.layers.set(1), l.far.mesh.layers.set(1) }) // too small to matter in a reflection
+    this.litter.forEach((l, i) => { this.near.add(l.near.mesh, l.far.mesh); if (PLANTS[i] !== 'reed' && PLANTS[i] !== 'shrub') for (const o of [l.near.mesh, l.far.mesh]) o.traverse((q) => q.layers.set(1)) }) // too small to matter in a reflection
     this.bits = buildTrim(c.rock).map((g, i) => { const f = new Flock(g, TRIM[i] === 'bolt' ? 900 : 260, TRIM[i] !== 'bolt' && TRIM[i] !== 'shell'); f.mesh.layers.set(1); this.near.add(f.mesh); return f })
     for (const p of planet.props) if (p.kind === 'tree' || p.kind === 'dead') this.shade.add(p.pos, p.half.y)
     this.lanes()
@@ -369,7 +377,7 @@ class PlanetView {
       }
     }
     const sort = (a: Copy[]) => a.sort((x, y) => x.d - y.d)
-    this.litter.forEach((l, i) => { l.near.show(sort(near[i]), i === STONES ? close : i > 3 || i === 2 ? 9 : 0); l.far.show(sort(far[i]), 0) })
+    this.litter.forEach((l, i) => { l.near.show(sort(near[i]), i === STONES ? close : 0); l.far.show(sort(far[i]), 0) })
     this.bolt(l)
   }
 
@@ -611,7 +619,7 @@ export class View {
   }
   setFx(change: Partial<Fx>) {
     const fx = Object.assign(this.fx, change)
-    surf.uGrain.value = fx.noise; surf.uNoise.value = fx.drawn; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough; surf.uHollow.value = fx.ao ? 1 : 0; surf.uThin.value = fx.sss; surf.uToon.value = fx.toon; outline.visible = outlineWhole.visible = fx.ink > 0
+    surf.uGrain.value = fx.noise; surf.uNoise.value = fx.drawn; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough; surf.uHollow.value = fx.ao ? 1 : 0; surf.uThin.value = fx.sss; surf.uToon.value = fx.toon; outline.visible = outlineWhole.visible = outlineGrown.visible = fx.ink > 0
     near.at = [6, 9, 16][fx.parts]
     for (const p of this.planets) p.rich(fx.parts)
     this.sky.clouds = fx.sky
@@ -915,7 +923,7 @@ export class View {
     if (p.sliding && dt > 0 && g.pause <= 0) this.cloud(this.feet(), 1, 1.6, 0.3, undefined, 0.7, 0.45)
     this.flash -= dt; this.muzzle.visible = this.flash > 0; this.muzzle.rotation.z = Math.random() * 3; this.muzzle.scale.setScalar((0.4 + Math.random() * 0.4) * (d.pellets > 1 ? 1.8 : 1))
     surf.uTime.value = this.time
-    this.wind.crossVectors(up, this.sunDir).normalize().multiplyScalar(0.9)
+    this.wind.crossVectors(up, this.sunDir).normalize().multiplyScalar(0.9); surf.uWind.value.copy(this.wind)
     this.sunny.copy(this.sun.color).multiplyScalar(this.sun.intensity / 3.4); this.shady.copy(this.hemi.color).multiplyScalar(0.28 + 0.34 * smooth(0, 0.5, up.dot(this.sunDir)))
     this.dust.update(this.time, cam, surf.uScreen.value.y, this.wind, this.mote.set(g.phys.planet.def.colors.high).multiplyScalar(1.1), 1 - out, this.sunDir, this.sunny, this.shady)
     here.cull(this.sight)

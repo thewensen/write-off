@@ -1,10 +1,13 @@
 import type * as THREE from 'three'
 import type { PlanetDef } from '../data/planets'
+import { v3 } from '../core/math'
+import { makeRng } from '../core/rng'
+import { crown, grow, sprig, turn } from './grow'
 import { Kit } from './kit'
 import { mixHex } from './wild'
 
 type Colors = PlanetDef['colors']
-const rock = { skin: 'rock', rough: 0.9 } as const, bark = { skin: 'bark', rough: 0.9 } as const
+const rock = { skin: 'rock', rough: 0.9 } as const, bark = { skin: 'bark', rough: 0.9 } as const, soft = { skin: 'leaf', rough: 0.85 } as const
 
 /** Tall stacks far from anywhere. One metre wide and high, stretched to fit. */
 export function buildStack(c: Colors, planet: number) {
@@ -17,28 +20,40 @@ export function buildStack(c: Colors, planet: number) {
   return k.done()
 }
 
-/** Trees with a trunk one metre high, from the ground at y = 0. Everything above scales with it. */
+/**
+ * Trees with a trunk about half a metre high and a crown above one metre, from the ground at y = 0. Everything scales with the trunk of a prop, some six times.
+ * They are wood that forks (grow.ts) with sprigs of real leaves on the twigs (leaves.ts).
+ */
 export function buildTrees(c: Colors, planet: number): THREE.BufferGeometry[] {
   return [0, 1].map((n) => {
-    const k = new Kit(`tree-${planet}-${n}`), dark = mixHex(c.leaf, 0x1c1814, 0.45), light = mixHex(c.leaf, 0xa89860, 0.3), leaf = { skin: 'leaf', rough: 0.8, glow: -0.8 } as const
-    if (planet === 0) { // umbrella trees, bent by one wind that never stopped
-      const lean = n ? 0.14 : -0.08
-      k.paint(0x4a3629, bark).tube([[0, -0.08, 0], [0.01, 0.12, 0], [lean * 0.4, 0.55, 0.02], [lean, 0.98, 0]], [0.115, 0.075, 0.058, 0.05], 7)
-      for (let i = 0; i < 5; i++) { const a = i * 1.256 + k.r() * 0.5, d = 0.3 + k.r() * 0.16; k.tube([[lean * 0.8, 0.78, 0], [lean + Math.cos(a) * d * 0.5, 1.02, Math.sin(a) * d * 0.5], [lean + Math.cos(a) * d, 1.2, Math.sin(a) * d]], [0.045, 0.035, 0.02], 5) }
-      // Snapped limbs that never grew back, and thorns as long as an arm
-      for (let i = 0; i < (Kit.far ? 3 : 5); i++) { const a = i * 2.3 + n, y = 0.38 + i * 0.11, d = 0.2 + k.r() * 0.16; k.tube([[lean * y * 0.7, y, 0], [lean * y + Math.cos(a) * d * 0.6, y + 0.1, Math.sin(a) * d * 0.6], [lean * y + Math.cos(a) * d, y + 0.06 + k.r() * 0.2, Math.sin(a) * d]], [0.03, 0.02, 0.002], 4) }
-      for (let i = 0; i < 6; i += Kit.far ? 2 : 1) { const a = i * 1.05 + 0.3, d = 0.5 + k.r() * 0.34; k.tube([[lean + Math.cos(a) * 0.25, 1.16, Math.sin(a) * 0.25], [lean + Math.cos(a) * d, 1.34 + k.r() * 0.22, Math.sin(a) * d]], [0.02, 0.001], 3) }
-      for (let i = 0; i < 3; i++) { const a = i * 2.09; k.tube([[0, 0.05, 0], [Math.cos(a) * 0.16, -0.05, Math.sin(a) * 0.16]], [0.07, 0.03], 5) }
-      const pad = (x: number, y: number, z: number, r: number, h: number, col: number) => k.paint(col, leaf).ball(r, h, r * 0.94, { at: [x, y, z], detail: 1, rough: 0.3, rot: [(k.r() - 0.5) * 0.3, 0, (k.r() - 0.5) * 0.3], bend: (q) => { if (q.y < 0) q.y *= 0.35 } })
-      pad(lean + 0.06, 1.27, 0.02, 0.42, 0.13, c.leaf); pad(lean + 0.42, 1.2, 0.26, 0.28, 0.09, dark); pad(lean - 0.44, 1.3, -0.12, 0.33, 0.1, dark); pad(lean + 0.02, 1.16, -0.44, 0.27, 0.085, dark); if (n) pad(lean - 0.14, 1.46, 0.06, 0.25, 0.09, light)
-    } else if (n === 0) { // coral lamps
-      for (let i = 0; i < 9; i++) { const a = i * 0.698 + k.r() * 0.3, d = 0.34 + k.r() * 0.34, h = 0.75 + k.r() * 0.65; k.paint(0x3c2a36, bark).tube([[0, -0.08, 0], [Math.cos(a) * d * 0.75, h * 0.4, Math.sin(a) * d * 0.75], [Math.cos(a) * d, h * 0.85, Math.sin(a) * d], [Math.cos(a) * d * 0.45, h * 1.3, Math.sin(a) * d * 0.45]], [0.085, 0.06, 0.04, 0.002], 5)
-        if (!Kit.far) for (let j = 0; j < 3; j++) { const t = 0.35 + j * 0.2; k.lathe([[0.016, 0], [0.0006, 0.13]], 4, { at: [Math.cos(a) * d * (0.85 + t * 0.15), h * (0.3 + t * 0.6), Math.sin(a) * d * (0.85 + t * 0.15)], rot: [Math.sin(a) * 1.3, 0, -Math.cos(a) * 1.3] }) } if (i % 3 === 0) k.paint(c.leaf, { ...leaf, glow: -1 }).ball(0.1, 0.17, 0.1, { at: [Math.cos(a) * d * 0.5, h * 0.72, Math.sin(a) * d * 0.5], detail: 1, rough: 0.2 }) }
-    } else { // giant curled ferns
-      k.paint(0x33242f, bark).tube([[0, -0.08, 0], [0.02, 0.4, 0], [0, 1.0, 0]], [0.13, 0.085, 0.07], 7)
-      for (let i = 0; i < 9; i++) { const a = i * 0.698 + k.r() * 0.2, L = 0.62 + k.r() * 0.2, up = i % 2 ? 0.32 : 0.5; k.paint(i % 3 ? c.leaf : light, leaf).plate([[0, -0.05], [L * 0.35, -0.15], [L * 0.75, -0.12], [L, 0], [L * 0.75, 0.12], [L * 0.35, 0.15], [0, 0.05]], 0.03, { at: [0, 1.0, 0], rot: [0, a, 0], bend: (q) => { const x = q.x, fold = Math.abs(q.y) * -0.35; q.set(x * 0.95, up * Math.sin((x / L) * 2.3) + q.z + fold, -q.y) } }) }
-      k.paint(dark, { ...leaf, glow: -1 }).ball(0.14, 0.18, 0.14, { at: [0, 1.1, 0], detail: 1, rough: 0.1 })
+    const k = new Kit(`tree-${planet}-${n}`), far = Kit.far, seed = `tree-${planet}-${n}`, r = makeRng(seed), BIG = 6, seg = far ? 5 : 9
+    if (planet === 0) { // umbrella thorns, combed by one wind that never stopped
+      const lean = n ? 0.22 : -0.14, top = n ? 1.3 : 1.2
+      const tips = grow(k.paint(0x5a4636, bark), v3(0, -0.1, 0), v3(lean * 0.6, 1, 0.05), 0.047, {
+        seed, long: n ? [0.62, 0.42, 0.3, 0.2] : [0.5, 0.46, 0.32, 0.2], fork: [3, 3, 2], spread: [0.62, 0.6, 0.6], crooked: 0.34, flare: 0.045, shoots: { from: 1, n: 1 },
+        steer: (p, d, level) => { if (level) { d.y *= Math.max(0.1, Math.min(1, (top - p.y) * 3.2)); d.x += lean * 0.25; if (p.y > top) d.y -= 0.2 } },
+      }, BIG, far ? 2 : 3, seg), body = crown(v3(lean * 1.5, top - 0.14, 0), v3(0.78, 0.26, 0.78)), leaf = mixHex(c.leaf, 0x66753a, 0.45), dry = mixHex(c.leaf, 0xa08a50, 0.35)
+      tips.forEach((t, i) => { if (far && i % 2) return
+        for (let j = 0, m = far ? 2 : 6; j < m; j++) { const d = turn(t.way, t.r() * 6.28, 0.35 + t.r() * 0.9); d.y = d.y * 0.45 + 0.12; const s = (0.12 + t.r() * 0.06) * (far ? 1.9 : 1); sprig(k.paint(i % 5 ? leaf : dry, soft), 'feather', t.at, d, s, s * 0.95, t.r, { body, far, flat: 0.62, droop: 0.18 }) } })
+    } else if (n === 0) { // weeping trees: a crooked trunk, and long red strands that hang from every limb
+      const tips = grow(k.paint(0x46343a, bark), v3(0, -0.1, 0), v3(0.18, 1, -0.06), 0.06, { seed, long: [0.66, 0.42, 0.3, 0.17], fork: [3, 2, 2], spread: [0.6, 0.62, 0.7], crooked: 0.6, flare: 0.055, shoots: { from: 1, n: 1 }, steer: (p, d, level) => { if (level > 1) d.y -= 0.16; else if (level) d.y += 0.1 } }, BIG, far ? 2 : 3, seg)
+      const body = crown(v3(0.08, 1.0, 0), v3(0.66, 0.5, 0.66)), red = mixHex(c.leaf, 0x8a2a24, 0.35), pale = mixHex(c.leaf, 0xb06a48, 0.4)
+      tips.forEach((t, i) => { if (far && i % 2) return
+        for (let j = 0, m = far ? 2 : 4; j < m; j++) { const d = turn(v3(0, -1, 0), t.r() * 6.28, 0.12 + t.r() * 0.45), s = (0.24 + t.r() * 0.22) * (far ? 1.2 : 1); sprig(k.paint((i + j) % 4 ? red : pale, soft), 'vine', t.at, d, s, s * (far ? 0.95 : 0.7), t.r, { body, far, droop: 0.05 }) } })
+    } else { // tree ferns: a shaggy trunk, and a wheel of fronds that bend under their own weight
+      const top = grow(k.paint(0x3d2c30, bark), v3(0, -0.1, 0), v3(0.08, 1, 0.04), 0.07, { seed, long: [1.1], fork: [], spread: [], crooked: 0.2, flare: 0.05 }, BIG, 0, seg).at(-1)!.at, body = crown(top.clone().add(v3(0, -0.1, 0)), v3(0.75, 0.4, 0.75)), leaf = mixHex(c.leaf, 0x6a4430, 0.3), N = far ? 11 : 20
+      for (let i = 0; i < N; i++) {
+        const a = i * 2.4 + r() * 0.3, old = i / N, L = 0.62 + r() * 0.2, up = 1.15 - old * 1.25, pts = [top.clone()], p = top.clone(), m = far ? 3 : 6, W = 0.3 * (far ? 1.3 : 1)
+        for (let j = 1; j <= m; j++) { const t = j / m, e = up - t * (1.5 + old * 0.5); p.add(v3(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)).multiplyScalar(L / m)); pts.push(p.clone()) }
+        k.paint(old > 0.85 ? mixHex(leaf, 0x7a5a3a, 0.6) : leaf, soft).card('frond', pts, pts.map(() => W), v3(0, 1, 0).addScaledVector(v3(-Math.sin(a), 0, Math.cos(a)), (r() - 0.5) * 0.5), { light: body.light, deep: [0.45, 1], give: [0.05, 1] })
+      }
     }
     return k.done()
   })
+}
+/** A tree that died standing: bare limbs, most of the twigs long gone. */
+export function buildDead(biome: number): THREE.BufferGeometry {
+  const k = new Kit('dead-' + biome), far = Kit.far
+  grow(k.paint(biome ? 0x6a5660 : 0x84725e, bark), v3(0, -0.1, 0), v3(-0.1, 1, 0.06), 0.05, { seed: 'dead' + biome, long: [0.6, 0.4, 0.27, 0.17], fork: [3, 2, 2], spread: [0.5, 0.65, 0.75], crooked: 0.62, flare: 0.05, shoots: { from: 0, n: 1 }, steer: (_p, d) => { d.y += 0.07 } }, 6, far ? 2 : 3, far ? 5 : 9)
+  return k.done()
 }

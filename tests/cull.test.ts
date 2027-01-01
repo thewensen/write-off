@@ -31,7 +31,7 @@ test('every copy on screen is drawn, also between two updates of the lists', () 
     view.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
     for (let k = 0; k < 12; k++) {
       const world = new THREE.Sphere(cam.position.clone().addScaledVector(any(), 1 + rng() * 150), 0.2 + rng() * 4), local = new THREE.Sphere(world.center.clone().sub(center), world.radius)
-      if (view.intersectsSphere(world)) { on++; expect(sight.sees(local)).toBe(2) } else if (!sight.sees(local)) off++
+      if (view.intersectsSphere(world)) { on++; expect(sight.sees(local)).toBe(3) } else if (!sight.sees(local)) off++
     }
   }
   expect(on).toBeGreaterThan(1000); expect(off).toBeGreaterThan(5000)

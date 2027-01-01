@@ -3,6 +3,7 @@ import { v3, type V3 } from '../core/math'
 import { makeRng, type Rng } from '../core/rng'
 import type { Clay, Skinned } from './clay'
 import { carved, type Carved } from './carve'
+import { LEAF, type Leaf } from './leaves'
 import { METRES, SKIN, type Skin } from './skins'
 
 /** How a part is finished. `glow` over 0 lights up by itself; under 0 lets sunlight through, like a leaf. */
@@ -209,6 +210,37 @@ export class Kit {
     }
     return this
   }
+  /** What the wind does to each corner of a leaf, kept where other corners have their outline. */
+  private blown = new Map<number, [number, number, number]>()
+  /** How many corners come before the first leaf. Wood goes first, so that it alone can be given an outline. */
+  private wood = -1; private living = false
+  /**
+   * A living branch through points: round, with bark that runs along it. `big` is how many metres one unit will be.
+   * `flare` spreads the foot of a trunk into roots, in units.
+   */
+  limb(pts: V3[], rad: number[], seg: number, big = 1, flare = 0) {
+    this.living = true; const m = this.top, rings: { p: V3; n: V3 }[][] = [], along: number[] = []; let side = v3(), far = 0
+    pts.forEach((q, i) => {
+      const d = v3().subVectors(pts[Math.min(i + 1, pts.length - 1)], pts[Math.max(i - 1, 0)]).normalize(); if (i) far += q.distanceTo(pts[i - 1])
+      if (!i) side = Math.abs(d.y) < 0.9 ? v3(0, 1, 0).cross(d) : v3(1, 0, 0).cross(d)
+      side.addScaledVector(d, -side.dot(d)).normalize(); const up = v3().crossVectors(d, side), root = flare ? Math.exp(-Math.max(0, q.y) / flare) : 0; along.push(far * big / METRES.bark)
+      rings.push(Array.from({ length: seg + 1 }, (_, k) => { const a = (k % seg / seg) * 6.2832, n = v3().addScaledVector(side, Math.cos(a)).addScaledVector(up, Math.sin(a)), r = rad[i] * (1 + root * (0.75 + 0.7 * Math.sin(a * 3 + 1) + 0.3 * Math.sin(a * 5))); return { p: q.clone().addScaledVector(n, r), n } }))
+    })
+    const round = Math.max(1, Math.round((6.2832 * rad[0] * big) / METRES.bark)), ou = this.r(), ov = this.r(), put = (i: number, k: number) => { const { p, n } = rings[i][k], q = p.clone().applyMatrix4(m), d = n.clone().transformDirection(m), l = 0.82 + 0.18 * Math.min(1, i); this.pos.push(q.x, q.y, q.z); this.nor.push(d.x, d.y, d.z); this.col.push(this.c.r * l, this.c.g * l, this.c.b * l); this.uv.push((k / seg) * round + ou, along[i] + ov); this.fin.push(SKIN.bark, 0, this.f.rough, 0) }
+    for (let i = 0; i < rings.length - 1; i++) for (let k = 0; k < seg; k++) for (const [a, b] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]) put(i + a, k + b)
+    return this
+  }
+  /**
+   * A leaf, or a card with a sprig on it: a strip along points, `wide` at each, facing `face`. `light` is its shading direction, which for a card in a crown is
+   * the way out of the crown, so the whole crown is lit as one round thing. `deep` is how dark it is at the foot and the tip, `give` how much the wind moves those.
+   */
+  card(kind: Leaf, pts: V3[], wide: number[], face: V3, o: { light?: (p: V3) => V3; deep?: [number, number]; give?: [number, number]; tone?: [number, number]; through?: number } = {}) {
+    if (this.wood < 0) this.wood = this.pos.length / 3
+    const m = this.top, n = pts.length - 1, { deep = [0.5, 1], give = [0.2, 1], tone = [1, 1] } = o, when = this.r() * 2 - 1, whole = [0, 1, 3, 0, 3, 2], mix = (a: [number, number], t: number) => a[0] + (a[1] - a[0]) * t
+    const row = pts.map((q, i) => { const d = v3().subVectors(pts[Math.min(i + 1, n)], pts[Math.max(i - 1, 0)]).normalize(), s = v3().crossVectors(d, face).normalize(), out = v3().crossVectors(s, d); return [-1, 1].map((k) => ({ p: q.clone().addScaledVector(s, (k * wide[i]) / 2), d: o.light ? o.light(q).addScaledVector(out, 0.25) : out.clone().addScaledVector(s, k * 0.45), u: kind === 'blade' ? 0.5 + k * 0.5 : 0.5 + k * 0.49, v: 0.004 + (i / n) * 0.99, t: i / n })) })
+    for (let i = 0; i < n; i++) { const c = [...row[i], ...row[i + 1]]; for (const j of wide[i + 1] === 0 ? [0, 1, 3] : whole) { const { p, d, u, v, t } = c[j], q = p.clone().applyMatrix4(m), N = d.clone().transformDirection(m), l = mix(tone, t); this.blown.set(this.pos.length / 3, [mix(give, t), when, mix(deep, t) * 2 - 1]); this.pos.push(q.x, q.y, q.z); this.nor.push(N.x, N.y, N.z); this.col.push(Math.min(1, this.c.r * l), Math.min(1, this.c.g * l), Math.min(1, this.c.b * l)); this.uv.push(u, v); this.fin.push(8 + LEAF[kind], 0, 0.85, -(o.through ?? 0.45)) } }
+    return this
+  }
   /** A row of the same thing. */
   repeat(n: number, make: (i: number) => void) { for (let i = 0; i < n; i++) make(i); return this }
 
@@ -221,7 +253,9 @@ export class Kit {
     for (let i = 0; i < this.pos.length; i += 3) { const k = key(i), s = sum.get(k) ?? v3(); s.add(v3(this.nor[i], this.nor[i + 1], this.nor[i + 2])); sum.set(k, s); if (i % 3072 === 0) yield }
     for (const s of sum.values()) s.normalize()
     yield
-    return yield* pack(this.pos.length / 3, this.pos, this.nor, this.col, this.uv, this.fin, (i) => sum.get(key(i * 3))!)
+    const g = yield* pack(this.pos.length / 3, this.pos, this.nor, this.col, this.uv, this.fin, (i) => { const b = this.blown.get(i); return b ? v3(...b) : sum.get(key(i * 3))! })
+    if (this.living || this.wood >= 0) g.userData.wood = this.wood < 0 ? this.pos.length / 3 : this.wood // only what grows has this
+    return g
   }
 }
 /**
