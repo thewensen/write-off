@@ -15,7 +15,7 @@ export interface Body { parts: [THREE.BufferGeometry, number | Weigh][]; /** Hei
 /** Knee and ankle are lengths: hip to knee, knee to ankle. */
 export const JOINTS = { hip: 0.93, knee: 0.44, ankle: 0.41, waist: 1.0, neck: 0.468, side: 0.095 }
 /** Where the moving parts of a face hang, measured from the neck joint, and how far an eyelid goes up. */
-export const FACE = { jaw: [0, 0.16, -0.01], eye: [0, 0.207, -0.0885], brow: [0.033, 0.2285, -0.0985], lift: 0.0125 } as const
+export const FACE = { jaw: [0, 0.16, -0.01], eye: [0, 0.207, -0.0885], brow: [0.033, 0.2285, -0.0985], lift: 0.0085 } as const
 /** Where each bone sits when somebody just stands there. */
 export const rest = (neck: number): V3[] => { const { hip, knee, ankle, side, waist } = JOINTS, h = (f: readonly [number, number, number]) => v3(f[0], neck + f[1], f[2]), leg = (s: number) => [v3(s * side, hip, 0), v3(s * side, hip - knee, 0), v3(s * side, hip - knee - ankle, 0)]
   return [v3(0, waist, 0), v3(0, neck, 0), h(FACE.jaw), h(FACE.eye), v3(-FACE.brow[0], neck + FACE.brow[1], FACE.brow[2]), h(FACE.brow), ...leg(-1), ...leg(1), v3(0, waist, 0), v3(0, waist, 0)] }
@@ -41,12 +41,20 @@ export interface Looks {
   open?: number
   /** Leave out what a mask covers. */
   mask?: 'all' | 'half'
+  /** A hard life, 0 to 1: sunken cheeks, dark sockets, brows pulled down. */
+  hard?: number
+  /** Old cuts: each a line across the face, in the head's own measure. */
+  scars?: P3[][]
+  /** Days since the last shave, 0 to 1. */
+  stubble?: number
+  /** War paint: a colour, and where it goes. */
+  war?: [number, (x: number, y: number, z: number) => boolean]
 }
 const flesh = { skin: 'flesh', rough: 0.6, glow: -0.35 } as const, hairy = { skin: 'bark', rough: 0.9 } as const
 
 /** A head with a real skull under it: brow, sockets, cheekbones, a nose with wings, lips that part. `dress` adds hair and hats, in the head's own measure. */
 export function buildHead(name: string, neck: number, l: Looks, dress: (h: Kit) => void, fine = 1): Body['parts'] {
-  const h = new Kit(name + '-head'), jaw = l.jaw ?? 1, nose = l.nose ?? 1, full = l.full ?? 1, ridge = l.ridge ?? 1, age = l.age ?? 0, off = l.crooked ?? 0, out: Body['parts'] = [], put = (k: Kit, w: number | Weigh) => { if (k.size) out.push([k.done(), w]) }
+  const h = new Kit(name + '-head'), jaw = l.jaw ?? 1, nose = l.nose ?? 1, full = l.full ?? 1, ridge = l.ridge ?? 1, age = l.age ?? 0, off = l.crooked ?? 0, hard = l.hard ?? 0, out: Body['parts'] = [], put = (k: Kit, w: number | Weigh) => { if (k.size) out.push([k.done(), w]) }
   const at = { at: [0, neck, 0] as P3 }
   const c = new Clay(0.0078 * fine)
   c.ball([0, 0.236, 0.014], [0.0745, 0.084, 0.094]).ball([0, 0.172, -0.016], [0.0585, 0.078, 0.074], { k: 0.03 })
@@ -62,6 +70,8 @@ export function buildHead(name: string, neck: number, l: Looks, dress: (h: Kit) 
       .ball([0, 0.1165, -0.0925], [0.016, 0.005, 0.008], { k: 0.01, cut: true })
     if (age) c.limb([[0.019, 0.17, -0.099], [0.032, 0.15, -0.088], [0.036, 0.133, -0.074]], 0.0032 + 0.001 * age, { k: 0.006, cut: true, both: true }).limb([[0.02, 0.1935, -0.0955], [0.036, 0.1895, -0.0885]], 0.003, { k: 0.005, cut: true, both: true }).ball([0.042, 0.142, -0.052], [0.016, 0.018, 0.02], { k: 0.014, both: true })
   }
+  if (hard && l.mask !== 'half') c.ball([0.056, 0.141, -0.066], [0.016, 0.027 * hard + 0.004, 0.022], { k: 0.022, cut: true, both: true }).ball([0.05, 0.1835, -0.066], [0.017, 0.0095, 0.018], { k: 0.012, both: true }).ball([0.037 * jaw, 0.112, -0.028], [0.0165, 0.017, 0.036], { k: 0.016, both: true }).limb([[0.0, 0.2275, -0.1], [0.026, 0.226, -0.1005], [0.05, 0.2285, -0.078]], [0.0075 * hard, 0.0085 * hard, 0.004], { k: 0.008, both: true }).limb([[0.0045, 0.228, -0.108], [0.005, 0.245, -0.106]], 0.0022, { k: 0.004, cut: true, both: true })
+  for (const s of l.scars ?? []) c.limb(s, 0.0026, { k: 0.004, cut: true })
   if (l.mask !== 'all') c.limb([[0.0735, 0.158, 0.0], [0.083, 0.178, 0.013], [0.084, 0.204, 0.016], [0.077, 0.208, 0.001]], [0.0055, 0.0068, 0.0075, 0.0055], { k: 0.007, both: true })
   const lip = v3(((l.lips >> 16) & 255) / 255, ((l.lips >> 8) & 255) / 255, (l.lips & 255) / 255)
   h.paint(l.skin, flesh).group(at, () => h.clay(c, { tint: (q, n, col) => {
@@ -69,17 +79,32 @@ export function buildHead(name: string, neck: number, l: Looks, dress: (h: Kit) 
       const d = Math.abs(q.y - 0.1355 - q.x * q.x * 2), w = 1 - Math.abs(q.x) / 0.0345, near = smooth(0.0135 * full, 0.0105 * full, d) * smooth(0, 0.25, w); col.lerp(col.clone().setRGB(lip.x ** 2.2, lip.y ** 2.2, lip.z ** 2.2), near * 0.8); col.multiplyScalar(1 - 0.8 * smooth(0.0042, 0.0016, d) * smooth(0, 0.15, w)) }
     const rosy = smooth(0.03, 0.005, Math.hypot(q.x - Math.sign(q.x) * 0.047, q.y - 0.172, (q.z + 0.07) * 0.6)) + smooth(0.026, 0.006, Math.hypot(q.x - off, q.y - 0.171, q.z + 0.118)); col.r *= 1 + rosy * 0.14; col.g *= 1 - rosy * 0.1; col.b *= 1 - rosy * 0.08
     if (n.y < -0.35 && q.y < 0.12) col.multiplyScalar(0.8)
+    if (hard && q.z < 0) { const e = Math.hypot(Math.abs(q.x) - 0.0325, (q.y - 0.203) * 1.25); col.multiplyScalar(1 - 0.5 * hard * smooth(0.031, 0.014, e)); const m = Math.sin(q.x * 83 + q.y * 41) + Math.sin(q.y * 97 - q.x * 29 + 2); col.multiplyScalar(1 - 0.26 * hard * smooth(0.5, 1.1, m)) }
+    if (l.war && l.war[1](q.x, q.y, q.z)) col.lerp(col.clone().setHex(l.war[0]), 0.82)
+    if (l.stubble && q.y < 0.158 && q.y > 0.085 && q.z < 0.015) { const k = l.stubble * smooth(0.158, 0.145, q.y) * smooth(0.085, 0.1, q.y) * 0.62; col.r *= 1 - k; col.g *= 1 - k * 0.92; col.b *= 1 - k * 0.8 }
+    for (const s of l.scars ?? []) { let d = 1; for (let i = 0; i < s.length - 1; i++) { const a = v3(...s[i]), b = v3(...s[i + 1]), ab = b.clone().sub(a), t = Math.max(0, Math.min(1, v3(q.x, q.y, q.z).sub(a).dot(ab) / ab.lengthSq())); d = Math.min(d, a.addScaledVector(ab, t).distanceTo(v3(q.x, q.y, q.z))) } const k = smooth(0.0085, 0.003, d); col.r += (0.36 - col.r) * k * 0.75; col.g += (0.09 - col.g) * k * 0.75; col.b += (0.07 - col.b) * k * 0.75 }
   } }))
   if (l.mask !== 'all') put(h, up(faceWeigh, neck)); else put(h, B.head)
+  if (hard && !l.mask && !Kit.far) { // pen lines that follow the skin: creases, hollows, and every scar with its stitches
+    const ln = new Kit(name + '-lines'), on = (x: number, y: number, lift = 0.0004): P3 => { let z = -0.15; while (z < 0 && c.at(x, y, z) > lift) z += 0.0012; return [x, y, z] }
+    const draw = (p: [number, number][], r: number) => { const q: P3[] = []; for (let i = 0; i < p.length - 1; i++) for (let j = 0; j < 4; j++) { const t = j / 4; q.push(on(p[i][0] + (p[i + 1][0] - p[i][0]) * t, p[i][1] + (p[i + 1][1] - p[i][1]) * t)) } q.push(on(...p[p.length - 1])); ln.tube(q, q.map((_, i) => 0.0003 + r * Math.sin(((i + 0.6) / q.length) * 3.1)), 4) }
+    ln.group(at, () => {
+      ln.paint(0x1a0e0b, { rough: 1 })
+      for (const s of [-1, 1]) { draw([[s * 0.0205, 0.172], [s * 0.031, 0.152], [s * 0.034, 0.134]], 0.0013); draw([[s * 0.016, 0.1945], [s * 0.033, 0.1885], [s * 0.049, 0.194]], 0.001); draw([[s * 0.005, 0.226], [s * 0.0065, 0.243]], 0.0012); for (let i = 0; i < 3; i++) draw([[s * (0.05 + i * 0.004), 0.168 - i * 0.009], [s * (0.04 + i * 0.004), 0.146 - i * 0.009]], 0.0009); draw([[s * 0.0315, 0.1335], [s * 0.034, 0.121]], 0.001) }
+      if (age > 0.5) for (let i = 0; i < 3; i++) draw([[-0.036 + i * 0.006, 0.252 + i * 0.0085], [0.002, 0.2495 + i * 0.0085], [0.034 - i * 0.004, 0.2525 + i * 0.0085]], 0.001)
+      draw([[-0.012, 0.1185], [0.011, 0.118]], 0.0012)
+      for (const sc of l.scars ?? []) { ln.paint(0x6e2018, { rough: 0.6 }); draw(sc.map((q) => [q[0], q[1]]), 0.0024); ln.paint(0x160b0a, { rough: 1 }); for (let i = 0; i < sc.length - 1; i++) for (const t of [0.2, 0.5, 0.8]) { const x = sc[i][0] + (sc[i + 1][0] - sc[i][0]) * t, y = sc[i][1] + (sc[i + 1][1] - sc[i][1]) * t, dx = sc[i + 1][0] - sc[i][0], dy = sc[i + 1][1] - sc[i][1], n = Math.hypot(dx, dy); if (Math.hypot(Math.abs(x) - 0.0325, y - 0.2055) > 0.016) draw([[x - (dy / n) * 0.006, y + (dx / n) * 0.006], [x + (dy / n) * 0.006, y - (dx / n) * 0.006]], 0.0009) } }
+    }); put(ln, up(faceWeigh, neck))
+  }
   const d = new Kit(name + '-dress'); d.group(at, () => dress(d)); put(d, B.head)
   if (!l.mask) {
     const e = new Kit(name + '-eyes'), lids = new Kit(name + '-lids'), open = l.open ?? 1
-    e.group(at, () => { for (const s of [-1, 1]) e.paint(0xf4ead8, { rough: 0.25 }).ball(0.0142, 0.0098 * open, 0.0095, { at: [s * 0.0325, 0.2055, -0.0865], detail: 2 }).paint(l.eye, { rough: 0.2, glow: 0.05 }).ball(0.0066, 0.0066, 0.003, { at: [s * 0.0318, 0.206, -0.0947], detail: 1 }).paint(0x0c0808, { rough: 0.15 }).ball(0.0034, 0.0036, 0.002, { at: [s * 0.0318, 0.206, -0.0973], detail: 1 }).paint(0xffffff, { glow: 0.6 }).ball(0.0013, 0.0013, 0.001, { at: [s * 0.0318 - 0.0022, 0.2084, -0.0985], detail: 0 })
+    e.group(at, () => { for (const s of [-1, 1]) e.paint(hard ? 0xd8c0a0 : 0xf4ead8, { rough: 0.25 }).ball(0.0142, 0.0098 * open, 0.0095 - 0.002 * hard, { at: [s * 0.0325, 0.2055, -0.0865], detail: 2 }).paint(l.eye, { rough: 0.2, glow: 0.05 }).ball(0.0066, 0.0066, 0.003, { at: [s * 0.0318, 0.206, -0.0947], detail: 1 }).paint(0x0c0808, { rough: 0.15 }).ball(0.0034, 0.0036, 0.002, { at: [s * 0.0318, 0.206, -0.0973], detail: 1 }).paint(0xffffff, { glow: 0.6 }).ball(0.0013, 0.0013, 0.001, { at: [s * 0.0318 - 0.0022, 0.2084, -0.0985], detail: 0 })
       e.paint(0x1c1012, { rough: 0.9 }); for (const s of [-1, 1]) e.tube([[s * 0.018, 0.2075, -0.0915], [s * 0.0265, 0.2145 + 0.002 * open, -0.0955], [s * 0.038, 0.2145 + 0.0015 * open, -0.0935], [s * 0.0475, 0.2065, -0.0835]], [0.0009, 0.0019, 0.0021, 0.001], 5) })
-    lids.paint(l.skin, flesh); for (const s of [-1, 1]) lids.ball(0.0158, 0.0098 * open, 0.0105, { at: [s * 0.0325, neck + FACE.eye[1] + 0.001, -0.0865], detail: 2 })
+    lids.paint(l.skin, flesh); for (const s of [-1, 1]) lids.ball(0.0158, 0.0098 * open + 0.0012 * hard, 0.0112, { at: [s * 0.0325, neck + FACE.eye[1] + 0.001, -0.0865], detail: 2 })
     put(e, B.head); put(lids, B.lids)
   }
-  if (!l.mask) for (const s of [-1, 1]) { const b = new Kit(name + '-brow' + s); b.paint(l.brow, hairy).tube([[s * 0.014, neck + 0.2265, -0.1035], [s * 0.03, neck + 0.2345, -0.1035], [s * 0.05, neck + 0.2285, -0.082]], [0.0042 * ridge, 0.0052 * ridge, 0.0022], 6); put(b, s < 0 ? B.left : B.right) }
+  if (!l.mask) for (const s of [-1, 1]) { const b = new Kit(name + '-brow' + s); b.paint(l.brow, hairy).tube([[s * 0.012, neck + 0.2265 - hard * 0.0055, -0.1035 - hard * 0.006], [s * 0.03, neck + 0.2345 - hard * 0.0075, -0.1035 - hard * 0.004], [s * 0.052, neck + 0.2285 + hard * 0.0055, -0.082 - hard * 0.003]], [0.0042 * ridge, 0.0052 * ridge, 0.0022], 6); put(b, s < 0 ? B.left : B.right) }
   return out
 }
 /** Hair in locks that run back from the forehead. */
@@ -94,7 +119,7 @@ export function hand(k: Kit, palm: { at: P3; half: P3; rot: P3 }, fingers: P3[][
   return k.clay(c)
 }
 
-const dust = v3(0.62, 0.45, 0.26)
+const dust = v3(0.2, 0.125, 0.068)
 /** Dirt that has climbed up from the ground. */
 export const grime = (from: number, to: number, much = 0.5) => (q: V3, _n: V3, c: THREE.Color) => { const k = smooth(to, from, q.y + Math.sin(q.x * 31 + q.z * 23) * 0.03) * much; c.r += (dust.x - c.r) * k; c.g += (dust.y - c.g) * k; c.b += (dust.z - c.b) * k }
 
@@ -106,7 +131,7 @@ export function trousers(k: Kit, w = 1, fine = 1, tucked = true) {
     .limb([[s, knee + 0.02, -0.002], [s + 0.002, 0.35, 0.014], [s, end, 0.006]], [0.068 * w, 0.071 * w, (tucked ? 0.062 : 0.07) * w], { k: 0.03, both }).ball([s, knee + 0.008, -0.03], [0.05 * w, 0.055, 0.045], { k: 0.03, both })
     .block([s + 0.082 * w, 0.68, 0.0], [0.022, 0.068, 0.055], { k: 0.012, round: 0.012, both, rot: [0, 0, 0.03] }).block([s + 0.09 * w, 0.737, 0.0], [0.022, 0.018, 0.058], { k: 0.006, round: 0.008, both })
   for (const q of [-s, s]) c.fold(bunch(v3(q, knee - 0.01, 0.02), v3(0, 1, 0.1), 0.15, 0.052, 0.011)).fold(bunch(v3(q, end + 0.05, 0), v3(0.1, 1, 0), 0.12, 0.045, 0.011)).fold(bunch(v3(q * 0.7, 0.86, -0.05), v3(q * 6, 1, 0), 0.13, 0.05, 0.008))
-  return k.clay(c, { tint: grime(0.1, 0.62, 0.55) })
+  return k.clay(c, { tint: grime(0.06, 0.66, 0.62) })
 }
 /** Boots with a toe cap, a heel, a sole with tread and laces. */
 export function boots(k: Kit, leather: number, sole: number, lace: number, high = 0.27, fine = 1) {

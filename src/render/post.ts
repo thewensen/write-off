@@ -150,9 +150,9 @@ export class Post {
           c = gl_FragColor.rgb;
           float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));
           c = pow(max(c * GAIN + LIFT * (1.0 - c), 0.0), GAMMA);
-          c = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.24 - 0.16 * smoothstep(0.5, 1.0, grey)), 0.0);
+          c = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.02 - 0.14 * smoothstep(0.5, 1.0, grey)), 0.0);
           vec2 mid = vUv - 0.5;
-          c *= 1.0 - 0.42 * smoothstep(0.16, 0.75, dot(mid, mid) * 1.5); // darker corners pull the eye to the middle
+          c *= 1.0 - 0.52 * smoothstep(0.14, 0.75, dot(mid, mid) * 1.5); // darker corners pull the eye to the middle
           gl_FragColor.rgb = c;
         #endif
         #include <colorspace_fragment>
@@ -179,8 +179,8 @@ export class Post {
     this.rays = rays; if (!ao) { this.shade.target!.dispose(); this.soften.target!.dispose() } if (!rays) this.shafts.target!.dispose() // what is switched off takes no room
     const f = this.finish.material
     this.define(f, 'SHAFTS', rays ? '0.42' : null) // fixed by the setting: switching it with the view would stutter
-    this.define(f, 'GRADE', grade ? '' : null); this.define(f, 'LIFT', 'vec3(0.004, 0.006, 0.016)'); this.define(f, 'GAIN', 'vec3(1.14, 1.07, 1.06)'); this.define(f, 'GAMMA', 'vec3(1.16, 1.18, 1.16)')
-    this.renderer.toneMapping = grade ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; this.renderer.toneMappingExposure = 0.88
+    this.define(f, 'GRADE', grade ? '' : null); this.define(f, 'LIFT', 'vec3(0.006, 0.005, 0.009)'); this.define(f, 'GAIN', 'vec3(1.17, 1.13, 1.1)'); this.define(f, 'GAMMA', 'vec3(1.27, 1.28, 1.27)')
+    this.renderer.toneMapping = grade ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; this.renderer.toneMappingExposure = 1.0
     this.define(this.finish.material, 'BLUR', blur ? [0, 5, 9][blur] : null)
     this.define(this.shafts.material, 'STEPS', rays > 1 ? 24 : 14); this.define(this.shafts.material, 'FADE', rays > 1 ? '0.965' : '0.94')
   }

@@ -149,7 +149,7 @@ class PlanetView {
         pos.push(p.x, p.y, p.z)
         const h = p.length() - planet.def.radius, up = p.clone().normalize()
         planet.ground(up, n)
-        this.tint(h, n.dot(up), color); if (h > planet.def.sea + 0.4) { let road = 9; planet.track.find(up.clone().multiplyScalar(planet.def.radius), 9, (_w, d) => { road = Math.min(road, d) }); color.lerp(this.mix.set(planet.def.biome ? 0x9a5a92 : 0xa39a4a), 0.6 * smooth(0.3, 0.75, green(up)) * smooth(0.74, 0.9, n.dot(up)) * smooth(3, 8, road)) }
+        this.tint(h, n.dot(up), color); if (h > planet.def.sea + 0.4) { let road = 9; planet.track.find(up.clone().multiplyScalar(planet.def.radius), 9, (_w, d) => { road = Math.min(road, d) }); color.lerp(this.mix.set(planet.def.biome ? 0x5c3c44 : 0x77694a), 0.6 * smooth(0.3, 0.75, green(up)) * smooth(0.74, 0.9, n.dot(up)) * smooth(3, 8, road)) }
         const g = 0.95 + 0.1 * Math.abs(Math.sin((i0 + i) * 12.98 + (j0 + j) * 78.23 + f))
         col.push(color.r * g, color.g * g, color.b * g)
       }

@@ -40,7 +40,7 @@ const faceOf = (b: THREE.Object3D[], lift: number = FACE.lift) => new Face({ jaw
 const turned = new THREE.Matrix4()
 export class GruntView implements FoeView {
   readonly root = new THREE.Group()
-  private skin = inked({ uFill: { value: 1.8 } })
+  private skin = inked({ uFill: { value: 3.0 } })
   private rig: Rig; private legs: Legs; private face: Face
   private glow: THREE.Mesh; private door: THREE.Mesh | null = null
   private make: (far: boolean) => THREE.BufferGeometry; private close = false
@@ -80,7 +80,7 @@ export class GruntView implements FoeView {
     this.root.position.copy(pos).add(center)
     const back = v3().copy(g.facing).negate(), x = v3().crossVectors(g.up, back)
     this.root.quaternion.setFromRotationMatrix(turned.makeBasis(x, g.up, back))
-    const turn = this.root.quaternion.clone(), inv = turn.clone().invert(), vel = flatten(g.vel.clone(), g.up), c = g.crouch, speed = vel.length(), go = clamp(speed / 4.5, 0, 1)
+    const turn = this.root.quaternion.clone(), inv = turn.clone().invert(), vel = flatten(g.vel.clone(), g.up), c = 0.13 + g.crouch * 0.87, speed = vel.length(), go = clamp(speed / 4.5, 0, 1)
     this.age += dt; this.kick *= Math.exp(-11 * dt); this.shout = Math.max(0, this.shout - dt)
     // Leaning: into the push when it sets off, back when it stops, and into turns.
     if (dt > 0) {
@@ -93,9 +93,10 @@ export class GruntView implements FoeView {
     if (g.alive) L.update(pos, g.up, turn, inv, vel, c, g.grounded, this.land, dt, sag)
     const pump = Math.sin(L.beat * 6.283) * go, bounce = Math.abs(Math.sin(L.beat * 6.283 + 0.6)) * 0.035 * go
     torso.position.set(L.shift * 0.8 + sway * 0.02, L.hip + 0.07 + bounce + breath * 0.004, 0)
-    torso.rotation.set(-0.06 + run.z * 0.15 - c * 0.3 + clamp(this.push.z * 0.014, -0.22, 0.22) + bend + this.kick * 0.11 + breath * 0.008, -0.32 + pump * 0.13 + twist, clamp(-this.push.x * 0.012, -0.18, 0.18) - run.x * 0.07 + this.veer * 0.035 - L.roll + tip - sway * 0.03)
+    torso.rotation.set(-0.12 + run.z * 0.15 - c * 0.3 + clamp(this.push.z * 0.014, -0.22, 0.22) + bend + this.kick * 0.11 + breath * 0.008, -0.32 + pump * 0.13 + twist, clamp(-this.push.x * 0.012, -0.18, 0.18) - run.x * 0.07 + this.veer * 0.035 - L.roll + tip - sway * 0.03)
     // The head keeps level and looks where it wants to, whatever the body does.
     head.rotation.set(-torso.rotation.x * 0.75 + snap + Math.sin(this.age * 0.9) * 0.02, 0.32 - pump * 0.1 - twist * 0.6 + Math.sin(this.age * 0.7) * 0.22 * (g.awake ? 0.25 : 1.6) + Math.sin(this.age * 0.31) * 0.2 * (g.awake ? 0 : 1), -torso.rotation.z * 0.7 + Math.sin(this.age * 1.3) * 0.03)
+    head.position.z = -0.028
     gun.rotation.x = -0.03 + this.kick * 0.09 + breath * 0.01; gun.position.z = HELD[2] + this.kick * 0.035
     gun.scale.setScalar(g.armed ? 1 : 0); chest.scale.setScalar(g.plate ? 1 : 0)
     this.pop = Math.min(1, this.pop + dt * 4)
@@ -137,8 +138,8 @@ export class PersonView {
   private pos = v3(); private vel = v3(); private fresh = true; private yaw = 0; private nod = 0; private tilt = Math.random() * 9
   constructor(who: string, private land: Ground) {
     const k = 'person-' + who, make = (far: boolean) => keep(k, far, () => buildPerson(who)), body = make(true), neck = necks.get(k)!
-    this.make = make; this.rig = new Rig(body, inked({ uFill: { value: 1.25 } }), PARENTS.slice(0, 12), rest(neck).slice(0, 12), 1.5, 0.95)
-    this.legs = legsOf(this.rig.bones); this.face = faceOf(this.rig.bones, who === 'dez' ? 0.02 : 0.0155); this.neck = neck - JOINTS.waist; this.mesh.add(this.rig.mesh)
+    this.make = make; this.rig = new Rig(body, inked({ uFill: { value: 1.7 } }), PARENTS.slice(0, 12), rest(neck).slice(0, 12), 1.5, 0.95)
+    this.legs = legsOf(this.rig.bones); this.face = faceOf(this.rig.bones, who === 'dez' ? 0.0098 : 0.0078); this.neck = neck - JOINTS.waist; this.mesh.add(this.rig.mesh)
   }
   dispose() { this.rig.dispose() }
   /** `root` stands at the feet, `pos` is the same place on the planet. `eye` is who they look at. */

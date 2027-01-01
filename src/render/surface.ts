@@ -83,8 +83,15 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
       vec4 sheet = texture(uSkins, vec3(vAt, floor(vFin.x + 0.5)));
       thin = max(0.0, -vFin.w); vec2 hatchAt = vAt * 2.0;
       diffuseColor.rgb *= mix(1.0, 0.45 + sheet.r, uNoise);
+      { // nothing here is new: rust on metal, soot and mud on cloth and wood, and paint that has seen too much sun
+        float what = floor(vFin.x + 0.5), made = (what < 0.5 || what == 2.0 || what == 3.0) ? 1.0 : 0.0;
+        float run = texture(uSkins, vec3(vAt * vec2(0.9, 0.55) + 0.17, 7.0)).r, blot = texture(uSkins, vec3(vAt.yx * 0.31 + 0.4, 0.0)).r;
+        float old = smoothstep(0.49, 0.55, run * 0.55 + blot * 0.45) * made * uNoise * (1.0 - clamp(vFin.w * 3.0, 0.0, 1.0));
+        diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 0.84);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vFin.y > 0.1 ? mix(vec3(0.16, 0.055, 0.02), vec3(0.07, 0.03, 0.018), sheet.r) : diffuseColor.rgb * vec3(0.5, 0.43, 0.36), old * (vFin.y > 0.1 ? 0.78 : 0.7));
+      }
       inkHere = sheet.a * uNoise;
-      diffuseColor.rgb *= 1.0 - inkHere * 0.88;`)
+      diffuseColor.rgb *= 1.0 - inkHere * 0.92;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vFin.z + (0.55 - sheet.r) * 0.5 * uRough + inkHere * 0.3, 0.1, 1.0);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFin.y * (1.0 - inkHere);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>

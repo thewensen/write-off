@@ -17,7 +17,7 @@ const PUFF = /* glsl */ `
   vec4 cloud(vec3 p, float dusk) { // colour, and how much of it
     vec3 w = pow(abs(normalize(p)), vec3(6.0)); w /= w.x + w.y + w.z;
     float n = lumps(p, w), lit = lumps(p + uSun * 26.0, w);
-    return vec4(mix(mix(uSky, uAirRose, dusk) * 0.72, vec3(1.25, 1.18, 1.05) * mix(vec3(1.0), vec3(1.0, 0.72, 0.5), dusk), 0.25 + 0.4 * smoothstep(-0.012, -0.004, n - lit) + 0.35 * smoothstep(0.02, 0.028, n - lit)), smoothstep(0.56, 0.585, n));
+    return vec4(mix(mix(uSky, uAirRose, dusk) * 0.5, vec3(0.86, 0.76, 0.62) * mix(vec3(1.0), vec3(1.0, 0.72, 0.5), dusk), 0.25 + 0.4 * smoothstep(-0.012, -0.004, n - lit) + 0.35 * smoothstep(0.02, 0.028, n - lit)), smoothstep(0.56, 0.585, n));
   }`
 const FRAG = /* glsl */ `
   varying vec3 vDir;
@@ -94,7 +94,7 @@ export class Sky {
     const c = planet.def.colors
     this.haze.set(c.sky); this.u.uSky.value.copy(this.haze)
     const deep = this.u.uDeep.value.copy(this.haze)
-    deep.setRGB(deep.r ** 2.1 * 0.95, deep.g ** 1.8 * 0.95, deep.b ** 1.35)
+    deep.setRGB(deep.r ** 2.1 * 0.95, deep.g ** 1.8 * 0.95, deep.b ** 1.35); if (c.deep !== undefined) deep.set(c.deep)
     this.haze.lerp(this.space, out); deep.lerp(this.space, Math.min(1, out * 1.7))
     this.u.uOut.value = out; this.u.uShell.value = planet.def.radius + CLOUDS
   }

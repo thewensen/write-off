@@ -17,6 +17,7 @@ const show = (name: string, turn = 0.6, zoom = 1, high = 0.35, lift = 0) => {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0xd9b36c })); floor.rotation.x = -Math.PI / 2; floor.position.y = b.min.y; floor.receiveShadow = true
   const sun = new THREE.DirectionalLight(0xffe2b8, 3.4); sun.position.set(-size, size * 1.1, -size * 0.8).add(mid); sun.target.position.copy(mid); sun.castShadow = true; sun.shadow.mapSize.setScalar(2048); sun.shadow.normalBias = size * 0.004
   Object.assign(sun.shadow.camera, { left: -size, right: size, top: size, bottom: -size, near: 0.01, far: size * 5 })
+  if (q.has('flat')) { scene.background = new THREE.Color(0x00ff00); floor.visible = false } // for cutting out
   scene.add(model, floor, sun, sun.target, new THREE.HemisphereLight(0xc8e4ea, 0x8a6a48, 1.6))
   const d = (size * 1.25) / zoom; mid.y += lift; cam.position.set(-Math.sin(turn) * Math.cos(high) * d, Math.sin(high) * d, -Math.cos(turn) * Math.cos(high) * d).add(mid); cam.lookAt(mid)
   r.render(scene, cam)
