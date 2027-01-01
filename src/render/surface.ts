@@ -27,6 +27,8 @@ export const surf = {
   uScreen: { value: new THREE.Vector2(1, 1) },
   /** What is left of a planet that is being deleted: a ball, its middle as the camera sees it. */
   uEdge: { value: new THREE.Vector4(0, 0, 0, 1e9) },
+  /** The room that planet takes up, the same way. Nothing outside it is cut: not the sky's traffic, and not the next planet. */
+  uDoomed: { value: new THREE.Vector4(0, 0, 0, 0) },
 }
 export const INK = 0x120d16
 /** Cutting a planet up costs every pixel, so the materials only learn how while one is being deleted. */
@@ -35,10 +37,10 @@ export function cutWorld(on: boolean) { if (on === cutting) return; cutting = on
 const only = (code: string) => (cutting ? code : '')
 
 const HEAD = /* glsl */ `
-  uniform highp sampler2DArray uSkins; uniform float uNoise, uNormal, uRough, uThin, uToon, uTime, uBand; uniform vec4 uEdge; uniform vec3 uBounce, uUp;
+  uniform highp sampler2DArray uSkins; uniform float uNoise, uNormal, uRough, uThin, uToon, uTime, uBand; uniform vec4 uEdge, uDoomed; uniform vec3 uBounce, uUp;
   float inkHere = 0.0, thin = 0.0, rim = 0.0;
   // Beyond the edge there is nothing. Just inside it, the paper is burning.
-  void cut(vec3 eye, vec3 grain) { float d = uEdge.w - length(eye - uEdge.xyz) + sin(grain.x * 1.9) * sin(grain.y * 2.3 + 1.0) * sin(grain.z * 2.1 + uTime * 2.0) * 1.1; if (d < 0.0) discard; rim = uEdge.w > 1e6 ? 0.0 : 1.0 - smoothstep(0.0, 3.2, d); }
+  void cut(vec3 eye, vec3 grain) { if (length(eye - uDoomed.xyz) > uDoomed.w) return; float d = uEdge.w - length(eye - uEdge.xyz) + sin(grain.x * 1.9) * sin(grain.y * 2.3 + 1.0) * sin(grain.z * 2.1 + uTime * 2.0) * 1.1; if (d < 0.0) discard; rim = uEdge.w > 1e6 ? 0.0 : 1.0 - smoothstep(0.0, 3.2, d); }
 `
 /** After the lights: turn smooth shading into a comic page. Flat bands only: shade is a colour here, never rows of lines. `dark` and `light` are where the bands change. */
 const toon = (dark: number, light: number | string) => /* glsl */ `#include <lights_fragment_end>
@@ -64,8 +66,8 @@ const toon = (dark: number, light: number | string) => /* glsl */ `#include <lig
   #endif`
 
 type Values = Record<string, THREE.IUniform>
-/** The one material every made thing wears. `uFlash` lights it up white, `uFill` lifts its shadows so that people stand out. Colour, sheet and finish come from the model itself (see art/kit.ts). */
-export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParameters = {}) {
+/** The one material every made thing wears. `uFlash` lights it up white, `uFill` lifts its shadows so that people stand out. Colour, sheet and finish come from the model itself (see art/kit.ts). `whole` is for what no deleted planet can take with it: your ship. */
+export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParameters = {}, whole = false) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...extra }), mine: Values = { uFlash: { value: 0 }, uFill: { value: 1 }, ...own }
   m.userData.own = mine
   m.onBeforeCompile = (s) => {
@@ -76,7 +78,7 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec2 vAt; varying vec4 vFin; uniform float uFlash, uFill;${HEAD}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-      ${only('cut(-vViewPosition, vViewPosition);')}
+      ${whole ? '' : only('cut(-vViewPosition, vViewPosition);')}
       vec4 sheet = texture(uSkins, vec3(vAt, floor(vFin.x + 0.5)));
       thin = max(0.0, -vFin.w);
       diffuseColor.rgb *= mix(1.0, 0.45 + sheet.r, uNoise);
@@ -102,16 +104,16 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * max(0.0, vFin.w) * 2.2 + vec3(1.0, 0.95, 0.85) * uFlash + vec3(3.0, 0.9, 0.2) * rim;')
       .replace('#include <lights_fragment_end>', toon(0.05, 0.36) + '\nreflectedLight.indirectDiffuse *= uFill;')
   }
-  m.customProgramCacheKey = () => 'inked' + cutting; all.add(m); m.addEventListener('dispose', () => all.delete(m))
+  m.customProgramCacheKey = () => 'inked' + (cutting && !whole); all.add(m); m.addEventListener('dispose', () => all.delete(m))
   return m
 }
 
 /** The outline: the same shape again, a few pixels fatter, inside out and black. */
-export const outline = (() => {
+const line = (whole = false) => {
   const m = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide })
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, air, { uLine: surf.uLine, uScreen: surf.uScreen, uEdge: surf.uEdge })
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vEye; uniform vec4 uEdge;').replace('#include <color_fragment>', '#include <color_fragment>\n' + only('if (length(vEye - uEdge.xyz) > uEdge.w) discard;'))
+    Object.assign(s.uniforms, air, { uLine: surf.uLine, uScreen: surf.uScreen, uEdge: surf.uEdge, uDoomed: surf.uDoomed })
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vEye; uniform vec4 uEdge, uDoomed;').replace('#include <color_fragment>', '#include <color_fragment>\n' + (whole ? '' : only('if (length(vEye - uDoomed.xyz) < uDoomed.w && length(vEye - uEdge.xyz) > uEdge.w) discard;')))
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aOut; uniform float uLine; uniform vec2 uScreen; varying vec3 vEye;')
       .replace('#include <project_vertex>', `#include <project_vertex>
       vEye = mvPosition.xyz;
@@ -129,13 +131,14 @@ export const outline = (() => {
         gl_Position.xy += dir / max(length(dir), 1e-5) * wide * 2.0 / uScreen * gl_Position.w;
       }`)
   }
-  m.customProgramCacheKey = () => 'line' + cutting; all.add(m)
+  m.customProgramCacheKey = () => 'line' + (cutting && !whole); all.add(m)
   return m
-})()
+}
+export const outline = line(), outlineWhole = line(true)
 /** Adds the outline to a mesh. It stays out of reflections and shadows. */
-export function ink<T extends THREE.Mesh>(mesh: T, shadow = true): T {
+export function ink<T extends THREE.Mesh>(mesh: T, shadow = true, pen = outline): T {
   mesh.castShadow = mesh.receiveShadow = shadow; letGo(mesh.geometry)
-  const l = mesh instanceof THREE.InstancedMesh ? new THREE.InstancedMesh(mesh.geometry, outline, 0) : mesh instanceof THREE.SkinnedMesh ? new THREE.SkinnedMesh(mesh.geometry, outline) : new THREE.Mesh(mesh.geometry, outline)
+  const l = mesh instanceof THREE.InstancedMesh ? new THREE.InstancedMesh(mesh.geometry, pen, 0) : mesh instanceof THREE.SkinnedMesh ? new THREE.SkinnedMesh(mesh.geometry, pen) : new THREE.Mesh(mesh.geometry, pen)
   if (l instanceof THREE.InstancedMesh && mesh instanceof THREE.InstancedMesh) { l.instanceMatrix = mesh.instanceMatrix; l.frustumCulled = false }
   l.name = 'line'; l.layers.set(1); mesh.add(l)
   return mesh
