@@ -6,13 +6,16 @@ import { fbm } from '../render/noise'
 
 /**
  * Hand-inked surfaces, drawn stroke by stroke when the game starts. Every sheet repeats without a seam.
- * Red is paint (light and dark), green and blue are slope, alpha is black ink.
+ * Red is paint (light and dark), alpha is black ink. Green and blue are slope: a normal map, worked out from the clean heights in `RELIEF`
+ * and never from the pen strokes, so a bump is always something in the material and not a scratch.
  */
 const N = 512
 /** Sheet number and how many metres it covers. */
 export const SKIN = { paint: 0, rock: 1, wood: 2, cloth: 3, sand: 4, leaf: 5, flesh: 6, bark: 7 } as const
 export type Skin = keyof typeof SKIN
 export const METRES: Record<Skin, number> = { paint: 3.2, rock: 4, wood: 1.8, cloth: 1.1, sand: 5, leaf: 2.2, flesh: 0.7, bark: 1.6 }
+
+const NAMES = Object.keys(SKIN) as Skin[] // in sheet order
 
 class Sheet {
   tone = new Float32Array(N * N).fill(0.55); high = new Float32Array(N * N); ink = new Float32Array(N * N)
@@ -39,14 +42,55 @@ class Sheet {
   hatch(x: number, y: number, angle: number, count: number, len: number, wide = 0.9, gap = 7) {
     for (let i = 0; i < count; i++) this.stroke(x - Math.sin(angle) * i * gap + (this.r() - 0.5) * 6, y + Math.cos(angle) * i * gap + (this.r() - 0.5) * 6, angle + (this.r() - 0.5) * 0.12, len * (0.6 + this.r() * 0.5) * (1 - Math.abs(i / count - 0.45)), wide, 0.015, 0.85)
   }
-  pack(out: Uint8Array, layer: number, bump: number) {
-    const h = this.high, byte = (v: number) => Math.min(255, Math.max(0, v * 255))
+  pack(out: Uint8Array, layer: number, relief: Relief) {
+    const h = new Float32Array(N * N), byte = (v: number) => Math.min(255, Math.max(0, v * 255))
+    this.each((x, y, i) => { h[i] = relief.height ? relief.height(x, y) : this.high[i] })
+    let sum = 0; for (let i = 0; i < N * N; i++) { const e = h[(i & ~(N - 1)) | ((i + 1) & (N - 1))] - h[i], n = h[(i + N) % (N * N)] - h[i]; sum += e * e + n * n }
+    const bump = relief.steep / (4 * Math.sqrt(sum / N / N)) // every material is scaled to its own average slope
     let o = layer * N * N * 4
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const i = y * N + x, l = y * N + ((x + N - 1) & (N - 1)), r = y * N + ((x + 1) & (N - 1)), d = ((y + N - 1) & (N - 1)) * N + x, u = ((y + 1) & (N - 1)) * N + x
       out[o++] = byte(this.tone[i]); out[o++] = byte(0.5 + (h[r] - h[l]) * bump); out[o++] = byte(0.5 + (h[u] - h[d]) * bump); out[o++] = byte(this.ink[i])
     }
   }
+}
+
+/** How a material stands up. `steep` is its average slope; without a height, the sheet's own is used. */
+interface Relief { height?: (x: number, y: number) => number; steep: number }
+const ridge = (v: number) => 1 - Math.min(1, Math.abs(v - 0.5) * 5) // noise folded into creases
+const RELIEF: Record<Skin, Relief> = {
+  // Beaten sheet metal: shallow dents, a slight tooth, and pits where it has corroded.
+  paint: (() => { const dent = fbm('n-dent', 5, 2), tooth = fbm('n-tooth', 48, 2), rot = fbm('n-rot', 6, 4), pit = fbm('n-pit', 30, 2); return { steep: 0.13, height: (x: number, y: number) => dent(x, y) * 1.6 + tooth(x, y) * 0.05 - smooth(0.55, 0.68, rot(x, y)) * (0.06 + pit(x, y) * 0.22) } })(),
+  // Broken faces at different heights, split by cracks, with grit on top.
+  rock: (() => {
+    const warp = fbm('n-warp', 4, 4), crack = fbm('n-crack', 4, 4), grit = fbm('n-grit', 26, 3), r = makeRng('n-rock'), G = 6, pts = Array.from({ length: G * G }, () => [r(), r(), r(), r() - 0.5, r() - 0.5])
+    return { steep: 0.62, height: (x: number, y: number) => {
+      const wx = x * G + (warp(x, y) - 0.5) * 2, wy = y * G + (warp(y, x) - 0.5) * 2; let top = -9
+      for (let gy = Math.floor(wy) - 1; gy <= Math.floor(wy) + 1; gy++) for (let gx = Math.floor(wx) - 1; gx <= Math.floor(wx) + 1; gx++) {
+        const p = pts[((gy % G + G) % G) * G + ((gx % G + G) % G)], dx = gx + p[0] - wx, dy = gy + p[1] - wy
+        top = Math.max(top, p[2] * 0.5 + dx * p[3] * 0.8 + dy * p[4] * 0.8 - (dx * dx + dy * dy) * 0.55) // the highest slab wins, so slabs meet in a crease
+      }
+      return top * 0.9 + warp(x, y) * 0.5 - ridge(crack(x, y)) ** 4 * 0.1 + grit(x, y) * 0.16
+    } }
+  })(),
+  // Four boards side by side, rounded at the edges, with the grain standing up along them.
+  wood: (() => { const grain = fbm('n-grain', 20, 3, 2), bow = fbm('n-bow', 4, 2, 1); return { steep: 0.3, height: (x: number, y: number) => { const e = (x * 4) % 1; return smooth(0, 0.07, Math.min(e, 1 - e)) * 0.16 + grain(x, y) * 0.3 + bow(x, y) * 0.3 } } })(),
+  // Soft folds and a felted nap. No regular weave: on a sleeve that reads as rows of lines.
+  cloth: (() => { const fold = fbm('n-fold', 4, 3), nap = fbm('n-nap', 36, 2); return { steep: 0.13, height: (x: number, y: number) => fold(x, y) * 0.9 + nap(x, y) * 0.05 } })(),
+  // Wind ripples that come and go, loose grains, and a few buried stones.
+  sand: (() => {
+    const bend = fbm('n-bend', 3, 3), fade = fbm('n-fade', 4, 2), grain = fbm('n-sand', 40, 2), lump = fbm('n-lump', 8, 3), r = makeRng('n-stones'), stones = Array.from({ length: 46 }, () => [r(), r(), 0.006 + r() ** 3 * 0.022])
+    return { steep: 0.26, height: (x: number, y: number) => {
+      const w = Math.sin((y * 15 + bend(x, y) * 5) * 6.2832) * 0.5 + 0.5; let up = 0
+      for (const [a, b, z] of stones) { let dx = Math.abs(x - a), dy = Math.abs(y - b); if (dx > 0.5) dx = 1 - dx; if (dy > 0.5) dy = 1 - dy; if (dx < z && dy < z) up = Math.max(up, Math.sqrt(Math.max(0, 1 - (dx * dx + dy * dy) / z / z)) * z * 4) }
+      return w * w * 0.05 * smooth(0.4, 0.62, fade(x, y)) + lump(x, y) * 0.28 + grain(x, y) * 0.045 + up
+    } }
+  })(),
+  leaf: { steep: 0.34 },
+  // Pores and faint creases. Kept low, or a face turns into a mask.
+  flesh: (() => { const soft = fbm('n-soft', 5, 2), pore = fbm('n-pore', 44, 2); return { steep: 0.09, height: (x: number, y: number) => soft(x, y) * 0.5 + pore(x, y) * 0.06 } })(),
+  // Long plates with deep furrows between them.
+  bark: (() => { const plate = fbm('n-plate', 7, 3, 2), rough = fbm('n-rough', 24, 2, 10); return { steep: 0.7, height: (x: number, y: number) => -(ridge(plate(x, y)) ** 2) * 0.5 + rough(x, y) * 0.2 } })(),
 }
 
 /** Three flat shades instead of a smooth blend. */
@@ -134,8 +178,8 @@ function bark(s: Sheet) {
 }
 
 export const skins = (() => {
-  const all = [paint, rock, wood, cloth, sand, leaf, flesh, bark], data = new Uint8Array(N * N * 4 * all.length), bump = [2, 1.6, 2, 1.6, 1.8, 2, 1.4, 1.6]
-  all.forEach((draw, i) => { const s = new Sheet(makeRng('skin' + i)); draw(s); s.pack(data, i, bump[i]) })
+  const all: ((s: Sheet) => void)[] = [paint, rock, wood, cloth, sand, leaf, flesh, bark], data = new Uint8Array(N * N * 4 * all.length)
+  all.forEach((draw, i) => { const s = new Sheet(makeRng('skin' + i)); draw(s); s.pack(data, i, RELIEF[NAMES[i]]) })
   const t = new THREE.DataArrayTexture(data, N, N, all.length)
   t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter
   t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true

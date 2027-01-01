@@ -11,6 +11,7 @@ export const surf = {
   uNoise: { value: 1 },
   /** Soft noise in the colour of everything, by place: no pen marks, no lines. */
   uGrain: { value: 1 }, uBlock: { value: grain },
+  /** Bumps and relief. 1 leaves out the wide swells of the ground, 2 has everything. */
   uNormal: { value: 1 },
   uRough: { value: 1 },
   uThin: { value: 1 },
@@ -42,7 +43,7 @@ const only = (code: string) => (cutting ? code : '')
 const HEAD = /* glsl */ `
   uniform highp sampler2DArray uSkins; uniform highp sampler3D uBlock; uniform float uGrain, uNoise, uNormal, uRough, uThin, uToon, uTime, uBand; uniform vec4 uEdge, uDoomed; uniform vec3 uBounce, uUp;
   vec2 lumps(vec3 p) { return (texture(uBlock, p).rg - 0.5) * 2.2; }
-  float inkHere = 0.0, thin = 0.0, rim = 0.0;
+  float inkHere = 0.0, thin = 0.0, rim = 0.0; vec3 smoothly = vec3(0.0); // the normal before the bumps
   // Beyond the edge there is nothing. Just inside it, the paper is burning.
   void cut(vec3 eye, vec3 grain) { if (length(eye - uDoomed.xyz) > uDoomed.w) return; float d = uEdge.w - length(eye - uEdge.xyz) + sin(grain.x * 1.9) * sin(grain.y * 2.3 + 1.0) * sin(grain.z * 2.1 + uTime * 2.0) * 1.1; if (d < 0.0) discard; rim = uEdge.w > 1e6 ? 0.0 : 1.0 - smoothstep(0.0, 3.2, d); }
 `
@@ -62,6 +63,8 @@ const toon = (dark: number, light: number | string) => /* glsl */ `#include <lig
       reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.25, 1.1, 0.5) * sunlight * thin * uThin * (through * 0.8 + max(0.0, (dot(normal, sunward) + 0.6) / 1.6) * 0.2);
     }
     reflectedLight.indirectDiffuse *= (1.0 + uToon * 0.35) * mix(vec3(1.0), vec3(0.94, 0.9, 1.12), uToon * (1.0 - half2));
+    // Out of the sun there is no light from one side to show a bump, so the sky does it: what leans up and sunward is lighter.
+    if (uNormal > 0.0) reflectedLight.indirectDiffuse *= clamp(1.0 + 0.85 * dot(normal - smoothly, normalize(mat3(viewMatrix) * uUp * 0.8 + sunward)), 0.45, 1.6);
     { // Sunlit ground lights what faces down towards it, most of all on the sunny side. In two steps, like everything else.
       vec3 out1 = inverseTransformDirection(normal, viewMatrix), sun1 = inverseTransformDirection(sunward, viewMatrix);
       float down = 0.5 - 0.5 * dot(out1, uUp), flat1 = smoothstep(0.26, 0.36, down) * 0.34 + smoothstep(0.52, 0.6, down) * 0.3;
@@ -114,11 +117,12 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = uRough == 0.0 ? 1.0 : clamp(vFin.z + (0.55 - sheet.r) * 0.5 * uRough + inkHere * 0.3, 0.1, 1.0);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFin.y * (1.0 - inkHere) * uRough; // bare metal needs a sky to mirror')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      smoothly = normal;
       { // bumps, from the slope kept in the sheet
         vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition); vec2 tx = dFdx(vAt), ty = dFdy(vAt);
         vec3 px = cross(dy, normal), py = cross(normal, dx), T = px * tx.x + py * ty.x, B = px * tx.y + py * ty.y;
         float big = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
-        vec2 rise = (sheet.gb * 2.0 - 1.0) * uNormal * 0.8;
+        vec2 rise = (sheet.gb * 2.0 - 1.0) * min(uNormal, 1.0);
         normal = normalize(normal - (T * rise.x + B * rise.y) * big);
       }`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * max(0.0, vFin.w) * 2.2 + vec3(1.0, 0.95, 0.85) * uFlash + vec3(3.0, 0.9, 0.2) * rim;')
@@ -190,7 +194,7 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
       #else
         float close = 1.0 - smoothstep(30.0, 130.0, length(vViewPosition));
       #endif
-      vec4 dune = vec4(0.5), wide = dune; if (uNoise + uNormal + uRough > 0.0) { dune = relief(vP / 47.0, axis); wide = relief(vP / 210.0 + 0.3, axis); } else dune.yzw = wide.yzw = vec3(0.0);
+      vec4 dune = vec4(0.5), wide = dune; if (uNoise + uRough > 0.0 || uNormal > 1.5) { dune = relief(vP / 47.0, axis); wide = relief(vP / 210.0 + 0.3, axis); } else dune.yzw = wide.yzw = vec3(0.0);
       float steep = 1.0 - smoothstep(0.86, 0.93, abs(dot(normalize(cross(dFdx(vP), dFdy(vP))), normalize(vP))));
       // Painted in flat patches with an inked rim, like areas of colour on a map.
       float patchy = dune.x * 0.7 + wide.x * 0.3, band = smoothstep(0.5, 0.512, patchy), band2 = smoothstep(0.6, 0.612, patchy);
@@ -223,7 +227,7 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
       }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(1.0 - 0.05 * uRough, 0.18, wet * uRough);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      vec3 tilt = vTurn * rise * uNormal;
+      smoothly = normal; vec3 tilt = vTurn * rise * min(uNormal, 1.0);
       normal = normalize(normal - (tilt - normal * dot(tilt, normal)));`)
       .replace('#include <lights_fragment_end>', toon(0.05, 'uBand'))
       .replace('#include <opaque_fragment>', `

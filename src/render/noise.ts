@@ -12,17 +12,18 @@ function tile(seed: string) {
   const r = makeRng(seed), gx = new Float32Array(4096), gy = new Float32Array(4096), perm = new Uint16Array(4096)
   for (let i = 0; i < 4096; i++) { const a = r() * 6.283; gx[i] = Math.cos(a); gy[i] = Math.sin(a); perm[i] = Math.floor(r() * 4096) }
   const fade = (t: number) => t * t * t * (t * (t * 6 - 15) + 10)
-  return (x: number, y: number, cells: number) => {
-    x *= cells; y *= cells
+  return (x: number, y: number, cells: number, tall = cells) => {
+    x *= cells; y *= tall
     const X = Math.floor(x), Y = Math.floor(y), fx = x - X, fy = y - Y
-    const dot = (i: number, j: number) => { const h = perm[(perm[((X + i) % cells) + cells] + ((Y + j) % cells)) & 4095]; return gx[h] * (fx - i) + gy[h] * (fy - j) }
+    const dot = (i: number, j: number) => { const h = perm[(perm[((X + i) % cells) + cells] + ((Y + j) % tall)) & 4095]; return gx[h] * (fx - i) + gy[h] * (fy - j) }
     const u = fade(fx), v = fade(fy), a = dot(0, 0), b = dot(1, 0), c = dot(0, 1), d = dot(1, 1)
     return a + (b - a) * u + (c - a + (a - b - c + d) * u) * v
   }
 }
-export function fbm(seed: string, cells: number, octaves: number): Field {
+/** `tall` is how often it repeats from bottom to top: fewer than across makes long streaks, still without a seam. */
+export function fbm(seed: string, cells: number, octaves: number, tall = cells): Field {
   const n = tile(seed)
-  return (x, y) => { let h = 0, amp = 0.75; for (let o = 0; o < octaves; o++) { h += amp * n(x, y, cells << o); amp *= 0.52 } return h * 0.6 + 0.5 }
+  return (x, y) => { let h = 0, amp = 0.75; for (let o = 0; o < octaves; o++) { h += amp * n(x, y, cells << o, tall << o); amp *= 0.52 } return h * 0.6 + 0.5 }
 }
 
 function bake(height: Field, rough: Field): THREE.DataTexture {
