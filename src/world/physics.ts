@@ -26,6 +26,7 @@ export class PlanetPhysics {
       else if (p.kind === 'stack') put(C.cylinder(y, x * 0.95))
       else if (p.kind === 'mesa') put(C.cylinder(y, x * 0.86))
       else if (p.kind === 'arch') { const part = (c: RAPIER.ColliderDesc, a: number, b: number) => put(c, v3(a, b, 0).applyQuaternion(p.quat).add(p.pos)); part(C.cylinder(y, z * 0.86), -x * 0.76, 0); part(C.cylinder(y, z * 0.86), x * 0.76, 0); part(C.cuboid(x * 0.62, y * 0.17, z * 0.6), 0, y * 0.78) }
+      else if (p.kind === 'gable') put(C.convexHull(new Float32Array([-x, -y, -z, x, -y, -z, -x, -y, z, x, -y, z, -x, y, 0, x, y, 0]))!)
       else put(C.cuboid(x, y, z))
     }
     // A capsule every walker borrows for its move. It is filtered out of all other queries.

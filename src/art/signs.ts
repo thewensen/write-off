@@ -7,9 +7,9 @@ const S = 1024
 type Rect = [number, number, number, number]
 const AT: Record<string, Rect> = {
   total: [0, 0, 512, 160], denied: [512, 0, 512, 160], claims: [0, 160, 1024, 144], fragile: [0, 304, 256, 256], wanted: [256, 304, 256, 352], dog: [512, 304, 256, 352],
-  pad: [768, 304, 256, 256], ship: [0, 656, 512, 128], arrow: [512, 656, 256, 128], keep: [768, 560, 256, 224], memorial: [0, 784, 768, 160], form: [0, 560, 256, 96], skull: [768, 784, 256, 240],
+  pad: [768, 304, 256, 256], ship: [0, 656, 512, 128], arrow: [512, 656, 256, 128], keep: [768, 560, 256, 224], memorial: [0, 784, 768, 160], form: [0, 560, 256, 96], skull: [768, 784, 256, 240], pols: [0, 944, 256, 80], repairs: [256, 944, 256, 80], street: [512, 944, 256, 80],
 }
-export type Sign = 'total' | 'denied' | 'claims' | 'fragile' | 'wanted' | 'dog' | 'pad' | 'ship' | 'arrow' | 'keep' | 'memorial' | 'form' | 'skull'
+export type Sign = 'total' | 'denied' | 'claims' | 'fragile' | 'wanted' | 'dog' | 'pad' | 'ship' | 'arrow' | 'keep' | 'memorial' | 'form' | 'skull' | 'pols' | 'repairs' | 'street'
 
 function sheet() {
   const c = document.createElement('canvas'); c.width = c.height = S
@@ -45,6 +45,9 @@ function sheet() {
   on('memorial', (w, h) => { board(w, h, '#caa24a'); say('BISCUIT', w / 2, 58, 82, w * 0.62, '#2a1d12'); say('HE FETCHED EVERY STICK BUT ONE', w / 2, 120, 38, w * 0.82, '#2a1d12'); wear(w, h, 70) })
   on('form', (w, h) => { board(w, h, '#f5ecd2', '#17101a', 8); g.fillStyle = '#231a20'; for (let i = 0; i < 4; i++) g.fillRect(28, 22 + i * 15, 120 + r() * 80, 5); say('VOID', 178, 56, 44, 90, '#c8341f', -0.3) })
   on('skull', (w, h) => { g.strokeStyle = '#1b1418'; g.lineWidth = 14; g.lineCap = 'round'; g.beginPath(); g.moveTo(60, 40); g.lineTo(196, 190); g.moveTo(196, 40); g.lineTo(60, 190); g.stroke(); say('WRITTEN OFF', w / 2, 116, 56, 236, '#c22a1e', -0.08); chip(w, h, 60) })
+  on('pols', (w, h) => { board(w, h, '#7c2f22', '#17101a', 6); say('POL’S', w * 0.3, h / 2 + 3, 54, 120, '#f0dfb4', -0.02); say('GOODS & REGRETS', w * 0.74, h / 2 + 3, 24, 108, '#e0b04a'); wear(w, h, 40) })
+  on('repairs', (w, h) => { board(w, h, '#b9a878', '#17101a', 6); say('REPAIRS', w / 2, h / 2 + 3, 56, 200, '#231a20', 0.01); wear(w, h, 50) })
+  on('street', (w, h) => { board(w, h, '#2f4f4a', '#17101a', 6); say('LONG STREET', w / 2, h / 2 + 3, 46, 212, '#efe4c4'); wear(w, h, 30) })
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4
   return letGoOf(t)
 }

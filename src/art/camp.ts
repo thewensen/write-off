@@ -1,5 +1,5 @@
 import type { Prop } from '../world/planet'
-import { PANELS } from '../world/layouts'
+import { deco, gable, panel } from './panels'
 import { Kit } from './kit'
 import type { Signs } from './signs'
 
@@ -11,11 +11,11 @@ const spike = (k: Kit, at: [number, number, number], l: number, r: number, rot: 
 const skull = (k: Kit, at: [number, number, number], s: number, rot: [number, number, number] = [0, 0, 0]) => k.group({ at, rot, scale: [s, s, s] }, () => { k.paint(BONE, { rough: 0.85 }).ball(0.2, 0.19, 0.23, { detail: 1 }).box(0.24, 0.17, 0.2, { at: [0, -0.15, 0.1], cut: 0, top: [1.2, 1.1] }).paint(0x0f0b0b).ball(0.06, 0.065, 0.05, { at: [0.08, -0.02, 0.19], detail: 0 }).ball(0.06, 0.065, 0.05, { at: [-0.08, -0.02, 0.19], detail: 0 }).box(0.04, 0.06, 0.04, { at: [0, -0.1, 0.2] }).repeat(4, (i) => k.box(0.01, 0.07, 0.02, { at: [-0.06 + i * 0.04, -0.2, 0.2] })) })
 /** Coils of barbed wire along x. */
 const wire = (k: Kit, x: number, y: number, z: number) => { const n = Math.round(x * 21); k.paint(0x544a42, metal).tube(Array.from({ length: n }, (_, i): [number, number, number] => { const a = i * 0.88; return [-x + (i * x * 2) / (n - 1), y + 0.2 + Math.sin(a) * 0.17, z + Math.cos(a) * 0.17] }), 0.009, 3) }
-type Build = (k: Kit, x: number, y: number, z: number, s: Signs, tint: number) => void
+export type Build = (k: Kit, x: number, y: number, z: number, s: Signs, tint: number, art?: string) => void
 
 /** Everything built by people. x, y and z are the half sizes of the solid box each one has to fill, so what you see is what stops a bullet. */
 const BUILD: Partial<Record<Prop['kind'], Build>> = {
-  panel(k, x, y, z, _s, t) { k.paint(PANELS[Math.round(t)] ?? 0xffffff, { rough: 0.75 }).box(x * 2, y * 2, z * 2, { cut: Math.min(0.04, x * 0.3, z * 0.3, y * 0.3) }) },
+  panel, gable, deco,
   hull(k, x, y, z, s, t) { // a slice of a bus that used to fly
     k.paint(PALE).box(x * 1.94, y * 1.9, z * 1.9, { cut: 0.2 }).paint(t < 0.5 ? TEAL : RUST, metal).box(x * 2.0, y * 0.5, z * 1.94, { at: [0, -y * 0.35, 0], cut: 0.06 })
     k.paint(DARK, metal); const n = Math.round(z * 1.3); k.repeat(n, (i) => k.box(x * 2.06, y * 2, 0.14, { at: [0, 0, -z + (i + 0.5) * ((z * 2) / n)], cut: 0.03 }))
@@ -161,7 +161,7 @@ const BUILD: Partial<Record<Prop['kind'], Build>> = {
 }
 export const built = (kind: Prop['kind']) => kind in BUILD
 /** Adds one building to a kit that already stands in the right place. */
-export function build(k: Kit, p: Prop, s: Signs) { BUILD[p.kind]!(k, p.half.x, p.half.y, p.half.z, s, p.tint) }
+export function build(k: Kit, p: Prop, s: Signs) { BUILD[p.kind]!(k, p.half.x, p.half.y, p.half.z, s, p.tint, p.art) }
 
 /**
  * What people leave against the things they use: barrels, sacks, tyres, tools. It stands so close to the solid box that nobody can walk where it is.

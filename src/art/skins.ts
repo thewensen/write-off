@@ -11,9 +11,9 @@ import { fbm } from '../render/noise'
  */
 const N = 512
 /** Sheet number and how many metres it covers. */
-export const SKIN = { paint: 0, rock: 1, wood: 2, cloth: 3, sand: 4, leaf: 5, flesh: 6, bark: 7 } as const
+export const SKIN = { paint: 0, rock: 1, wood: 2, cloth: 3, sand: 4, leaf: 5, flesh: 6, bark: 7, brick: 8, board: 9, plaster: 10 } as const
 export type Skin = keyof typeof SKIN
-export const METRES: Record<Skin, number> = { paint: 3.2, rock: 4, wood: 1.8, cloth: 1.1, sand: 5, leaf: 2.2, flesh: 0.7, bark: 1.6 }
+export const METRES: Record<Skin, number> = { paint: 3.2, rock: 4, wood: 1.8, cloth: 1.1, sand: 5, leaf: 2.2, flesh: 0.7, bark: 1.6, brick: 2.4, board: 2.2, plaster: 3.4 }
 
 const NAMES = Object.keys(SKIN) as Skin[] // in sheet order
 
@@ -93,6 +93,8 @@ const RELIEF: Record<Skin, Relief> = {
   flesh: (() => { const soft = fbm('n-soft', 5, 2), pore = fbm('n-pore', 44, 2); return { steep: 0.09, height: (x: number, y: number) => soft(x, y) * 0.5 + pore(x, y) * 0.06 } })(),
   // Long plates with deep furrows between them.
   bark: (() => { const plate = fbm('n-plate', 7, 3, 2), rough = fbm('n-rough', 24, 2, 10); return { steep: 0.7, height: (x: number, y: number) => -(ridge(plate(x, y)) ** 2) * 0.5 + rough(x, y) * 0.2 } })(),
+  // Walls: the sheets below draw their own heights, so the joints you see are the joints you feel.
+  brick: { steep: 0.5 }, board: { steep: 0.34 }, plaster: { steep: 0.24 },
 }
 
 /** Three flat shades instead of a smooth blend. */
@@ -179,8 +181,33 @@ function bark(s: Sheet) {
   for (let i = 0; i < 6; i++) s.hatch(r() * N, r() * N, 0.1, 4 + r() * 6, 12 + r() * 16, 1)
 }
 
+/** Bricks in a running bond, no two fired alike, with mortar washed out between them and a few corners knocked off. */
+function brick(s: Sheet) {
+  const { r } = s, C = 6, R = 16, tone = Array.from({ length: C * R }, () => r()), warp = fbm('k-warp', 9, 3), grit = fbm('k-grit', 34, 3), rot = fbm('k-rot', 5, 4)
+  s.each((x, y, i) => {
+    const row = Math.floor(y * R), bx = (x * C + (row % 2) * 0.5 + (warp(x, y) - 0.5) * 0.1) % C, by = y * R - row, col = Math.floor(bx), ex = Math.min(bx - col, 1 - (bx - col)) * 0.4, ey = Math.min(by, 1 - by) * 0.15
+    const e = Math.min(ex, ey) + (warp(y, x) - 0.5) * 0.018 - smooth(0.62, 0.72, rot(x, y)) * 0.02, face = smooth(0.006, 0.016, e), t = tone[row * C + col]
+    s.high[i] = face * (0.75 + t * 0.55) + grit(x, y) * 0.22 - smooth(0.66, 0.74, rot(x, y)) * 0.3; s.ink[i] = (1 - face) * 0.42 + (t > 0.9 ? face * 0.25 : 0)
+  })
+}
+/** Weatherboards: each overlaps the one below, paint peeling off along the grain. */
+function board(s: Sheet) {
+  const { r } = s, R = 10, tone = Array.from({ length: R }, () => r()), cut = Array.from({ length: R }, () => r()), peel = fbm('d-peel', 6, 5, 2), grain = fbm('d-grain', 4, 4)
+  s.each((x, y, i) => {
+    const row = Math.floor(y * R), v = y * R - row, seam = Math.abs(x - cut[row]), g = grain((x * 0.25) % 1, y), bare = smooth(0.6, 0.63, peel((x + tone[row]) % 1, y) + (v < 0.2 ? 0.05 : 0))
+    s.high[i] = (1 - v) * 0.55 + tone[row] * 0.22 - bare * 0.28 + g * 0.18 - (seam < 0.004 ? 0.6 : 0); s.ink[i] = Math.max(smooth(0.075, 0.03, v) * 0.85, seam < 0.0035 ? 0.7 : 0, bare * 0.22)
+  })
+  for (let i = 0; i < 26; i++) s.stroke(r() * N, r() * N, 0, 20 + r() * 80, 0.7, 0.01, 0.4)
+}
+/** Old plaster: trowel sweeps, damp, hairline cracks, and holes where it has dropped off. */
+function plaster(s: Sheet) {
+  const { r } = s, sweep = fbm('l-sweep', 5, 3), damp = fbm('l-damp', 3, 4), tooth = fbm('l-tooth', 40, 2), fall = fbm('l-fall', 5, 5)
+  s.each((x, y, i) => { const hole = smooth(0.7, 0.708, fall(x, y)); s.high[i] = sweep(x, y) * 0.7 + damp(x, y) * 0.5 + tooth(x, y) * 0.08 - hole * 0.55; s.ink[i] = smooth(0.01, 0.003, Math.abs(fall(x, y) - 0.704)) * 0.6 + hole * 0.12 })
+  for (let i = 0; i < 7; i++) s.stroke(r() * N, r() * N, r() * 6.3, 50 + r() * 130, 0.8, 0.16, 0.6, 0.1)
+}
+
 export const skins = (() => {
-  const all: ((s: Sheet) => void)[] = [paint, rock, wood, cloth, sand, leaf, flesh, bark], data = new Uint8Array(N * N * 4 * all.length)
+  const all: ((s: Sheet) => void)[] = [paint, rock, wood, cloth, sand, leaf, flesh, bark, brick, board, plaster], data = new Uint8Array(N * N * 4 * all.length)
   all.forEach((draw, i) => { const s = new Sheet(makeRng('skin' + i)); draw(s); s.pack(data, i, RELIEF[NAMES[i]]) })
   const t = new THREE.DataArrayTexture(data, N, N, all.length)
   t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter

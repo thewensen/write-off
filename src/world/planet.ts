@@ -16,13 +16,15 @@ const FACES = [
 const TAN = Float64Array.from({ length: GRID + 1 }, (_, i) => Math.tan((i / GRID - 0.5) * Q))
 
 export interface Prop {
-  kind: 'panel' | 'hull' | 'slab' | 'crate' | 'wall' | 'hut' | 'tower' | 'rock' | 'stack' | 'tree' | 'pad' | 'plinth' | 'mesa' | 'arch' | 'log' | 'dead' | 'pole' | 'hulk' | 'bones' | 'junk'
+  kind: 'panel' | 'hull' | 'slab' | 'crate' | 'wall' | 'hut' | 'tower' | 'rock' | 'stack' | 'tree' | 'pad' | 'plinth' | 'mesa' | 'arch' | 'log' | 'dead' | 'pole' | 'hulk' | 'bones' | 'junk' | 'gable' | 'deco'
   /** Centre, relative to the planet's centre. */
   pos: V3
   quat: Quaternion
   /** Half sizes. Rocks and stacks use x as their radius; trees use x as trunk radius and y as half height. */
   half: V3
   tint: number
+  /** What a panel really is, or which set of loose details to draw (see art/panels.ts). */
+  art?: string
   /** Stops nobody. */
   soft?: boolean
 }
@@ -149,13 +151,13 @@ export class Planet {
   }
   site(id: string): Site { return this.sites.find((s) => s.id === id)! }
 
-  private put(kind: Prop['kind'], up: V3, half: V3, yaw = 0, tint = 0, sink = 0.35) {
+  private put(kind: Prop['kind'], up: V3, half: V3, yaw = 0, tint = 0, sink = 0.35, art?: string) {
     const q = frame(up, anyTangent(up)).multiply(new Quaternion().setFromAxisAngle(v3(0, 1, 0), yaw))
-    this.props.push({ kind, pos: up.clone().multiplyScalar(this.ground(up) + half.y - sink), quat: q, half, tint })
+    this.props.push({ kind, pos: up.clone().multiplyScalar(this.ground(up) + half.y - sink), quat: q, half, tint, art, soft: kind === 'deco' })
   }
 
   private placeProps(rng: () => number) {
-    for (const s of this.sites) LAYOUT[s.kind]?.({ s, rng, at: (x, z) => this.onSite(s, x, z).up, put: (k, d, h, yaw = 0, tint, sink) => this.put(k, d, h, yaw + s.yaw, tint, sink) })
+    for (const s of this.sites) LAYOUT[s.kind]?.({ s, rng, at: (x, z) => this.onSite(s, x, z).up, put: (k, d, h, yaw = 0, tint, sink, art) => this.put(k, d, h, yaw + s.yaw, tint, sink, art) })
     for (const p of this.def.posts ?? []) this.put('panel', this.onSite(this.site(p.site), p.x, p.z).up, v3((p.w ?? 0.44) / 2, (p.h ?? 4.4) / 2, (p.w ?? 0.44) / 2), 0, p.w ? 11 : 7, 0.1)
     // Scatter: enough on every horizon that you can feel your own speed.
     for (let n = 0; n < 900; n++) {
