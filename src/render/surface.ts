@@ -1,3 +1,4 @@
+import { FAR, NEAR, REACH } from './shadow'
 import * as THREE from 'three'
 import { METRES, SKIN, skins } from '../art/skins'
 import { air } from './air'
@@ -48,7 +49,7 @@ const only = (code: string) => (cutting ? code : '')
 const HEAD = /* glsl */ `
   uniform highp sampler2DArray uSkins; uniform highp sampler3D uBlock; uniform float uHollow, uGrain, uNoise, uNormal, uRough, uThin, uToon, uTime, uBand; uniform vec4 uEdge, uDoomed; uniform vec3 uBounce, uUp, uSkyUp, uSkyLow;
   vec2 lumps(vec3 p) { return (texture(uBlock, p).rg - 0.5) * 2.2; }
-  float inkHere = 0.0, thin = 0.0, rim = 0.0, grime = 0.0, bare = 0.0, hollow = 1.0, shine1 = 1.0; vec3 smoothly = vec3(0.0); // the normal before the bumps
+  float inkHere = 0.0, thin = 0.0, rim = 0.0, grime = 0.0, fleshy = 0.0, bare = 0.0, hollow = 1.0, shine1 = 1.0; vec3 smoothly = vec3(0.0); // the normal before the bumps
   // Beyond the edge there is nothing. Just inside it, the paper is burning.
   void cut(vec3 eye, vec3 grain) { if (length(eye - uDoomed.xyz) > uDoomed.w) return; float d = uEdge.w - length(eye - uEdge.xyz) + sin(grain.x * 1.9) * sin(grain.y * 2.3 + 1.0) * sin(grain.z * 2.1 + uTime * 2.0) * 1.1; if (d < 0.0) discard; rim = uEdge.w > 1e6 ? 0.0 : 1.0 - smoothstep(0.0, 3.2, d); }
 `
@@ -65,9 +66,28 @@ const toon = (dark: number, light: number | string) => /* glsl */ `#include <lig
     reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, fullSun * (half1 * 0.42 + half2 * 0.5) , uToon);
     reflectedLight.directSpecular = mix(reflectedLight.directSpecular, min(reflectedLight.directSpecular, vec3(2.5)) * 0.5 * smoothstep(0.03, 0.12, max(reflectedLight.directSpecular.r, reflectedLight.directSpecular.g)), uToon);
     reflectedLight.indirectSpecular *= 1.0 - 0.45 * uToon;
-    if (thin * uThin > 0.0) { // leaves and skin
-      float through = pow(max(0.0, dot(normalize(vViewPosition), -normalize(sunward + normal * 0.35))), 2.5);
-      reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.25, 1.1, 0.5) * sunlight * thin * uThin * (through * 0.8 + max(0.0, (dot(normal, sunward) + 0.6) / 1.6) * 0.2);
+    if (thin * uThin > 0.0) { // Leaves and skin: light goes in, wanders about, and comes out somewhere else in the colour of what it went through.
+      vec3 look1 = normalize(vViewPosition); float open = 1.0, face = dot(smoothly, sunward);
+      #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+      if (receiveShadow) { // A leaf shades itself, and that must not put the glow out. Only what stands well in front of it does.
+        vec4 at = vDirectionalShadowCoord[0]; vec2 edge = abs(at.xy / at.w * 2.0 - 1.0);
+        vec3 from1 = vec3(at.xy, at.z) / at.w - vec3(0.0, 0.0, mix(2.6, 0.4, fleshy) * ${(1 / (FAR - NEAR)).toFixed(7)}); float sum1 = 0.0;
+        for (int i = 0; i < 6; i++) sum1 += texture(directionalShadowMap[0], from1 + vec3(vogelDiskSample(i, 6, 0.4) * mix(0.5, 0.05, fleshy) / ${(2 * REACH).toFixed(1)}, 0.0));
+        open = mix(sum1 / 6.0, 1.0, smoothstep(0.86, 0.99, max(edge.x, edge.y)));
+      }
+      #endif
+      vec3 hue = diffuseColor.rgb / max(max(diffuseColor.r, diffuseColor.g), max(diffuseColor.b, 0.02)), beam = sunlight * open;
+      float ahead = pow(max(0.0, dot(look1, -normalize(sunward + smoothly * 0.3))), 4.0);
+      if (fleshy < 0.5) {
+        vec3 own1 = vColor.rgb / max(max(vColor.r, vColor.g), max(vColor.b, 0.02)), juice = mix(own1, hue, 0.35); juice *= juice * vec3(0.98, 1.06, 0.6) * (0.1 + 0.9 * max(diffuseColor.r, diffuseColor.g)) * mix(0.55, 1.35, sheet.r); // veins and folds let less through
+        reflectedLight.directDiffuse += juice * beam * thin * uThin * (max(0.0, -face) * 0.55 + 0.12 + ahead * 1.8);
+      } else {
+        // Where a body bends tightly it is thin: ears, noses, fingers.
+        float bend = clamp(length(fwidth(smoothly)) / max(length(fwidth(vViewPosition)), 1e-5) * 0.018, 0.0, 1.0);
+        vec3 blood = hue.r > hue.g * 1.12 ? vec3(1.0, 0.24, 0.12) : hue * hue;
+        vec3 wrap = clamp((vec3(face) + vec3(0.5, 0.2, 0.12)) / vec3(1.5, 1.2, 1.12), 0.0, 1.0) - clamp(face, 0.0, 1.0); // red reaches furthest round into the shade
+        reflectedLight.directDiffuse += uThin * beam * (diffuseColor.rgb * max(wrap, 0.0) * 1.3 + blood * sqrt(max(diffuseColor.r, diffuseColor.g)) * thin * bend * (ahead * 2.4 + max(0.0, 0.25 - face) * 0.35));
+      }
     }
     reflectedLight.indirectDiffuse *= (1.0 + uToon * 0.35) * mix(vec3(1.0), vec3(0.94, 0.9, 1.12), uToon * (1.0 - half2));
     // Out of the sun there is no light from one side to show a bump, so the sky does it: what leans up and sunward is lighter.
@@ -109,7 +129,7 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
       .replace('#include <color_fragment>', `#include <color_fragment>
       ${whole ? '' : only('cut(-vViewPosition, vViewPosition);')}
       vec4 sheet = vec4(0.55, 0.5, 0.5, 0.0); if (uNoise + uNormal + uRough > 0.0) sheet = texture(uSkins, vec3(vAt, floor(vFin.x + 0.5)));
-      thin = max(0.0, -vFin.w); hollow = 1.0 - uHollow * (1.0 - smoothstep(0.02, 0.52, sheet.r)) * (floor(vFin.x + 0.5) == 6.0 || floor(vFin.x + 0.5) == 3.0 ? 0.12 : floor(vFin.x + 0.5) == 5.0 ? 0.2 : 0.55);
+      thin = max(0.0, -vFin.w); fleshy = floor(vFin.x + 0.5) == 6.0 ? 1.0 : 0.0; hollow = 1.0 - uHollow * (1.0 - smoothstep(0.02, 0.52, sheet.r)) * (floor(vFin.x + 0.5) == 6.0 || floor(vFin.x + 0.5) == 3.0 ? 0.12 : floor(vFin.x + 0.5) == 5.0 ? 0.2 : 0.55);
       diffuseColor.rgb *= mix(1.0, 0.45 + sheet.r, uNoise);
       if (uGrain > 0.0) { // each material in its own way: broad fading, blotches, and a fine tooth you only see up close
         float what = floor(vFin.x + 0.5); vec3 p = vSpot;
