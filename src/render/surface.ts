@@ -86,13 +86,13 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
         float what = floor(vFin.x + 0.5), made = (what < 0.5 || what == 2.0 || what == 3.0) ? 1.0 : 0.0;
         float run = texture(uSkins, vec3(vAt * vec2(0.9, 0.55) + 0.17, 7.0)).r, blot = texture(uSkins, vec3(vAt.yx * 0.31 + 0.4, 0.0)).r;
         float old = smoothstep(0.49, 0.55, run * 0.55 + blot * 0.45) * made * uNoise * (1.0 - clamp(vFin.w * 3.0, 0.0, 1.0));
-        diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 0.84);
+        diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 1.0 - 0.16 * uNoise);
         diffuseColor.rgb = mix(diffuseColor.rgb, vFin.y > 0.1 ? mix(vec3(0.16, 0.055, 0.02), vec3(0.07, 0.03, 0.018), sheet.r) : diffuseColor.rgb * vec3(0.5, 0.43, 0.36), old * (vFin.y > 0.1 ? 0.78 : 0.7));
       }
       inkHere = sheet.a * uNoise;
       diffuseColor.rgb *= 1.0 - inkHere * 0.92;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vFin.z + (0.55 - sheet.r) * 0.5 * uRough + inkHere * 0.3, 0.1, 1.0);')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFin.y * (1.0 - inkHere);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = uRough == 0.0 ? 1.0 : clamp(vFin.z + (0.55 - sheet.r) * 0.5 * uRough + inkHere * 0.3, 0.1, 1.0);')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFin.y * (1.0 - inkHere) * uRough; // bare metal needs a sky to mirror')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       { // bumps, from the slope kept in the sheet
         vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition); vec2 tx = dFdx(vAt), ty = dFdy(vAt);
@@ -182,16 +182,16 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
       diffuseColor.rgb *= mix(1.0, 0.45 + sheet.r, uNoise); diffuseColor.rgb *= 1.0 - inkHere * 0.75;
       float dry = length(vP) - uSea;
       wet = 1.0 - smoothstep(0.03, 0.06, dry);
-      diffuseColor.rgb *= 1.0 - 0.35 * (1.0 - smoothstep(0.5, 0.56, dry + (dune.x - 0.5) * 0.8)); // damp sand along the shore
+      diffuseColor.rgb *= 1.0 - 0.35 * uNoise * (1.0 - smoothstep(0.5, 0.56, dry + (dune.x - 0.5) * 0.8)); // damp sand along the shore
       if (wet > 0.0) { // small waves, two sets drifting across each other
         float calm = 1.0 - smoothstep(20.0, 160.0, length(vViewPosition)) * 0.8;
         vec4 w1 = relief(vP / 5.3 + uTime * vec3(0.021, 0.013, -0.017), axis), w2 = relief(vP / 12.0 - uTime * vec3(0.009, 0.014, 0.011), axis);
         rise = mix(rise, (w1.yzw + w2.yzw) * 0.11 * calm, wet);
         // Foam lines that follow the shore.
-        float foam = smoothstep(0.62, 0.66, w1.x * 0.5 + w2.x * 0.5) * 0.35 * close;
+        float foam = smoothstep(0.62, 0.66, w1.x * 0.5 + w2.x * 0.5) * 0.35 * close * uNoise;
         diffuseColor.rgb = mix(diffuseColor.rgb, uWater + foam, wet); inkHere *= 1.0 - wet;
       }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.95, 0.18, wet * uRough);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(1.0 - 0.05 * uRough, 0.18, wet * uRough);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec3 tilt = vTurn * rise * uNormal;
       normal = normalize(normal - (tilt - normal * dot(tilt, normal)));`)

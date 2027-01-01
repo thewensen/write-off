@@ -567,12 +567,12 @@ export class View {
   setFx(change: Partial<Fx>) {
     const fx = Object.assign(this.fx, change)
     surf.uNoise.value = fx.noise; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough; surf.uThin.value = fx.sss; surf.uToon.value = fx.toon; outline.visible = outlineWhole.visible = fx.ink > 0
-    near.at = [6, 9, 16][fx.particles]
-    for (const p of this.planets) p.rich(fx.particles)
+    near.at = [6, 9, 16][fx.parts]
+    for (const p of this.planets) p.rich(fx.parts)
     this.sky.clouds = fx.sky
     // Softness is measured in shadow pixels, so a finer map needs a wider blur for the same soft edge.
     const map = [1024, 1536, 2560][fx.shadows], shadow = this.sun.shadow
-    shadow.radius = [1, 2, 3.6][fx.shadows]
+    shadow.radius = fx.grade ? [1, 2, 3.6][fx.shadows] : 1
     if (shadow.mapSize.x !== map) {
       shadow.mapSize.setScalar(map); shadow.map?.depthTexture?.dispose(); shadow.map?.dispose()
       // three.js would add a full-colour picture that nobody looks at, and twice the depth that is needed.
@@ -695,7 +695,7 @@ export class View {
       const old = this.planets[i]
       if (old.planet === b.planet) return
       old.dispose()
-      const p = (this.planets[i] = new PlanetView(b.planet)); p.rich(this.fx.particles); this.scene.add(p.root)
+      const p = (this.planets[i] = new PlanetView(b.planet)); p.rich(this.fx.parts); this.scene.add(p.root)
     })
   }
 
@@ -736,7 +736,10 @@ export class View {
     if (sd.dot(up) < LOWEST && low > 0) { const h = lerp(sd.dot(up), LOWEST, low); sd.addScaledVector(up, -sd.dot(up)); if (sd.lengthSq() < 1e-4) sd.set(up.y, up.z, -up.x).cross(up); sd.setLength(Math.sqrt(1 - h * h)).addScaledVector(up, h) }
     this.time += dt
     const out = this.sky.update(this.scene, g.phys.planet, v3().subVectors(cam.position, g.center), up, sd, alt, this.time, g.rules.dark * (1 - smooth(200, 700, alt)), g.edge ? 0.86 : 0, this.fx.haze), dusk = this.sky.dusk
-    { const k = g.rules.dark; this.sun.intensity = 3.4 * (1 - k * 0.86); sunlight(dusk, this.sun.color).lerp(MOON, k); this.hemi.intensity = 0.25 + k * 0.12 + out * 0.9 }
+    { // With the effects off: one white-ish sun and an even light from all round. The baked sky light only belongs to the full look.
+      const k = g.rules.dark, plain = !this.fx.haze; this.sun.intensity = (plain ? 3 : 3.4) * (1 - k * 0.86); if (plain) this.sun.color.set(0xfff1d6).lerp(MOON, k); else sunlight(dusk, this.sun.color).lerp(MOON, k)
+      this.hemi.intensity = plain ? 2.7 * (1 - k * 0.7) : 0.25 + k * 0.12 + out * 0.9; if (plain) this.scene.environmentIntensity = 0
+    }
     { // light thrown back by the ground
       const el = Math.max(0, sd.dot(up)), b = surf.uBounce.value, here = this.planets.find((p) => p.planet === g.phys.planet)!
       b.copy(here.underfoot(v3().subVectors(cam.position, g.center))).multiply(this.sun.color).multiplyScalar(this.fx.bounce * (this.sun.intensity / Math.PI) * Math.max(0.3, el) * 2.6 * smooth(260, 30, alt)); surf.uUp.value.copy(up); surf.uBand.value = Math.min(0.2, el * 0.62)
@@ -754,7 +757,7 @@ export class View {
     this.sun.castShadow = alt < 220
     for (const p of this.planets) p.update(cam.position)
 
-    this.ship.bolts.visible = at.ship.distanceToSquared(cam.position) < [7, 12, 20][this.fx.particles] ** 2
+    this.ship.bolts.visible = at.ship.distanceToSquared(cam.position) < [7, 12, 20][this.fx.parts] ** 2
     this.ship.g.position.copy(at.ship); this.ship.g.quaternion.copy(at.shipQ); this.ship.g.rotateZ(g.ship.bank)
     const burn = g.ship.state === 'parked' ? 0 : 0.6 + g.ship.speed / 70
     for (const f of this.ship.flames) { f.visible = burn > 0; f.scale.set(1, Math.min(6, burn) * (0.85 + Math.random() * 0.3), 1); f.position.z = 3.25 + f.scale.y / 2 }
