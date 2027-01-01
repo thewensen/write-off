@@ -10,9 +10,19 @@ export const PLAYER = {
 }
 export const SLIDE = { speed: 13, drag: 6.5, end: 5.5, eye: 0.82, steer: 1.5, rest: 0.25 }
 export const DASH = { speed: 21, time: 0.15, after: 12.5 }
-export const HOOK = { range: 34, speed: 23, pull: 85, near: 2.3, time: 1.5, rest: 3, hop: 5.5, cone: [0, 0.07, 0.14] }
-/** Repossess: take what they are using, use it, throw it. */
-export const REPO = { range: 12, cone: 0.3, rest: 8, hold: 6, spare: 5, throwSpeed: 36, throwDamage: 170, blast: 2.6, plateShield: 40, shield: 12 }
+/** `rest` starts when you let go. One hand is on the rope, so shots go `sway` wide, and a hit that gets past your shield cuts it. */
+export const HOOK = { range: 28, speed: 23, pull: 85, near: 2.3, time: 1.5, rest: 7, hop: 5.5, sway: 0.07, cone: [0, 0.07, 0.14] }
+/**
+ * Repossess: take what they are using, use it, throw it. Doors and plates come off anybody. A gun only comes loose from somebody
+ * who is below `loose` of their health, staggered, or has not noticed you. The rest before the next one starts once your hands are
+ * empty, except for what missions and planets ask you to take (`quick`: the boss's plates and the dead).
+ */
+export const REPO = {
+  range: 8, bossRange: 16, cone: 0.3, rest: { gun: 12, door: 8, plate: 8 }, quick: 3, loose: 0.6, hold: 6, spare: 5,
+  throwSpeed: 36, throwDamage: 90, blast: 2.6, plateShield: 25,
+  /** What is left in a gun you take. */
+  shots: { scatter: 3, rail: 2, carbine: 18 } as Partial<Record<GunId, number>>,
+}
 
 import type { Element, Legend } from './guns'
 export type GunId = 'pistol' | 'shotgun' | 'rifle' | 'scatter' | 'rail' | 'carbine'

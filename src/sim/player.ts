@@ -7,7 +7,7 @@ import { build, starter, type Recipe } from './loot'
 
 export type Moved = 'jump' | 'jump2' | 'slide' | 'dash' | 'hook' | 'hookMiss' | 'unhook'
 /** Something taken from an enemy. */
-export interface Loot { what: 'gun' | 'door' | 'plate'; gun?: Held; left: number; spent: boolean }
+export interface Loot { what: 'gun' | 'door' | 'plate'; gun?: Held; left: number; spent: boolean; /** The next one does not wait for this one. */ quick?: boolean }
 /** A gun someone is carrying. */
 export interface Held { id: GunId | 'launcher'; def: GunDef; ammo: number; /** Missing on borrowed guns. */ made?: Recipe }
 const NOTHING: Held = { id: 'pistol', def: HANDS, ammo: 0 }
@@ -61,7 +61,7 @@ export class Player implements Walker {
     this.sight = clamp(this.sight + (on ? dt : -dt) / (this.gun.scoped ? AIM.glassTime : AIM.time), 0, 1)
   }
   /** How wide shots go: steadier when aimed. */
-  get spread() { const d = this.gun, k = this.sight; return d.spread * (1 - k * (1 - (d.pellets > 1 ? AIM.pellets : d.scoped ? AIM.glassSpread : AIM.spread))) + this.bloom * (1 - k * (1 - AIM.bloom)) }
+  get spread() { const d = this.gun, k = this.sight; return d.spread * (1 - k * (1 - (d.pellets > 1 ? AIM.pellets : d.scoped ? AIM.glassSpread : AIM.spread))) + this.bloom * (1 - k * (1 - AIM.bloom)) + (this.hook ? HOOK.sway : 0) }
   get stolen() { return this.held === this.loot?.gun }
 
   place(pos: V3, facing?: V3) {
@@ -98,14 +98,15 @@ export class Player implements Walker {
     const going = wish.lengthSq() > 0.02
     let rise = this.vel.dot(this.up)
     const flat = flatten(this.vel.clone(), this.up)
-    this.hookRest -= dt; this.slideRest -= dt
+    if (!this.hook) this.hookRest -= dt
+    this.slideRest -= dt
     if (this.grounded) { this.airJumps = 1; this.dashes = 1 }
 
     // Presses
     if (inp.hook && !crawl) {
       if (this.hook) { this.hook = null; did.push('unhook') } else if (this.hookRest <= 0) {
         this.hook = this.findHook(phys)
-        if (this.hook) { this.hookT = HOOK.time; this.hookRest = HOOK.rest; this.airJumps = 1; this.dashes = 1; this.sliding = false; this.dashing = 0; did.push('hook'); if (this.grounded) { rise = 4; this.grounded = false } } else did.push('hookMiss')
+        if (this.hook) { this.hookT = HOOK.time; this.hookRest = HOOK.rest; this.airJumps = 1; this.sliding = false; this.dashing = 0; did.push('hook'); if (this.grounded) { rise = 4; this.grounded = false } } else did.push('hookMiss')
       }
     }
     if (inp.dash && !crawl) {
@@ -168,9 +169,10 @@ export class Player implements Walker {
   }
 
   timers(dt: number) {
-    this.cooldown -= dt; this.raising = Math.max(0, this.raising - dt); this.repoRest = Math.max(0, this.repoRest - dt)
+    this.cooldown -= dt; this.raising = Math.max(0, this.raising - dt); 
     const l = this.loot
-    if (l && (l.left -= dt) <= 0) { if (l.spent) this.loot = null; else { l.spent = true; l.left = REPO.spare; this.raising = 0.2 } }
+    if (!l || l.quick) this.repoRest = Math.max(0, this.repoRest - dt)
+    if (l && ((l.left -= dt) <= 0 || (!l.spent && l.gun && l.gun.ammo <= 0))) { if (l.spent) this.loot = null; else { l.spent = true; l.left = REPO.spare; this.raising = 0.2 } }
     this.bloom = Math.max(0, this.bloom - this.gun.bloomDecay * dt)
     // Most of the kick settles back by itself.
     const back = this.recoil * damp(9, dt)

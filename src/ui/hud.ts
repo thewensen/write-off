@@ -110,9 +110,9 @@ export class Hud {
     const down = $('down'); down.hidden = p.down <= 0
     if (p.down > 0) { this.text('downNum', String(Math.ceil(p.down))); $('downBar').style.width = `${(p.down / PLAYER.down) * 100}%` }
     // A bracket round whoever the tether would take from.
-    const t = on && !l && p.repoRest <= 0 ? g.grabTarget() : null, box = $('take')
+    const t = on && !l && p.repoRest <= 0 ? g.grabTarget() ?? g.grabTarget(true) : null, box = $('take')
     box.hidden = !t
-    if (t) { const s = this.view.toScreen(g.holdOf(t).add(g.center)); box.style.left = `${s.x * 100}%`; box.style.top = `${s.y * 100}%`; this.text('takeWord', `Take ${t.has}`) }
+    if (t) { const s = this.view.toScreen(g.holdOf(t).add(g.center)); box.style.left = `${s.x * 100}%`; box.style.top = `${s.y * 100}%`; const ok = g.loose(t); box.classList.toggle('tight', !ok); this.text('takeWord', ok ? `Take ${t.has}` : 'Weaken first') }
     if ((this.banner -= dt) <= 0) $('banner').hidden = true
     $('banner').style.opacity = String(clamp(this.banner * 3, 0, 1))
     this.feed = this.feed.filter((f) => { f.t += dt; f.el.style.opacity = String(clamp((2.6 - f.t) * 2, 0, 1)); if (f.t > 2.6) f.el.remove(); return f.t <= 2.6 })
@@ -211,7 +211,7 @@ export class Hud {
     const R = g.rules.id && !g.aboard ? RULES[g.rules.id] : null; $('rule').hidden = !R
     if (R) { const st = g.rules, say = R.id === 'static' ? (st.live ? 'Storm: keep out of the water' : st.warning ? 'Storm coming' : `Storm in ${Math.ceil(st.storm)}`) : R.id === 'day' ? (st.dark > 0.5 ? 'Night: stay by a lamp' : `Night in ${Math.max(0, Math.ceil(178 - st.clock))}`) : R.id === 'loud' ? (st.din > 0.55 ? 'Too loud' : st.din > 0.25 ? 'Getting loud' : 'Quiet') : R.id === 'light' ? 'Shoot down to go up' : R.id === 'magnet' ? 'Follow the dots' : 'Rob the dead'; this.text('rule', `${R.name}: ${say}`); $('rule').classList.toggle('bad', (R.id === 'static' && (st.live || st.warning)) || (R.id === 'loud' && st.din > 0.55) || (R.id === 'day' && st.dark > 0.5)) }
     if (p.empty) this.ammo('', '', '')
-    else if (p.stolen) this.ammo(`${Math.ceil(p.loot!.left)}`, 's', p.gun.name)
+    else if (p.stolen) this.ammo(`${p.held.ammo}`, 'left', p.gun.name)
     else if (p.reloading > 0) this.ammo('…', '', 'Reloading')
     else if (p.gun.price) this.ammo(`${g.cash}`, '', `coins, ${p.gun.price} a shot. ${p.gun.name}`, g.cash < p.gun.price * 5)
     else this.ammo(`${p.held.ammo}`, `/${p.gun.mag}`, p.gun.name, p.held.ammo <= p.gun.mag * 0.25)

@@ -63,6 +63,7 @@ test('grapple pulls you to a tower and lets go; a miss costs nothing', () => {
 test('Repossess takes a door, a gun or a plate, then throws it', () => {
   for (const [kind, plate, what] of [['doorman', false, 'door'], ['rusher', false, 'gun'], ['rusher', true, 'plate']] as const) {
     const { g, list: [e], at } = ring([kind], 7); e.plate = plate
+    if (what === 'gun') { e.awake = true; run(g, 1, { grab: true }); expect(g.player.loot).toBe(null); e.health = e.most * 0.5 } // held tight until it is hurt
     run(g, 1, { grab: true })
     expect(g.player.loot?.what).toBe(what); expect(e.mood).toBe('scramble')
     expect(what === 'door' ? e.door : what === 'gun' ? e.armed : e.plate).toBe(false)
@@ -149,4 +150,17 @@ test('a long rifle always has a scope, and with auto shoot it takes a head at on
   p.look(1, 0); run(g, 60, { aim: true }); expect(ticks(() => point(0))).toBeLessThan(3)
   // Beside him the crosshair touches nobody, so it stays quiet.
   p.look(1, 0); run(g, 60, { aim: true }); expect(ticks(() => { at(e); p.look(0.045, 0) })).toBe(99)
+})
+
+test('a stolen gun runs out after a few shots, and the next one waits until your hands are empty', () => {
+  const { g, list: [e], at } = ring(['rusher'], 6), p = g.player; e.awake = true; e.health = e.most * 0.5
+  run(g, 1, { grab: true }); expect(p.held.ammo).toBe(3); e.health = e.most = 9999
+  run(g, 100, { fire: true }); expect(p.loot?.spent).toBe(true); expect(p.repoRest).toBe(12)
+  at(e); run(g, 1, { grab: true }); run(g, 60); expect(p.repoRest).toBeLessThan(11.1); expect(p.repoRest).toBeGreaterThan(10.8)
+})
+test('on the rope you shoot wide, and a hit past the shield cuts it', () => {
+  const { g } = ring(), p = g.player, wide = p.spread
+  p.hook = p.pos.clone().addScaledVector(p.up, 20); expect(p.spread).toBeGreaterThan(wide + 0.05)
+  g.hurtPlayer(10, v3()); expect(p.hook).not.toBe(null)
+  p.shield = 0; g.hurtPlayer(10, v3()); expect(p.hook).toBe(null)
 })

@@ -99,7 +99,7 @@ async function run(name, width, height) {
   check(`${name}: nothing to steal, no button`, !(await page.isVisible('[data-b=grab]')))
   await page.tap('[data-b=swap]'); await wait(90); check(`${name}: changes gun`, (await s()).slot === 1)
   const grab = await page.evaluate(async () => {
-    const { game: g } = writeOff, p = g.player, e = g.spawn('x', { site: 'camp' }, ['rusher'], { awake: true })[0]; g.grunts[0] = [e]; e.think = () => []; e.health = 999
+    const { game: g } = writeOff, p = g.player, e = g.spawn('x', { site: 'camp' }, ['rusher'], { awake: true })[0]; g.grunts[0] = [e]; e.think = () => []; e.most = 2000; e.health = 999
     for (let a = 0; a < 6.3; a += 0.3) { const d = p.pos.clone().addScaledVector(p.facing.clone().applyAxisAngle(p.up, a), 7).normalize(); e.pos.copy(d.multiplyScalar(g.phys.planet.ground(d))); if (g.phys.sees(p.eye(), e.chest())) break }
     const to = e.chest().sub(p.eye()).normalize(); p.facing.copy(to).addScaledVector(p.up, -to.dot(p.up)).normalize(); p.pitch = Math.asin(to.dot(p.up)); await new Promise((r) => setTimeout(r, 150)); const b = document.querySelector('[data-b=grab]'); return b.hidden ? 'hidden' : b.className })
   check(`${name}: Take lights up`, grab.includes('ready'), grab)

@@ -448,14 +448,17 @@ export class Game {
     return { d: Math.min(h, b), crit: h <= b + 0.12 && h < Infinity }
   }
 
-  /** Who the tether would take from right now. */
-  grabTarget(): Grunt | null {
+  /** Would it let go? Doors and plates always come off. A gun is held tight until its owner is hurt, staggered or looking elsewhere. */
+  loose(g: Grunt) { return g.has !== 'gun' || !g.alive || !g.awake || g.stagger > 0 || g.health < g.most * REPO.loose }
+
+  /** Who the tether would take from right now. `tight` also counts those who still hold on too well. */
+  grabTarget(tight = false): Grunt | null {
     const p = this.player, eye = p.eye(), aim = p.aim()
     let best: Grunt | null = null, off = REPO.cone
     for (const g of [...this.foes, ...this.bodiesDown()]) {
-      if (!g.has) continue
+      if (!g.has || (!tight && !this.loose(g))) continue
       const body = this.holdOf(g), to = body.clone().sub(eye), a = aim.angleTo(to), d = to.length()
-      if (d <= REPO.range + (g instanceof Assessor ? 4 : 0) && a < off + (g.alive ? 0.35 : 0.8) / Math.max(1, d) && this.phys.sees(eye, body)) { best = g; off = a }
+      if (d <= (g instanceof Assessor ? REPO.bossRange : REPO.range) && a < off + (g.alive ? 0.35 : 0.8) / Math.max(1, d) && this.phys.sees(eye, body)) { best = g; off = a }
     }
     return best
   }
@@ -481,10 +484,11 @@ export class Game {
     }
     const g = p.repoRest > 0 ? null : this.grabTarget()
     if (!g) { this.events.push({ type: 'grabMiss' }); return }
-    const dead = !g.alive, what = g.rob()!, at = this.holdOf(g).add(this.center)
-    g.waits = 0; p.repoRest = REPO.rest * (dead ? 0.35 : g instanceof Assessor ? 0.4 : 1); p.reloading = 0; p.raising = 0.12
-    p.loot = { what, gun: what === 'gun' ? issue(g.def.gun) : undefined, left: REPO.hold, spent: false }
-    p.shield = Math.max(p.shield, Math.min(PLAYER.shield + REPO.plateShield, p.shield + (what === 'plate' ? REPO.plateShield : REPO.shield)))
+    const quick = !g.alive || g instanceof Assessor, what = g.rob()!, at = this.holdOf(g).add(this.center)
+    g.waits = 0; p.repoRest = quick ? REPO.quick : REPO.rest[what]; p.reloading = 0; p.raising = 0.12
+    const gun = what === 'gun' ? issue(g.def.gun) : undefined; if (gun) gun.ammo = REPO.shots[g.def.gun] ?? gun.ammo
+    p.loot = { what, gun, left: REPO.hold, spent: false, quick }
+    if (what === 'plate') p.shield = Math.max(p.shield, Math.min(PLAYER.shield + REPO.plateShield, p.shield + REPO.plateShield))
     g.vel.addScaledVector(p.aim(), -4)
     this.pause = Math.max(this.pause, PAUSE.grab)
     this.events.push({ type: 'grab', at, id: g.id, what })
@@ -624,6 +628,7 @@ export class Game {
     const shield = p.shield > 0
     this.events.push({ type: 'hurt', from, shield })
     if (p.hurt(n)) { p.health = 0; p.down = PLAYER.down; p.hook = null; p.sliding = false; p.dashing = 0; this.events.push({ type: 'down' }) }
+    else if (p.hook && p.shield <= 0) { p.hook = null; this.events.push({ type: 'moved', how: 'unhook' }) } // shot off the rope
   }
 
   private fly(inp: Input, dt: number) {
