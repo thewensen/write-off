@@ -46,6 +46,8 @@ const CHUNKS = 8
 const STONES = 1
 /** What everything built or grown is made of. */
 const stuff = inked()
+/** For small things that move about in numbers: their colour stays with them. */
+const loose = inked(); loose.defines = { ...loose.defines, LOOSE: '' }
 
 interface Copy { m: THREE.Matrix4; d: number; ball?: THREE.Sphere }
 /** Many copies of a few shapes. Only those near the eye and in view are drawn, and only the nearest get an outline. */
@@ -211,7 +213,7 @@ class PlanetView {
 
   private fauna: Fauna | null = null
   /** Animals, once there is ground to stand on. */
-  live(eye: V3, time: number, dt: number) { if (!this.near.visible || this.lush < 0.5 && !this.fauna) return; if (!this.fauna) { this.fauna = new Fauna(this.planet, stuff); this.near.add(this.fauna.root) } this.fauna.update(eye, time, dt) }
+  live(eye: V3, time: number, dt: number) { if (!this.near.visible || this.lush < 0.5 && !this.fauna) return; if (!this.fauna) { this.fauna = new Fauna(this.planet, loose); this.near.add(this.fauna.root) } this.fauna.update(eye, time, dt) }
   /** Where somebody has lit a fire. */
   readonly fires: V3[] = []
   /** Signs of life in a camp that belong to no building: a fire with logs round it, and lamps strung from roof to roof. */
@@ -566,7 +568,7 @@ export class View {
 
   setFx(change: Partial<Fx>) {
     const fx = Object.assign(this.fx, change)
-    surf.uNoise.value = fx.noise; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough; surf.uThin.value = fx.sss; surf.uToon.value = fx.toon; outline.visible = outlineWhole.visible = fx.ink > 0
+    surf.uGrain.value = fx.noise; surf.uNoise.value = fx.drawn; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough; surf.uThin.value = fx.sss; surf.uToon.value = fx.toon; outline.visible = outlineWhole.visible = fx.ink > 0
     near.at = [6, 9, 16][fx.parts]
     for (const p of this.planets) p.rich(fx.parts)
     this.sky.clouds = fx.sky

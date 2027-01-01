@@ -58,3 +58,25 @@ export const paint = bake((() => {
   }
   return (x: number, y: number) => 0.62 + (fade(x, y) - 0.5) * 0.35 - smooth(0.68, 0.72, chip(x, y)) * 0.4 - ink[Math.floor(y * SIZE) * SIZE + Math.floor(x * SIZE)] * 0.45
 })(), (x, y) => 0.5 + (smear(x, y) - 0.5) * 1.1 - smooth(0.66, 0.72, chip(x, y)) * 0.3) // bare patches are smoother
+
+/**
+ * A block of noise, 64 steps each way, that repeats in all three directions. Things are coloured by where a point sits in space,
+ * so there are no seams between faces and nothing to line up. Red is soft lumps, 8 to a block; green is lumps half that size.
+ */
+export const grain = (() => {
+  const S = 64, data = new Uint8Array(S ** 3 * 2), fade = (t: number) => t * t * t * (t * (t * 6 - 15) + 10)
+  for (const [c, cells] of [8, 16].entries()) {
+    const r = makeRng('grain' + cells), step = S / cells, g = Float32Array.from({ length: cells ** 3 * 3 }, () => r() * 2 - 1), f = Array.from({ length: step }, (_, i) => i / step)
+    for (let z = 0; z < S; z++) for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const X = Math.floor(x / step), Y = Math.floor(y / step), Z = Math.floor(z / step), fx = f[x % step], fy = f[y % step], fz = f[z % step], u = fade(fx), v = fade(fy), w = fade(fz)
+      const dot = (i: number, j: number, k: number) => { const at = ((((Z + k) % cells) * cells + ((Y + j) % cells)) * cells + ((X + i) % cells)) * 3; return g[at] * (fx - i) + g[at + 1] * (fy - j) + g[at + 2] * (fz - k) }
+      const mix = (a: number, b: number, t: number) => a + (b - a) * t
+      const n = mix(mix(mix(dot(0, 0, 0), dot(1, 0, 0), u), mix(dot(0, 1, 0), dot(1, 1, 0), u), v), mix(mix(dot(0, 0, 1), dot(1, 0, 1), u), mix(dot(0, 1, 1), dot(1, 1, 1), u), v), w)
+      data[((z * S + y) * S + x) * 2 + c] = Math.min(1, Math.max(0, 0.5 + n * 0.85)) * 255
+    }
+  }
+  const t = new THREE.Data3DTexture(data, S, S, S); t.format = THREE.RGFormat
+  t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.unpackAlignment = 1
+  t.generateMipmaps = true; t.needsUpdate = true // far away it averages out to plain colour, so it never glitters
+  return letGoOf(t)
+})()
