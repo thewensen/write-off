@@ -10,7 +10,7 @@ const THIGH = 1.85, SHIN = 1.85
 /** The Loss Assessor. Its feet stay where they are put: each one is lifted only when the body has walked past it. */
 export class BossView implements FoeView {
   readonly root = new THREE.Group(); kick = 0
-  private skin = inked({ uFill: { value: 1.35 } }); private body = new THREE.Group(); private head: THREE.Mesh; private arms: THREE.Mesh[]; private legs: { hip: THREE.Mesh; knee: THREE.Mesh }[]; private plates: THREE.Mesh[]
+  private skin = inked({ uFill: { value: 1.35 }, uFoe: { value: 1 } }); private body = new THREE.Group(); private head: THREE.Mesh; private arms: THREE.Mesh[]; private legs: { hip: THREE.Mesh; knee: THREE.Mesh }[]; private plates: THREE.Mesh[]
   private age = 0
   private part(id: string, to: THREE.Object3D, at: [number, number, number]) { const m = ink(new THREE.Mesh(buildBoss(id), this.skin)); m.position.set(...at); to.add(m); return m }
   constructor() {

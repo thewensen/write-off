@@ -55,7 +55,7 @@ const turned = new THREE.Matrix4()
 export class GruntView implements FoeView {
   owed = 0
   readonly root = new THREE.Group()
-  private skin = inked({ uFill: { value: 3.0 } })
+  private skin = inked({ uFill: { value: 3.0 }, uFoe: { value: 1 } })
   private rig: Rig; private legs: Legs; private face: Face; private arms: Arm[]; private loose: Loose
   private glow: THREE.Mesh; private door: THREE.Mesh | null = null
   private make: (far: boolean) => THREE.BufferGeometry; private close = false

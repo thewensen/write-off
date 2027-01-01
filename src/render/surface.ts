@@ -129,9 +129,9 @@ export const FADES = '\nattribute vec2 aFades; uniform vec4 uFar;', GROW = /* gl
 export const fades = (geo: THREE.BufferGeometry, reach: number, lined: number) => geo.setAttribute('aFades', new THREE.InstancedBufferAttribute(new Float32Array([reach, lined]), 2, false, 1e6)) // one pair for all copies
 /** Single things lose their line at this distance. */
 export const LINED = 170
-/** The one material every made thing wears. `uFlash` lights it up white, `uFill` lifts its shadows so that people stand out. Colour, sheet and finish come from the model itself (see art/kit.ts). `whole` is for what no deleted planet can take with it: your ship. */
+/** The one material every made thing wears. `uFlash` lights it up white, `uFill` lifts its shadows so that people stand out, `uFoe` darkens enemies far away, inside their red line. Colour, sheet and finish come from the model itself (see art/kit.ts). `whole` is for what no deleted planet can take with it: your ship. */
 export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParameters = {}, whole = false) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...extra }), mine: Values = { uFlash: { value: 0 }, uFill: { value: 1 }, ...own }
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...extra }), mine: Values = { uFlash: { value: 0 }, uFill: { value: 1 }, uFoe: { value: 0 }, ...own }
   m.userData.own = mine
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, surf, air, mine)
@@ -142,7 +142,7 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
         vSpot = (instanceMatrix * vec4(position, 1.0)).xyz; // no two rocks alike
       #endif${GROW}`).replace('#include <color_vertex>', '#include <color_vertex>\n vColor.rgb *= vColor.rgb; // kept as a square root')
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vAt; varying vec4 vFin; varying vec3 vSpot; uniform float uFlash, uFill;${HEAD}`)
+      varying vec2 vAt; varying vec4 vFin; varying vec3 vSpot; uniform float uFlash, uFill, uFoe;${HEAD}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       ${whole ? '' : only('cut(-vViewPosition, vViewPosition);')}
       vec4 sheet = vec4(0.55, 0.5, 0.5, 0.0); if (uNoise + uNormal + uRough > 0.0) sheet = texture(uSkins, vec3(vAt, floor(vFin.x + 0.5)));
@@ -191,7 +191,11 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
         normal = normalize(normal - (T * rise.x + B * rise.y) * big);
       }
       ${CALM}`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * max(0.0, vFin.w) * 2.2 + vec3(1.0, 0.95, 0.85) * uFlash + vec3(3.0, 0.9, 0.2) * rim;')
+      .replace('#include <emissivemap_fragment>', `if (uFoe > 0.0) { // whoever wants you dead reads from far off: a dark shape with a red line round it (see isFoe). Close up it is gone.
+        float off = length(vViewPosition), far = uFoe * smoothstep(9.0, 34.0, off), edge = 1.0 - abs(dot(smoothly, normalize(vViewPosition)));
+        diffuseColor.rgb *= 1.0 - far * 0.45; totalEmissiveRadiance += vec3(1.0, 0.74, 0.36) * far * smoothstep(0.3, 0.8, edge) * 0.25;
+      }
+      ` + 'totalEmissiveRadiance += diffuseColor.rgb * max(0.0, vFin.w) * 2.2 + vec3(1.0, 0.95, 0.85) * uFlash + vec3(3.0, 0.9, 0.2) * rim;')
       .replace('#include <lights_fragment_end>', toon(0.05, 0.36) + '\nreflectedLight.indirectDiffuse *= uFill;')
   }
   m.customProgramCacheKey = () => 'inked' + (cutting && !whole); all.add(m); m.addEventListener('dispose', () => all.delete(m))
@@ -272,11 +276,11 @@ export const grownShade = (() => {
 })()
 
 /** The outline: the same shape again, a few pixels fatter, inside out and black. */
-const line = (whole = false, blown = false) => {
+const line = (whole = false, blown = false, foe = false) => {
   const m = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide })
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, air, { uTime: surf.uTime, uWind: surf.uWind, uFar: surf.uFar, uLine: surf.uLine, uScreen: surf.uScreen, uEdge: surf.uEdge, uDoomed: surf.uDoomed })
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vEye; uniform vec4 uEdge, uDoomed;').replace('#include <color_fragment>', '#include <color_fragment>\n' + (whole ? '' : only('if (length(vEye - uDoomed.xyz) < uDoomed.w && length(vEye - uEdge.xyz) > uEdge.w) discard;')))
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vEye; uniform vec4 uEdge, uDoomed;').replace('#include <color_fragment>', '#include <color_fragment>\n' + (foe ? 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.05, 0.015), smoothstep(8.0, 22.0, length(vEye)));\n' : '') + (whole ? '' : only('if (length(vEye - uDoomed.xyz) < uDoomed.w && length(vEye - uEdge.xyz) > uEdge.w) discard;')))
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aOut; uniform float uLine; uniform vec2 uScreen; varying vec3 vEye;' + FADES + (blown ? '\nattribute vec4 aFin;' + WIND : '')).replace('#include <begin_vertex>', (blown ? MOVE : '#include <begin_vertex>') + GROW)
       .replace('#include <project_vertex>', `#include <project_vertex>
       vEye = mvPosition.xyz;
@@ -290,20 +294,23 @@ const line = (whole = false, blown = false) => {
         #endif
         vec2 dir = (projectionMatrix * vec4(normalMatrix * o, 0.0)).xy * uScreen;
         // Thick up close, thin far away, and never the same width all the way round.
-        float wide = uLine * uScreen.y / 1080.0 * clamp(4.5 / gl_Position.w, 0.26, 1.0) * (0.8 + 0.4 * sin(dot(position, vec3(5.1, 3.7, 4.3))));
+        float wide = uLine * uScreen.y / 1080.0 * clamp(4.5 / gl_Position.w, ${foe ? '0.85' : '0.26'}, 1.0) * (0.8 + 0.4 * sin(dot(position, vec3(5.1, 3.7, 4.3))));
         float last = aFades.y > 0.0 ? aFades.y * uFar.y : uFar.z; wide *= smoothstep(last, last * 0.7, gl_Position.w);
         gl_Position.xy += dir / max(length(dir), 1e-5) * wide * 2.0 / uScreen * gl_Position.w;
+        ${foe ? 'vec4 behind = projectionMatrix * (mvPosition - vec4(0.0, 0.0, 0.7 * smoothstep(6.0, 16.0, gl_Position.w), 0.0)); gl_Position.z = behind.z / behind.w * gl_Position.w; // from far off only round the whole body, not round every pocket' : ''}
       }`)
   }
-  m.customProgramCacheKey = () => 'line' + blown + (cutting && !whole); all.add(m)
+  m.customProgramCacheKey = () => 'line' + blown + foe + (cutting && !whole); all.add(m)
   return m
 }
 export const outline = line(), outlineWhole = line(true), outlineGrown = line(false, true)
 /** three.js looks for the right program again whenever one material goes from a single thing to a group of copies or to a body with bones, many times a picture. So each of the three has its own, for lines and for shadows. */
-const outlineMany = line(), outlineBones = line(), shadeMany = new THREE.MeshDepthMaterial(), shadeBones = new THREE.MeshDepthMaterial()
-export const pens = [outline, outlineWhole, outlineGrown, outlineMany, outlineBones]
+const outlineMany = line(), outlineBones = line(), outlineFoe = line(false, false, true), outlineFoeBones = line(false, false, true), shadeMany = new THREE.MeshDepthMaterial(), shadeBones = new THREE.MeshDepthMaterial()
+export const pens = [outline, outlineWhole, outlineGrown, outlineMany, outlineBones, outlineFoe, outlineFoeBones]
+/** Whoever wants you dead has a red line from far off, and a black one close up. */
+const isFoe = (m: THREE.Mesh) => !!(m.material as THREE.Material).userData?.own?.uFoe?.value
 /** Adds the outline to a mesh. It stays out of reflections and shadows. */
-export function ink<T extends THREE.Mesh>(mesh: T, shadow = true, pen = mesh instanceof THREE.InstancedMesh ? outlineMany : mesh instanceof THREE.SkinnedMesh ? outlineBones : outline): T {
+export function ink<T extends THREE.Mesh>(mesh: T, shadow = true, pen = mesh instanceof THREE.InstancedMesh ? outlineMany : mesh instanceof THREE.SkinnedMesh ? (isFoe(mesh) ? outlineFoeBones : outlineBones) : isFoe(mesh) ? outlineFoe : outline): T {
   if (mesh instanceof THREE.InstancedMesh) mesh.customDepthMaterial ??= shadeMany; else if (mesh instanceof THREE.SkinnedMesh) mesh.customDepthMaterial ??= shadeBones
   mesh.castShadow = mesh.receiveShadow = shadow; letGo(mesh.geometry)
   const l = mesh instanceof THREE.InstancedMesh ? new THREE.InstancedMesh(mesh.geometry, pen, 0) : mesh instanceof THREE.SkinnedMesh ? new THREE.SkinnedMesh(mesh.geometry, pen) : new THREE.Mesh(mesh.geometry, pen)

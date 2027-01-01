@@ -16,7 +16,7 @@ const once = <T,>(k: string, make: () => T): T => { if (!store.has(k)) store.set
 export class OtherView implements FoeView {
   readonly root = new THREE.Group()
   kick = 0
-  private skin = inked({ uFill: { value: 1.8 } }); private body = new THREE.Group()
+  private skin = inked({ uFill: { value: 1.8 }, uFoe: { value: 1 } }); private body = new THREE.Group()
   private parts: THREE.Mesh[] = []; private age = Math.random() * 9; private walk = 0; private pop = 0
   private glow = new THREE.Mesh(new THREE.OctahedronGeometry(0.17), new THREE.MeshBasicMaterial({ color: 0xffa21f }))
   private pose: (g: Grunt, dt: number, speed: number) => void
