@@ -20,7 +20,7 @@ import { sunlight } from './air'
 import { Sight, sunk } from './cull'
 import { Fauna } from './fauna'
 import { OtherView, type FoeView } from './foes'
-import { grown, grownFirst, grownShade, outlineGrown, pens, ground, fades, ink, inked, LINED, outlineWhole, cutWorld, SMALL, surf } from './surface'
+import { grown, grownFirst, grownShade, outlineGrown, pens, ground, puddle, fades, ink, inked, LINED, outlineWhole, cutWorld, SMALL, surf } from './surface'
 import { build, built, dress, hearth } from '../art/camp'
 import { buildTrim, lay, rubble, TRIM, trim } from '../art/trim'
 import { buildGun, buildHands, type GunParts } from '../art/gun'
@@ -113,7 +113,7 @@ class PlanetView {
   constructor(readonly planet: Planet) {
     this.index = planet.def.biome
     this.root.position.copy(planet.center)
-    const look = { sea: planet.def.radius + planet.def.sea, water: planet.def.colors.sea, rock: planet.def.colors.rock }, land = ground(look)
+    const look = { sea: planet.def.radius + planet.def.sea, water: planet.def.colors.sea, rock: planet.def.colors.rock, ice: !!planet.def.colors.ice && planet.def.rule !== 'static' }, land = ground(look)
     this.land = land
     const size = GRID / CHUNKS
     for (let f = 0; f < 6; f++) for (let cy = 0; cy < CHUNKS; cy++) for (let cx = 0; cx < CHUNKS; cx++) this.chunks.push({ f, x: cx * size, y: cy * size, dir: planet.gridDir(f, (cx + 0.5) * size, (cy + 0.5) * size, v3()), wet: false, mesh: null, near: 0, ball: null, top: 0 })
@@ -493,6 +493,8 @@ class ThingView {
   }
 }
 const POOL = (() => { const s = new THREE.Shape(); for (let i = 0; i <= 28; i++) { const a = (i / 28) * Math.PI * 2, r = 1 + Math.sin(a * 3 + 1) * 0.09 + Math.sin(a * 5) * 0.06; if (i) s.lineTo(Math.cos(a) * r, Math.sin(a) * r); else s.moveTo(Math.cos(a) * r, Math.sin(a) * r) } return new THREE.ShapeGeometry(s, 1).rotateX(-Math.PI / 2) })()
+/** The printed lake is wide enough that it has to follow the curve of the planet, or its rim would hang in the air. */
+const LAKE_R = 12.4, LAKE = (() => { const g = new THREE.RingGeometry(0, LAKE_R, 40, 6).rotateX(-Math.PI / 2), p = g.getAttribute('position'); for (let i = 0; i < p.count; i++) p.setY(i, -(p.getX(i) ** 2 + p.getZ(i) ** 2) / 1200); g.computeVertexNormals(); return g })()
 const BEAM = new THREE.CylinderGeometry(1, 1.5, 1, 10, 1, true)
 
 /** Puts the small parts of a gun on it: one draw for all the screws, one for all the slots, and so on. */
@@ -678,7 +680,7 @@ export class View {
       const t = (shadow.map = new THREE.WebGLRenderTarget(map, map, { format: THREE.RedFormat })), d = (t.depthTexture = new THREE.DepthTexture(map, map, THREE.UnsignedShortType)); d.compareFunction = THREE.LessEqualCompare; d.minFilter = d.magFilter = THREE.LinearFilter; this.renderer.initRenderTarget(t); this.depthOnly(t); shadow.camera.updateProjectionMatrix()
     }
     this.dust.density = fx.particles
-    this.mirror.part = [0, 0.3, 0.5][fx.mirror]; this.mirror.resize()
+    this.mirror.part = [0, 0.25, 0.35, 0.5][fx.mirror]; this.mirror.resize()
     this.post.set(fx)
   }
 
@@ -877,8 +879,8 @@ export class View {
     cam.updateMatrixWorld()
     const here = this.planets.find((p) => p.planet === g.phys.planet)!, level = g.phys.planet.def.radius + g.phys.planet.def.sea
     this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
-    const shine = here.seesWater(this.frustum) ? smooth(260, 120, alt) : 0, eye = v3().subVectors(cam.position, g.center)
-    this.sight.aim(cam, g.center, shine > 0 && this.mirror.part ? { up, level } : null, this.sun.castShadow ? { at: v3().subVectors(aim, g.center), dir: sd, reach: REACH * 1.42 } : null)
+    const eye = v3().subVectors(cam.position, g.center), { shine, plane } = this.waterline(here, eye, up, level, alt)
+    this.sight.aim(cam, g.center, shine > 0 && this.mirror.part ? plane : null, this.sun.castShadow ? { at: v3().subVectors(aim, g.center), dir: sd, reach: REACH * 1.42 } : null)
     for (const [k, v] of this.grunts) if (!live.has(k)) { this.scene.remove(v.root); v.dispose?.(); this.grunts.delete(k) }
     for (const e of live) {
       let v = this.grunts.get(e)
@@ -958,7 +960,7 @@ export class View {
     here.cull(this.sight)
     // People and things behind the curve of the planet.
     for (const o of [...this.grunts.values(), ...[...this.stand.values()].filter((v) => v.t.body === g.body)]) if (o.root.visible && sunk(eye, v3().subVectors(o.root.position, g.center), 12, level)) o.root.visible = false
-    this.mirror.draw(cam, v3().copy(g.center).addScaledVector(up, level), up, shine)
+    this.mirror.draw(cam, v3().copy(g.center).addScaledVector(plane.up, plane.level), plane.up, shine)
     this.sky.draw(cam)
     this.post.render(g.aboard ? 20 : 1.2, sd, 1 - out, dt, this.fx.rays && this.sun.castShadow ? this.sun : null, this.sunny)
     this.adapt(dt)
@@ -1006,15 +1008,30 @@ export class View {
     for (; w < this.vows.length; w++) this.vows[w].visible = false
   }
   private pools: THREE.Mesh[] = []; private dots: THREE.Mesh[] = []; private drop = 0
-  private poolMat = new THREE.MeshStandardMaterial({ color: 0x5aa7c4, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.82, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+  private poolMat = puddle()
   private hotMat = new THREE.MeshBasicMaterial({ color: 0xbfeaff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+  /** Water that lies on top of the ground: a stormy planet's puddles, and the lake that was printed as a claim. */
+  private puddles(g: Game): { at: V3; r: number; hot: boolean }[] {
+    const planet = g.phys.planet, made = planet.def.sites.filter((s) => s.kind === 'claim-lake').map((s) => { const d = planet.site(s.id).dir; return { at: d.clone().multiplyScalar(planet.ground(d) + 0.08), r: LAKE_R, hot: false } })
+    return g.rules.id === 'static' ? [...g.rules.puddles, ...made] : made
+  }
+  /** The flat piece of water to draw the mirrored world for, in planet coordinates. There is one picture a frame, so a puddle at your feet goes before the lake behind it. */
+  private waterline(here: PlanetView, eye: V3, up: V3, level: number, alt: number) {
+    const lake = here.seesWater(this.frustum), fade = smooth(260, 120, alt); let pool: V3 | null = null, near = lake ? 14 : 60
+    for (const p of this.puddles(this.game)) { const d = p.at.distanceTo(eye) - p.r; if (d < near && this.frustum.intersectsSphere(BALL.set(v3().copy(p.at).add(this.game.center), p.r))) { near = d; pool = p.at } }
+    if (pool) return { shine: fade, plane: { up: pool.clone().normalize(), level: pool.length() + 0.07 } }
+    // The planet curves, so the water is laid flat where you look, not where you stand. Otherwise the far shore sinks out of its own reflection.
+    const way = this.camera.getWorldDirection(v3()), down = -way.dot(up), ahead = way.addScaledVector(up, down), high = Math.max(0.5, eye.length() - level)
+    const out = ahead.lengthSq() > 1e-4 ? Math.min(60, high / (Math.max(0, down) + 0.07)) : 0
+    return { shine: lake ? fade : 0, plane: { up: out ? ahead.normalize().multiplyScalar(out / level).add(up).normalize() : up.clone(), level } }
+  }
   /** What a planet's rule looks like: puddles, pylons drawing drops of light round themselves, lamps, dust in low gravity, the edge of a deleted world. */
   private laws(g: Game, dt: number, up: V3) {
     const id = g.rules.id, eye = this.camera.position, tick = dt > 0
-    const wet = id === 'static' ? g.rules.puddles : []
+    const wet = this.puddles(g)
     wet.forEach((p, i) => {
       const m = (this.pools[i] ??= (() => { const m = new THREE.Mesh(POOL, this.poolMat); m.receiveShadow = true; this.scene.add(m); return m })()), n = p.at.clone().normalize()
-      m.visible = true; m.material = p.hot && Math.sin(this.time * 50 + i) > -0.4 ? this.hotMat : this.poolMat; m.position.copy(p.at).add(g.center).addScaledVector(n, 0.07); m.quaternion.setFromUnitVectors(v3(0, 1, 0), n); m.scale.set(p.r, 1, p.r)
+      m.visible = true; m.material = p.hot && Math.sin(this.time * 50 + i) > -0.4 ? this.hotMat : this.poolMat; m.position.copy(p.at).add(g.center).addScaledVector(n, 0.07); m.quaternion.setFromUnitVectors(v3(0, 1, 0), n); m.geometry = p.r === LAKE_R ? LAKE : POOL; if (p.r === LAKE_R) m.scale.setScalar(1); else m.scale.set(p.r, 1, p.r)
       if (tick && (p.hot || g.rules.warning) && m.position.distanceTo(eye) < 90) for (let k = 0; k < (p.hot ? 3 : 1); k++) { const o = this.any(1).cross(n).normalize().multiplyScalar(p.r * Math.random()); this.dust.add(m.position.clone().add(o).addScaledVector(n, 0.1 + Math.random() * (p.hot ? 1.3 : 0.3)), n.clone().multiplyScalar(2), { color: 0x9fe0ff, size: p.hot ? 0.34 : 0.16, to: 0.03, life: 0.16, glow: 1, power: 2.4 }) }
     })
     for (let i = wet.length; i < this.pools.length; i++) this.pools[i].visible = false

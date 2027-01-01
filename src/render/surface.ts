@@ -323,10 +323,42 @@ export function ink<T extends THREE.Mesh>(mesh: T, shadow = true, pen = mesh ins
   return mesh
 }
 
+/** What water and ice show of the world behind them. Flat water mirrors little of what is under your eyes and nearly everything further off, so it has to be dark underneath for that to show. */
+const MIRRORED = /* glsl */ `
+  uniform sampler2D uReflection; uniform float uMirror; uniform vec2 uScreen;
+  // tilt is how far waves push the picture aside, smear how much they draw it out up and down.
+  vec3 mirrored(vec2 tilt, float smear) {
+    vec2 uv = gl_FragCoord.xy / uScreen; uv.x = 1.0 - uv.x; uv += vec2(-tilt.x, tilt.y * 1.6) * 0.24; vec3 seen = vec3(0.0);
+    for (int i = -2; i <= 2; i++) seen += texture2D(uReflection, clamp(uv + vec2(0.0, float(i) * 0.5 * smear), 0.002, 0.998)).rgb * (i == 0 ? 0.3 : abs(i) == 1 ? 0.22 : 0.13);
+    return seen;
+  }
+  float glancing(vec3 n, vec3 eye) { return 1.0 - clamp(dot(n, normalize(eye)), 0.0, 1.0); }`
+
+/** Water that lies on top of the ground: puddles and the printed lake. */
+export function puddle() {
+  const m = new THREE.MeshStandardMaterial({ color: 0x3f7f96, roughness: 0.12, transparent: true, opacity: 0.86, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, surf, air)
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = mat3(modelMatrix) * position;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vAt; uniform highp sampler3D uBlock; uniform float uTime;${MIRRORED}`)
+      .replace('#include <opaque_fragment>', `
+      if (uMirror > 0.0) {
+        vec2 wave = texture(uBlock, vAt / 7.0 + uTime * vec3(0.011, 0.007, -0.009)).rg + texture(uBlock, vAt / 2.9 - uTime * vec3(0.013, 0.016, 0.008)).rg * 0.5 - 0.75;
+        float shine = 0.14 + 0.82 * pow(glancing(normal, vViewPosition), 2.4);
+        outgoingLight = mix(outgoingLight, totalDiffuse * 0.6 * (1.0 - shine) + reflectedLight.directSpecular + mirrored(wave * 0.16, 0.004) * shine, uMirror); diffuseColor.a = mix(diffuseColor.a, 1.0, shine * uMirror);
+      }
+      #include <opaque_fragment>`)
+  }
+  m.customProgramCacheKey = () => 'puddle'
+  return m
+}
+
 /** A planet's ground, and the water in its hollows. It has no texture positions, so sheets are projected along the three axes. */
-export function ground({ sea, water, rock, far = false }: { sea: number; water: number; rock: number; far?: boolean }) {
+export function ground({ sea, water, rock, ice = false, far = false }: { sea: number; water: number; rock: number; /** Its lakes are frozen. */ ice?: boolean; far?: boolean }) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, fog: !far })
   if (far) m.defines = { ...m.defines, FAR: '' }
+  if (ice) m.defines = { ...m.defines, ICE: '' }
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, surf, air, { uEarth: { value: earth }, uSea: { value: sea }, uWater: { value: new THREE.Color(water) }, uRock: { value: new THREE.Color(rock) } })
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
@@ -334,8 +366,8 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
       vP = position; vN = normal; vTurn = normalMatrix;`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vP; varying vec3 vN; varying mat3 vTurn;
-      uniform sampler2D uEarth, uReflection; uniform float uSea, uMirror; uniform vec3 uWater, uRock; uniform vec2 uScreen;${HEAD}
-      float wet = 0.0; // 1 where there is water
+      uniform sampler2D uEarth; uniform float uSea; uniform vec3 uWater, uRock;${HEAD}${MIRRORED}
+      float wet = 0.0, snow = 0.0; // 1 where there is water or ice, and where snow lies on the ice
       vec3 axes(vec3 n) { n = pow(abs(n), vec3(6.0)); return n / (n.x + n.y + n.z); }
       // Which way a sheet rises, along the planet's own axes.
       vec3 climb(vec4 a, vec4 b, vec4 c, vec3 w) { vec2 sa = (a.gb * 2.0 - 1.0) * w.x, sb = (b.gb * 2.0 - 1.0) * w.y, sc = (c.gb * 2.0 - 1.0) * w.z; return vec3(sb.x + sc.x, sa.y + sc.y, sa.x + sb.y); }
@@ -378,6 +410,16 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
       }
       wet = 1.0 - smoothstep(0.03, 0.06, dry);
       diffuseColor.rgb *= 1.0 - 0.35 * uNoise * (1.0 - smoothstep(0.5, 0.56, dry + (dune.x - 0.5) * 0.8)); // damp sand along the shore
+      #ifdef ICE
+      if (wet > 0.0) { // black ice with cracks in it, and snow blown over parts of it
+        float away = length(vViewPosition), calm = 1.0 - smoothstep(20.0, 160.0, away) * 0.8; vec2 a = lumps(vP / 41.0), b = lumps(vP / 11.0 + a.grg * 0.12), c = lumps(vP / 2.3);
+        snow = smoothstep(0.16, 0.5, a.r * 0.75 + b.g * 0.45 + c.r * 0.12);
+        float w = fwidth(b.r) + 0.004, w2 = fwidth(a.g) + 0.003, crack = (1.0 - smoothstep(w, w * 2.2, abs(b.r))) * 0.55 * (1.0 - smoothstep(25.0, 70.0, away)) + (1.0 - smoothstep(w2, w2 * 2.4, abs(a.g + b.g * 0.08))) * 0.8 * (1.0 - smoothstep(60.0, 160.0, away));
+        rise = mix(rise, (relief(vP / 9.0, axis).yzw * 0.018 + relief(vP / 2.1, axis).yzw * 0.01 * close) * calm, wet);
+        vec3 deep = uWater * (0.42 + 0.3 * b.g + 0.16 * a.g); deep = mix(deep, vec3(0.78, 0.9, 0.96), clamp(crack, 0.0, 1.0) * 0.6);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(deep, vec3(0.8, 0.86, 0.92) * (1.0 + c.g * 0.12), snow), wet); inkHere *= 1.0 - wet;
+      }
+      #else
       if (wet > 0.0) { // small waves, two sets drifting across each other
         float calm = 1.0 - smoothstep(20.0, 160.0, length(vViewPosition)) * 0.8;
         vec4 w1 = relief(vP / 5.3 + uTime * vec3(0.021, 0.013, -0.017), axis), w2 = relief(vP / 12.0 - uTime * vec3(0.009, 0.014, 0.011), axis);
@@ -385,9 +427,10 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
         // Foam lines that follow the shore.
         float foam = smoothstep(0.62, 0.66, w1.x * 0.5 + w2.x * 0.5) * 0.35 * close * uNoise;
         diffuseColor.rgb = mix(diffuseColor.rgb, uWater * (1.0 + ripple * (0.55 - 0.35 * uMirror)) + foam, wet); inkHere *= 1.0 - wet;
-      }`)
+      }
+      #endif`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = 1.0;
-      if (uRough > 0.0) roughnessFactor = mix(clamp(0.96 - steep * 0.14 + (0.5 - sheet.r) * 0.25 * close - 0.42 * (1.0 - smoothstep(0.05, 0.6, dry)), 0.3, 1.0), close > 0.0 || length(vViewPosition) < 400.0 ? 0.2 : 0.5, wet); // dust is dull, stone less so, damp sand shines
+      if (uRough > 0.0) roughnessFactor = mix(clamp(0.96 - steep * 0.14 + (0.5 - sheet.r) * 0.25 * close - 0.42 * (1.0 - smoothstep(0.05, 0.6, dry)), 0.3, 1.0), close > 0.0 || length(vViewPosition) < 400.0 ? 0.2 + snow * 0.65 : 0.5, wet); // dust is dull, stone less so, damp sand shines
 `)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       smoothly = normal; vec3 tilt = vTurn * rise * min(uNormal, 1.0);
@@ -396,14 +439,14 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
       .replace('#include <lights_fragment_end>', toon(0.05, 'uBand'))
       .replace('#include <opaque_fragment>', `
       if (wet * uMirror > 0.0) {
-        vec2 uv = gl_FragCoord.xy / uScreen; uv.x = 1.0 - uv.x;
-        uv += vec2(-tilt.x, tilt.y * 1.6) * 0.24;
-        float shine = 0.06 + 0.9 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.5);
-        // Small waves smear a reflection up and down, more so the further out it lies.
-        float smear = mix(0.003, 0.014, smoothstep(4.0, 90.0, length(vViewPosition))); vec3 seen = vec3(0.0);
-        for (int i = -2; i <= 2; i++) seen += texture2D(uReflection, clamp(uv + vec2(0.0, float(i) * 0.5 * smear), 0.002, 0.998)).rgb * (i == 0 ? 0.3 : abs(i) == 1 ? 0.22 : 0.13);
+        float side = glancing(normal, vViewPosition), away = smoothstep(4.0, 90.0, length(vViewPosition));
+        #ifdef ICE
+          float shine = (0.24 + 0.72 * pow(side, 2.0)) * (1.0 - snow * 0.85), smear = mix(0.004, 0.007, away), under = 1.0;
+        #else
+          float shine = 0.12 + 0.84 * pow(side, 2.4), smear = mix(0.003, 0.012, away), under = 0.62; // small waves smear a reflection up and down, more so the further out it lies
+        #endif
         // The reflected world takes the place of the plain sky light. The sun's own glint stays.
-        outgoingLight = mix(outgoingLight, totalDiffuse * (1.0 - shine) + reflectedLight.directSpecular + seen * shine, wet * uMirror);
+        outgoingLight = mix(outgoingLight, totalDiffuse * under * (1.0 - shine) + reflectedLight.directSpecular + mirrored(tilt.xy, smear) * shine, wet * uMirror);
       }
       outgoingLight += vec3(3.0, 0.9, 0.2) * rim;
       #include <opaque_fragment>`)

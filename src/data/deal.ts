@@ -28,7 +28,7 @@ export const PALETTES: { biome: number; colors: Colors }[] = [
   { biome: 0, colors: { low: 0x86706a, mid: 0x5f4a4c, high: 0xd8b98f, rock: 0x3c3136, sea: 0xe0762f, sky: 0xd98d6b, leaf: 0x9fae4e } },
   { biome: 0, colors: { low: 0xcfa87c, mid: 0xab7c54, high: 0xe8d4b0, rock: 0xa06a3c, sea: 0x2fa0a8, sky: 0x8fcfe0, leaf: 0x2f7f6a } },
   { biome: 1, colors: { low: 0x74a99a, mid: 0x4d857d, high: 0xd4ead2, rock: 0x37585a, sea: 0xb0588a, sky: 0xbfe0c8, leaf: 0xe88a5a } },
-  { biome: 0, colors: { low: 0xe4ecf2, mid: 0xb4c6d6, high: 0xffffff, rock: 0x64788c, sea: 0x5fb4d4, sky: 0xc4dcf0, leaf: 0x3f7a78 } },
+  { biome: 0, colors: { low: 0xe4ecf2, mid: 0xb4c6d6, high: 0xffffff, rock: 0x64788c, sea: 0x5fb4d4, sky: 0xc4dcf0, leaf: 0x3f7a78, ice: true } },
 ]
 
 export type JobId = 'raid' | 'heist' | 'hunt' | 'holdout' | 'foreclosure'
