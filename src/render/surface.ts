@@ -7,6 +7,8 @@ import { earth, grain } from './noise'
 
 /** Shared switches and values for every surface. 0 turns a part off. */
 export const surf = {
+  /** Draw distance: added for height, times what is inked, where single things lose their line, times what is small. */
+  uFar: { value: new THREE.Vector4(0, 1, 170, 1) },
   uSkins: { value: skins },
   /** The hand-drawn sheets, with their pen marks and wear. */
   uNoise: { value: 1 },
@@ -112,6 +114,16 @@ const toon = (dark: number, light: number | string) => /* glsl */ `#include <lig
   #endif`
 
 type Values = Record<string, THREE.IUniform>
+/** What is drawn less far than this counts as small: the lower settings bring it closer. */
+export const SMALL = 200
+/** How far off a group of copies is drawn and inked. Over the last stretch a copy grows out of the ground and its line gets thinner, so nothing appears at once. Put `FADES` among the declarations, and `GROW` after begin_vertex. */
+export const FADES = '\nattribute vec2 aFades; uniform vec4 uFar;', GROW = /* glsl */ `
+      #ifdef USE_INSTANCING
+        if (aFades.x > 0.0) { float last = aFades.x * (aFades.x < ${SMALL}.0 ? uFar.w : 1.0) + uFar.x; transformed *= smoothstep(last, last * 0.84, length((modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz)); }
+      #endif`
+export const fades = (geo: THREE.BufferGeometry, reach: number, lined: number) => geo.setAttribute('aFades', new THREE.InstancedBufferAttribute(new Float32Array([reach, lined]), 2, false, 1e6)) // one pair for all copies
+/** Single things lose their line at this distance. */
+export const LINED = 170
 /** The one material every made thing wears. `uFlash` lights it up white, `uFill` lifts its shadows so that people stand out. Colour, sheet and finish come from the model itself (see art/kit.ts). `whole` is for what no deleted planet can take with it: your ship. */
 export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParameters = {}, whole = false) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...extra }), mine: Values = { uFlash: { value: 0 }, uFill: { value: 1 }, ...own }
@@ -119,11 +131,11 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, surf, air, mine)
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-      attribute vec4 aFin; varying vec2 vAt; varying vec4 vFin; varying vec3 vSpot;`).replace('#include <begin_vertex>', `#include <begin_vertex>
+      attribute vec4 aFin; varying vec2 vAt; varying vec4 vFin; varying vec3 vSpot;${FADES}`).replace('#include <begin_vertex>', `#include <begin_vertex>
       vAt = uv; vFin = vec4(aFin.x, aFin.yz / 255.0, aFin.w / 80.0 - 0.5); vSpot = position;
       #if defined(USE_INSTANCING) && !defined(LOOSE)
         vSpot = (instanceMatrix * vec4(position, 1.0)).xyz; // no two rocks alike
-      #endif`).replace('#include <color_vertex>', '#include <color_vertex>\n vColor.rgb *= vColor.rgb; // kept as a square root')
+      #endif${GROW}`).replace('#include <color_vertex>', '#include <color_vertex>\n vColor.rgb *= vColor.rgb; // kept as a square root')
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec2 vAt; varying vec4 vFin; varying vec3 vSpot; uniform float uFlash, uFill;${HEAD}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -184,9 +196,9 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
 const line = (whole = false) => {
   const m = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide })
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, air, { uLine: surf.uLine, uScreen: surf.uScreen, uEdge: surf.uEdge, uDoomed: surf.uDoomed })
+    Object.assign(s.uniforms, air, { uFar: surf.uFar, uLine: surf.uLine, uScreen: surf.uScreen, uEdge: surf.uEdge, uDoomed: surf.uDoomed })
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vEye; uniform vec4 uEdge, uDoomed;').replace('#include <color_fragment>', '#include <color_fragment>\n' + (whole ? '' : only('if (length(vEye - uDoomed.xyz) < uDoomed.w && length(vEye - uEdge.xyz) > uEdge.w) discard;')))
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aOut; uniform float uLine; uniform vec2 uScreen; varying vec3 vEye;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aOut; uniform float uLine; uniform vec2 uScreen; varying vec3 vEye;' + FADES).replace('#include <begin_vertex>', '#include <begin_vertex>' + GROW)
       .replace('#include <project_vertex>', `#include <project_vertex>
       vEye = mvPosition.xyz;
       {
@@ -200,6 +212,7 @@ const line = (whole = false) => {
         vec2 dir = (projectionMatrix * vec4(normalMatrix * o, 0.0)).xy * uScreen;
         // Thick up close, thin far away, and never the same width all the way round.
         float wide = uLine * uScreen.y / 1080.0 * clamp(4.5 / gl_Position.w, 0.26, 1.0) * (0.8 + 0.4 * sin(dot(position, vec3(5.1, 3.7, 4.3))));
+        float last = aFades.y > 0.0 ? aFades.y * uFar.y : uFar.z; wide *= smoothstep(last, last * 0.7, gl_Position.w);
         gl_Position.xy += dir / max(length(dir), 1e-5) * wide * 2.0 / uScreen * gl_Position.w;
       }`)
   }

@@ -18,7 +18,7 @@ import { sunlight } from './air'
 import { Sight, sunk } from './cull'
 import { Fauna } from './fauna'
 import { OtherView, type FoeView } from './foes'
-import { ground, ink, inked, outline, outlineWhole, cutWorld, surf } from './surface'
+import { ground, fades, ink, inked, LINED, outline, outlineWhole, cutWorld, SMALL, surf } from './surface'
 import { build, built, dress, hearth } from '../art/camp'
 import { buildTrim, lay, rubble, TRIM, trim } from '../art/trim'
 import { buildGun, buildHands, type GunParts } from '../art/gun'
@@ -246,6 +246,7 @@ class PlanetView {
     const { planet, index } = this, c = planet.def.colors
     const add = (geos: [THREE.BufferGeometry, THREE.BufferGeometry], list: Prop[], place: (p: Prop) => [V3, V3], reach: number, full: number, lined: number) => {
       if (!list.length) return
+      for (const g of geos) fades(g, reach, lined)
       const all = list.map((p) => { const [at, size] = place(p); return { m: new THREE.Matrix4().compose(at, p.quat, size), at, d: 0 } }), most = Math.min(all.length, 150), near = new Flock(geos[0], most), far = new Flock(geos[1], most)
       this.wild.push({ near, far, all, reach, full, lined }); this.near.add(near.mesh, far.mesh)
     }
@@ -298,10 +299,12 @@ class PlanetView {
   lush = 1
   /** How far off things are still drawn in full and inked, 1 is as far as it goes. */
   detail = 1
+  /** How far off small things are drawn, 1 is as far as it goes. */
+  small = 1
   /** How far off small parts are still drawn, 1 is as far as it goes. */
   fine = 1
   /** How much there is to see, by graphics level: 0 low, 1 medium, 2 high. Takes effect at once. */
-  rich(level: number) { this.detail = [0.4, 0.65, 1][level]; this.lush = [0.35, 0.7, 1][level]; this.fine = [0.35, 0.65, 1][level]; this.seen.set(1e9, 0, 0); this.trod.set(1e9, 0, 0) }
+  rich(level: number) { this.small = [0.75, 0.9, 1][level]; this.detail = [0.4, 0.65, 1][level]; this.lush = [0.35, 0.7, 1][level]; this.fine = [0.35, 0.65, 1][level]; this.seen.set(1e9, 0, 0); this.trod.set(1e9, 0, 0) }
   private shade = new Near<number>(10)
   private beds = new Map<number, { q: THREE.Quaternion; at: V3; size: number; kind: number; need: number }[]>()
   /**
@@ -371,9 +374,10 @@ class PlanetView {
     if (l.distanceTo(this.seen) > 10) {
       this.seen.copy(l)
       const more = Math.max(0, r - R) * 3, sort = (a: Copy[]) => a.sort((x, y) => x.d - y.d)
-      for (const w of this.wild) { const near: Copy[] = [], far: Copy[] = []; for (const o of w.all) { o.d = o.at.distanceTo(l); if (o.d < w.full * this.detail) near.push(o); else if (o.d < w.reach + more) far.push(o) } w.near.show(sort(near), w.lined); w.far?.show(sort(far), w.lined * this.detail) }
+      for (const w of this.wild) { const near: Copy[] = [], far: Copy[] = []; for (const o of w.all) { o.d = o.at.distanceTo(l); if (o.d < w.full * this.detail) near.push(o); else if (o.d < w.reach * (w.reach < SMALL ? this.small : 1) + more + 10) far.push(o) } w.near.show(sort(near), w.lined); w.far?.show(sort(far), w.lined * this.detail + 10) }
     }
-    for (const m of this.camps) { const b = m.geometry.boundingSphere!; m.visible = !sunk(l, v3().addVectors(m.position, b.center), b.radius, R + this.planet.def.sea) }
+    surf.uFar.value.set(Math.max(0, r - R) * 3, this.detail, LINED * near.zoom, this.small)
+    for (const m of this.camps) { const b = m.geometry.boundingSphere!; const at = v3().addVectors(m.position, b.center); m.visible = !sunk(l, at, b.radius, R + this.planet.def.sea); const pen = m.children.find((x) => x.name === 'line'); if (pen) pen.visible = at.distanceTo(l) - b.radius < LINED * near.zoom }
     const low = r - R < 70 && this.lush > 0
     for (const { near, far } of this.litter) { near.mesh.visible = low && near.size > 0; far.mesh.visible = low && far.size > 0 }
     for (const b of this.bits) b.mesh.visible = low && b.size > 0
