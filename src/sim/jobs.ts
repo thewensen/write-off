@@ -236,9 +236,15 @@ export function camp(g: Game) {
   if (g.with('dez')) { face(g.thing('crew-shelf', 'shelf', spot(6.5, 1), { high: 1.2 }), mid.clone().addScaledVector(side, 14)); face(g.thing('crew-dez', 'person:dez', spot(6.4, -1.6), { verb: 'Talk', high: 1.4, use: (g) => g.chat('dez') }), mid.clone().addScaledVector(side, 14)) }
 }
 
+const posted = (g: Game) => g.things.find((t) => t.id === 'crew-board' && !t.gone)
 /** Between two jobs: the crew is outside, and the board is full. */
 export const between: Mission = {
   id: 'between', name: 'Between jobs', planet: PLANETS[0], home: 0,
   setup(g) { g.shipOpen = true; g.aboard = false; camp(g) },
-  steps: [{ text: 'Pick the next contract from the board', use: 'crew-never', at: (g) => g.things.find((t) => t.id === 'crew-board')?.pos ?? null, check: 'ship' }],
+  steps: [{
+    text: (g) => (posted(g) ? 'Pick the next contract from the board' : 'Land anywhere. The contracts board goes up beside the ship'),
+    use: 'crew-never', at: (g) => posted(g)?.pos ?? null, check: 'ship',
+    // Taking off packs the camp away, so wherever the ship comes down next, on either planet, it is put up again.
+    tick(g) { if (!posted(g) && g.ship.state === 'parked') { g.job = g.body; camp(g); g.story.safe = g.story.place('ship') } },
+  }],
 }
