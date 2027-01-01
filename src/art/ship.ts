@@ -1,12 +1,12 @@
-import { Kit } from './kit'
+import { Kit, type Mark } from './kit'
 
 const HULL = 0xe8a824, PALE = 0xe9dfc6, DARK = 0x3b424a, RED = 0xb8402a, STEEL = 0x88929a, TEAL = 0x3f8f92
 const metal = { metal: 0.25, rough: 0.45 } as const, cloth = { skin: 'cloth', rough: 0.8 } as const
 export const ENGINES: [number, number, number][] = [[-1.6, 0.3, 3.75], [1.6, 0.3, 3.75]]
 
 /** The Act of God: half a crop duster, half a delivery van, and two engines from something much bigger. Nose along -z, feet at y = -1.5. */
-export function buildShip() {
-  const k = new Kit('act-of-god')
+export function buildShip(marks: Mark[] = []) {
+  const k = new Kit('act-of-god'); k.marks = marks
   // Body: stations from tail to nose, each a box that narrows into the next
   k.paint(HULL).box(2.3, 1.5, 3.4, { at: [0, 0.1, 1.2], cut: 0.24, top: [0.78, 0.94] })
   k.box(2.1, 2.6, 1.4, { at: [0, 0.02, -1.6], rot: [-1.57, 0, 0], cut: 0.2, top: [0.62, 0.62], slip: [0, 0.12] })
@@ -62,5 +62,12 @@ export function buildShip() {
   // Back door, which is what you look at most of the time
   k.paint(DARK, metal).box(1.6, 1.05, 0.14, { at: [0, 0.1, 2.92], cut: 0.05, top: [0.86, 1] }).paint(PALE).box(1.3, 0.8, 0.12, { at: [0, 0.1, 3.0], cut: 0.05, top: [0.88, 1] }).paint(DARK, metal).box(0.5, 0.08, 0.1, { at: [0, -0.12, 3.09], cut: 0.02 })
   for (const x of [-1, 1]) k.paint(0xff5030, { glow: 1.1 }).box(0.2, 0.13, 0.08, { at: [x * 0.82, -0.32, 2.96], cut: 0.03 })
+  // Rows of bolts where the big sheets meet
+  for (const x of [-1, 1]) {
+    for (let i = 0; i < 9; i++) for (const y of [-0.34, -0.02]) k.mark('bolt', [x * (1.19 - (y + 0.34) * 0.05), y, -0.35 + i * 0.39], [0, x * 1.5708, 0])
+    for (let i = 0; i < 6; i++) { const t = i / 5; k.mark('bolt', [x * (1.3 + t * 1.9), 0.125, -0.19 + t * 0.66], [-1.5708, 0, 0], 1.1).mark('bolt', [x * (1.3 + t * 2.1), 0.125, 2.2 - t * 0.38], [-1.5708, 0, 0], 1.1) }
+    for (let i = 0; i < 12; i++) { const a = (i * Math.PI) / 6; k.mark('bolt', [x * 1.6 + Math.cos(a) * 0.55, 0.3 + Math.sin(a) * 0.55, 2.57], [0, 1.5708, 0], 0.9) }
+    for (const y of [-0.22, 0.1, 0.42]) k.mark('bolt', [x * 0.6, y, 3.06], [0, 0, 0], 0.9)
+  }
   return k.done()
 }
