@@ -36,7 +36,7 @@ export function breathe(center: V3, sea: number, sd: V3, el: number, out: number
   const dusk = on * smooth(0.44, 0.23, el) * (1 - out) * (1 - night), thick = 1 - out
   mid.set([center.x, center.y, center.z, sea]); sun.set([sd.x, sd.y, sd.z])
   mix.set([on * 0.011 * misty * thick, (on ? 0.0021 * lerp(1, Math.min(1.8, misty), 0.6) : 0.0016) * thick, 1 / 8, dusk * 0.86])
-  sunlight(dusk, c); const k = (1 - out) * (1 - night * 0.85); warm.set([1 * k, lerp(0.72, 0.5, dusk) * k, lerp(0.42, 0.2, dusk) * k])
+  sunlight(dusk, c); const k = on * (1 - out) * (1 - night * 0.85); warm.set([1 * k, lerp(0.72, 0.5, dusk) * k, lerp(0.42, 0.2, dusk) * k])
   // Two horizon colours, both leaning towards the planet's own sky.
   const lum = Math.max(0.05, sky.r * 0.21 + sky.g * 0.72 + sky.b * 0.07), own = (v: number) => lerp(1, v / lum, 0.4), dim = lum * 1.25
   rose.set([0.82 * own(sky.r) * dim, 0.5 * own(sky.g) * dim, 0.72 * own(sky.b) * dim]); gold.set([1.55 * own(sky.r) * dim, 0.66 * own(sky.g) * dim, 0.27 * own(sky.b) * dim])

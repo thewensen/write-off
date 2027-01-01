@@ -20,8 +20,10 @@ import { Fauna } from './fauna'
 import { OtherView, type FoeView } from './foes'
 import { ground, ink, inked, outline, outlineWhole, cutWorld, surf } from './surface'
 import { build, built, dress, hearth } from '../art/camp'
+import { buildTrim, lay, rubble, TRIM, trim } from '../art/trim'
 import { buildGun, buildHands, type GunParts } from '../art/gun'
-import { Kit } from '../art/kit'
+import { Kit, type Mark } from '../art/kit'
+import { TINY, tinies } from '../art/tiny'
 import { buildStack, buildTrees } from '../art/nature'
 import { buildArch, buildBones, buildBoulders, buildDead, buildHulk, buildJunk, buildLog, buildMesa, buildPlants, buildPole, PLANTS, WIRES, type Plant } from '../art/wild'
 import { green, Near, step } from '../world/wilds'
@@ -178,12 +180,33 @@ class PlanetView {
       // In quarters, so the part behind you is left out.
       for (let i = 0; i < 4; i++) {
         const mine = props.filter((p) => part(p) === i); if (!mine.length) continue
-        const k = new Kit(planet.def.seed + site.id + i), signs = new Signs()
+        const k = new Kit(planet.def.seed + site.id + i), signs = new Signs(); k.marks = []
         for (const p of mine) { const m = new THREE.Matrix4().compose(p.pos.clone().sub(mid), p.quat, v3(1, 1, 1)); k.frame(m, () => build(k, p, signs.frame(m))) }
-        for (const p of mine) { const m = new THREE.Matrix4().compose(p.pos.clone().sub(mid), p.quat, v3(1, 1, 1)); k.frame(m, () => dress(k, p)) }
+        for (const p of mine) { const m = new THREE.Matrix4().compose(p.pos.clone().sub(mid), p.quat, v3(1, 1, 1)); k.frame(m, () => dress(k, p)); k.frame(m, () => trim(k, p)) }
+        const off = new THREE.Matrix4().makeTranslation(mid); for (const o of k.marks) { const at = lay(o, off); this.trims.push({ kind: TRIM.indexOf(o.kind as 'bolt'), m: o.m, at }) }
         const mesh = ink(new THREE.Mesh(k.done(), stuff)); mesh.add(signs.done()); mesh.position.copy(mid); this.near.add(mesh); this.camps.push(mesh)
       }
     }
+  }
+
+  /** Small parts on everything people built, and broken stone round the rocks: one shape each, drawn many times. */
+  private trims: { kind: number; m: THREE.Matrix4; at: V3 }[] = []; private bits: Flock[] = []; private scree = new Map<Prop, { kind: number; m: THREE.Matrix4; at: V3 }[]>()
+  private chips(p: Prop) {
+    const old = this.scree.get(p); if (old) return old
+    const { planet } = this, out: { kind: number; m: THREE.Matrix4; at: V3 }[] = [], [many, wide] = rubble(p), r = makeRng('chips' + Math.round(p.pos.x * 10) + Math.round(p.pos.y * 10)), up = p.pos.clone().normalize(), e = anyTangent(up), n = v3()
+    for (let i = 0; i < many; i++) {
+      const s = 0.6 + r() ** 2 * 1.6, a = r() * 6.28, at = p.pos.clone().addScaledVector(v3().copy(e).applyAxisAngle(up, a), wide * (0.9 + r() * 0.5) + r() * 0.5).normalize(); const h = planet.ground(at, n); if (h < planet.def.radius + planet.def.sea) continue
+      at.multiplyScalar(h); out.push({ kind: TRIM.indexOf('chip'), at, m: new THREE.Matrix4().compose(at, new THREE.Quaternion().setFromUnitVectors(v3(0, 0, 1), n).multiply(new THREE.Quaternion().setFromAxisAngle(v3(0, 0, 1), r() * 6.28)), v3(s, s * (0.7 + r() * 0.5), s)) })
+    }
+    this.scree.set(p, out); return out
+  }
+  /** Shows what is near enough to be more than a dot. How far that is follows the graphics level. */
+  private bolt(l: V3) {
+    const lists: Copy[][] = TRIM.map(() => []), far = TRIM.map((t) => this.fine * (t === 'bolt' ? 15 : t === 'shell' ? 9 : t === 'block' || t === 'chip' || t === 'shingle' ? 38 : 30)), s = v3()
+    const see = (o: { kind: number; m: THREE.Matrix4; at: V3 }) => { const d = o.at.distanceTo(l), edge = far[o.kind]; if (d < edge) lists[o.kind].push({ m: d > edge - 4 ? o.m.clone().scale(s.setScalar(Math.max(0.05, smooth(edge, edge - 4, d)))) : o.m, d }) }
+    for (const o of this.trims) see(o)
+    for (const p of this.planet.props) if (rubble(p)[0] && p.pos.distanceTo(l) < 34 * this.fine + Math.max(p.half.x, p.half.z)) for (const o of this.chips(p)) see(o)
+    this.bits.forEach((b, i) => b.show(lists[i].sort((x, y) => x.d - y.d), TRIM[i] === 'bolt' || TRIM[i] === 'shell' ? 0 : 14))
   }
 
   private fauna: Fauna | null = null
@@ -238,6 +261,7 @@ class PlanetView {
     sets(() => buildJunk(c), 'junk', (p) => [low(p, -p.half.y + 0.4), one], 62, 18, 40)
     this.litter = this.pair(() => buildPlants(c, index)).map(([a, b]) => ({ near: new Flock(a, 110, false), far: new Flock(b, 420, false) }))
     this.litter.forEach((l, i) => { this.near.add(l.near.mesh, l.far.mesh); if (PLANTS[i] !== 'reed' && PLANTS[i] !== 'shrub') l.near.mesh.layers.set(1), l.far.mesh.layers.set(1) }) // too small to matter in a reflection
+    this.bits = buildTrim(c.rock).map((g, i) => { const f = new Flock(g, TRIM[i] === 'bolt' ? 900 : 260, TRIM[i] !== 'bolt' && TRIM[i] !== 'shell'); f.mesh.layers.set(1); this.near.add(f.mesh); return f })
     for (const p of planet.props) if (p.kind === 'tree' || p.kind === 'dead') this.shade.add(p.pos, p.half.y)
     this.lanes()
   }
@@ -271,6 +295,10 @@ class PlanetView {
   lush = 1
   /** How far off things are still drawn in full and inked, 1 is as far as it goes. */
   detail = 1
+  /** How far off small parts are still drawn, 1 is as far as it goes. */
+  fine = 1
+  /** How much there is to see, by graphics level: 0 low, 1 medium, 2 high. Takes effect at once. */
+  rich(level: number) { this.detail = [0.4, 0.65, 1][level]; this.lush = [0.35, 0.7, 1][level]; this.fine = [0.35, 0.65, 1][level]; this.seen.set(1e9, 0, 0); this.trod.set(1e9, 0, 0) }
   private shade = new Near<number>(10)
   private beds = new Map<number, { q: THREE.Quaternion; at: V3; size: number; kind: number; need: number }[]>()
   /**
@@ -313,9 +341,10 @@ class PlanetView {
     }
     const sort = (a: Copy[]) => a.sort((x, y) => x.d - y.d)
     this.litter.forEach((l, i) => { l.near.show(sort(near[i]), i === STONES ? close : i > 3 || i === 2 ? 9 : 0); l.far.show(sort(far[i]), 0) })
+    this.bolt(l)
   }
 
-  cull(sight: Sight) { if (this.near.visible) { for (const w of this.wild) { w.near.cull(sight); w.far?.cull(sight) } for (const l of this.litter) { l.near.cull(sight); l.far.cull(sight) } } }
+  cull(sight: Sight) { if (this.near.visible) { for (const w of this.wild) { w.near.cull(sight); w.far?.cull(sight) } for (const l of this.litter) { l.near.cull(sight); l.far.cull(sight) } for (const b of this.bits) b.cull(sight) } }
 
   /** Free everything that was made for this planet alone. */
   dispose() { this.fauna?.dispose(); this.root.removeFromParent(); this.root.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.InstancedMesh) { o.geometry.dispose(); if (o instanceof THREE.InstancedMesh) o.dispose() } }) }
@@ -341,6 +370,7 @@ class PlanetView {
     for (const m of this.camps) { const b = m.geometry.boundingSphere!; m.visible = !sunk(l, v3().addVectors(m.position, b.center), b.radius, R + this.planet.def.sea) }
     const low = r - R < 70 && this.lush > 0
     for (const { near, far } of this.litter) { near.mesh.visible = low && near.size > 0; far.mesh.visible = low && far.size > 0 }
+    for (const b of this.bits) b.mesh.visible = low && b.size > 0
     if (low && l.distanceTo(this.trod) > 4) { this.trod.copy(l); this.grow(l) }
   }
 }
@@ -363,7 +393,7 @@ class ThingView {
     if (t.look === 'memory') return new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 1), new THREE.MeshBasicMaterial({ color: 0x9fd8ff }))
     if (t.gun) { // lies on its side in the light of its own importance
       const g = new THREE.Group(), p = buildGun(fit(t.gun).look!), tilt = new THREE.Group(), c = RARITIES[t.gun.rarity].color, high = 0.9 + t.gun.rarity * 0.9
-      for (const [geo, at] of [[p.frame, [0, 0, 0]], [p.slide, p.slideAt], [p.mag, p.magAt]] as const) { const m = ink(new THREE.Mesh(geo, stuff)); m.position.set(at[0], at[1], at[2]); tilt.add(m) }
+      for (const [geo, at, i] of [[p.frame, [0, 0, 0], 0], [p.slide, p.slideAt, 1], [p.mag, p.magAt, 2], [p.stock, [0, 0, 0], 3]] as const) { if (!geo) continue; const m = ink(new THREE.Mesh(geo, stuff)); fitOut(m, p.marks[i]); m.position.set(at[0], at[1], at[2]); tilt.add(m) }
       tilt.scale.setScalar(p.long ? 1.7 : 2.4); tilt.rotation.z = 0.5; tilt.position.y = 0.55; tilt.position.z = p.long ? 0.3 : 0.1
       const beam = new THREE.Mesh(BEAM, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); beam.scale.set(0.05 + t.gun.rarity * 0.015, high, 0.05 + t.gun.rarity * 0.015); beam.position.y = high / 2
       g.add(tilt, beam); return g
@@ -392,12 +422,20 @@ class ThingView {
 const POOL = (() => { const s = new THREE.Shape(); for (let i = 0; i <= 28; i++) { const a = (i / 28) * Math.PI * 2, r = 1 + Math.sin(a * 3 + 1) * 0.09 + Math.sin(a * 5) * 0.06; if (i) s.lineTo(Math.cos(a) * r, Math.sin(a) * r); else s.moveTo(Math.cos(a) * r, Math.sin(a) * r) } return new THREE.ShapeGeometry(s, 1).rotateX(-Math.PI / 2) })()
 const BEAM = new THREE.CylinderGeometry(1, 1.5, 1, 10, 1, true)
 
+/** Puts the small parts of a gun on it: one draw for all the screws, one for all the slots, and so on. */
+export function fitOut(on: THREE.Object3D, marks: Mark[]) {
+  TINY.forEach((t, i) => {
+    const mine = marks.filter((o) => o.kind === t); if (!mine.length) return
+    const o = new THREE.InstancedMesh(tinies()[i], stuff, mine.length); mine.forEach((q, j) => o.setMatrixAt(j, q.m)); o.computeBoundingSphere(); o.receiveShadow = true; o.name = 'tiny'; on.add(o)
+  })
+}
 function shipModel() {
-  const g = new THREE.Group(), body = ink(new THREE.Mesh(buildShip(), inked({}, {}, true)), true, outlineWhole), signs = new Signs()
+  const g = new THREE.Group(), marks: Mark[] = [], skin = inked({}, {}, true), body = ink(new THREE.Mesh(buildShip(marks), skin), true, outlineWhole), signs = new Signs(), bolts = new THREE.InstancedMesh(buildTrim(0)[0], skin, marks.length)
+  marks.forEach((o, i) => bolts.setMatrixAt(i, o.m)); bolts.computeBoundingSphere(); bolts.layers.set(1); bolts.receiveShadow = true
   signs.put('ship', [0, 0.27, 3.075], 1.1).put('total', [0, -0.13, 3.15], 0.42)
-  body.add(signs.done()); g.add(body)
+  body.add(signs.done(), bolts); g.add(body)
   const flames = ENGINES.map(([x, y]) => { const f = new THREE.Mesh(new THREE.ConeGeometry(0.33, 1, 8), new THREE.MeshBasicMaterial({ color: 0x8fe9ff, fog: false })); f.rotation.x = Math.PI / 2; f.position.set(x, y, 4); g.add(f); return f })
-  return { g, flames }
+  return { g, flames, bolts }
 }
 
 interface Bit { mesh: THREE.Mesh; vel: V3; life: number; full: number; grow: number }
@@ -421,7 +459,7 @@ export class View {
   private sun = new THREE.DirectionalLight(0xffe2b8, 3.4)
   private stars: THREE.Points
   private gun = new THREE.Group()
-  private arms: Record<string, { g: THREE.Group; parts: GunParts | null; slide?: THREE.Mesh; mag?: THREE.Mesh }> = {}
+  private arms: Record<string, { g: THREE.Group; parts: GunParts | null; slide?: THREE.Mesh; mag?: THREE.Mesh; stock?: THREE.Mesh }> = {}
   private left: THREE.Mesh
   /** What you took, in your other hand. */
   private off = new THREE.Group(); private offWhat: Loot | null = null
@@ -500,8 +538,9 @@ export class View {
     if (!this.arms[key]) {
       const g = new THREE.Group(), add = (geo: THREE.BufferGeometry, at: readonly number[]) => { const o = ink(new THREE.Mesh(geo, stuff), false); o.receiveShadow = true; o.position.set(at[0], at[1], at[2]); g.add(o); return o }
       if (sort !== undefined) { add(arm(sort, this.game.phys.planet.def.biome), [0, 0.065, -0.1]); this.arms[key] = { g, parts: null } } else {
-        const parts = buildGun(h.def.look!); add(parts.frame, [0, 0, 0])
-        this.arms[key] = { g, parts, slide: add(parts.slide, parts.slideAt), mag: add(parts.mag, parts.magAt) }
+        const parts = buildGun(h.def.look!), frame = add(parts.frame, [0, 0, 0]), slide = add(parts.slide, parts.slideAt), mag = add(parts.mag, parts.magAt), stock = parts.stock && add(parts.stock, [0, 0, 0])
+        for (const [i, o] of [frame, slide, mag, stock].entries()) if (o) fitOut(o, parts.marks[i])
+        this.arms[key] = { g, parts, slide, mag, stock }
       }
       g.traverse((o) => o.layers.set(1)); this.gun.add(g)
     }
@@ -517,28 +556,23 @@ export class View {
   /** Steps below the usual level to start at, after the phone closed the page for using too much memory. */
   careful = 0
   private phone = false; private level = 2; private auto = true
-  /** Effects switched on or off by hand, over whatever the level says. */
-  private own: Partial<Fx> = {}
-  onFx = () => {}
-  /** 0 picks a level by itself and steps down when frames are slow. 1 to 3 are low, medium and high. */
-  quality(choice: number, own: Partial<Fx> = {}) {
-    this.auto = choice === 0; this.own = own
+  /** 0 picks a level by itself and steps down when frames are slow. 1 to 3 are low, medium and high. `tweak` is for measuring one effect (scripts/visuals.mjs). */
+  quality(choice: number, tweak: Partial<Fx> = {}) {
+    this.auto = choice === 0
     this.level = choice ? choice - 1 : Math.max(0, (this.phone ? 1 : 2) - this.careful)
     this.scale = this.phone ? 1 : 0.85; this.roof = 1; this.slow = this.quick = 0
-    this.setFx({ ...PRESETS[LEVELS[this.level]], ...own }); this.resize()
+    this.setFx({ ...PRESETS[LEVELS[this.level]], ...tweak }); this.resize()
   }
-
-  setOwn(own: Partial<Fx>) { this.own = own; this.setFx({ ...PRESETS[LEVELS[this.level]], ...own }) }
 
   setFx(change: Partial<Fx>) {
     const fx = Object.assign(this.fx, change)
     surf.uNoise.value = fx.noise; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough; surf.uThin.value = fx.sss; surf.uToon.value = fx.toon; outline.visible = outlineWhole.visible = fx.ink > 0
-    near.at = [6, 9, 16][fx.particles]
-    for (const p of this.planets) p.detail = [0.4, 0.65, 1][fx.particles], p.lush = [0.35, 0.7, 1][fx.particles]
+    near.at = [6, 9, 16][fx.parts]
+    for (const p of this.planets) p.rich(fx.parts)
     this.sky.clouds = fx.sky
     // Softness is measured in shadow pixels, so a finer map needs a wider blur for the same soft edge.
     const map = [1024, 1536, 2560][fx.shadows], shadow = this.sun.shadow
-    shadow.radius = [1, 2, 3.6][fx.shadows]
+    shadow.radius = fx.grade ? [1, 2, 3.6][fx.shadows] : 1
     if (shadow.mapSize.x !== map) {
       shadow.mapSize.setScalar(map); shadow.map?.depthTexture?.dispose(); shadow.map?.dispose()
       // three.js would add a full-colour picture that nobody looks at, and twice the depth that is needed.
@@ -547,7 +581,6 @@ export class View {
     this.dust.density = fx.particles / 2
     this.mirror.part = [0, 0.3, 0.5][fx.mirror]; this.mirror.resize()
     this.post.set(fx)
-    this.onFx()
   }
 
   private bit(at: V3, color: number, size: number, vel: V3, life: number, grow = 0, geo: THREE.BufferGeometry = BIT) {
@@ -662,7 +695,7 @@ export class View {
       const old = this.planets[i]
       if (old.planet === b.planet) return
       old.dispose()
-      const p = (this.planets[i] = new PlanetView(b.planet)); p.lush = [0.35, 0.7, 1][this.fx.particles]; this.scene.add(p.root)
+      const p = (this.planets[i] = new PlanetView(b.planet)); p.rich(this.fx.parts); this.scene.add(p.root)
     })
   }
 
@@ -703,7 +736,10 @@ export class View {
     if (sd.dot(up) < LOWEST && low > 0) { const h = lerp(sd.dot(up), LOWEST, low); sd.addScaledVector(up, -sd.dot(up)); if (sd.lengthSq() < 1e-4) sd.set(up.y, up.z, -up.x).cross(up); sd.setLength(Math.sqrt(1 - h * h)).addScaledVector(up, h) }
     this.time += dt
     const out = this.sky.update(this.scene, g.phys.planet, v3().subVectors(cam.position, g.center), up, sd, alt, this.time, g.rules.dark * (1 - smooth(200, 700, alt)), g.edge ? 0.86 : 0, this.fx.haze), dusk = this.sky.dusk
-    { const k = g.rules.dark; this.sun.intensity = 3.4 * (1 - k * 0.86); sunlight(dusk, this.sun.color).lerp(MOON, k); this.hemi.intensity = 0.25 + k * 0.12 + out * 0.9 }
+    { // With the effects off: one white-ish sun and an even light from all round. The baked sky light only belongs to the full look.
+      const k = g.rules.dark, plain = !this.fx.haze; this.sun.intensity = (plain ? 3 : 3.4) * (1 - k * 0.86); if (plain) this.sun.color.set(0xfff1d6).lerp(MOON, k); else sunlight(dusk, this.sun.color).lerp(MOON, k)
+      this.hemi.intensity = plain ? 2.7 * (1 - k * 0.7) : 0.25 + k * 0.12 + out * 0.9; if (plain) this.scene.environmentIntensity = 0
+    }
     { // light thrown back by the ground
       const el = Math.max(0, sd.dot(up)), b = surf.uBounce.value, here = this.planets.find((p) => p.planet === g.phys.planet)!
       b.copy(here.underfoot(v3().subVectors(cam.position, g.center))).multiply(this.sun.color).multiplyScalar(this.fx.bounce * (this.sun.intensity / Math.PI) * Math.max(0.3, el) * 2.6 * smooth(260, 30, alt)); surf.uUp.value.copy(up); surf.uBand.value = Math.min(0.2, el * 0.62)
@@ -721,6 +757,7 @@ export class View {
     this.sun.castShadow = alt < 220
     for (const p of this.planets) p.update(cam.position)
 
+    this.ship.bolts.visible = at.ship.distanceToSquared(cam.position) < [7, 12, 20][this.fx.parts] ** 2
     this.ship.g.position.copy(at.ship); this.ship.g.quaternion.copy(at.shipQ); this.ship.g.rotateZ(g.ship.bank)
     const burn = g.ship.state === 'parked' ? 0 : 0.6 + g.ship.speed / 70
     for (const f of this.ship.flames) { f.visible = burn > 0; f.scale.set(1, Math.min(6, burn) * (0.85 + Math.random() * 0.3), 1); f.position.z = 3.25 + f.scale.y / 2 }
@@ -786,6 +823,8 @@ export class View {
     if (a.parts) {
       const [sx, sy, sz] = a.parts.slideAt, [mx, my, mz] = a.parts.magAt, shot = d.look?.type === 'shotgun', cycle = shot ? Math.sin(clamp((1 / d.rate - Math.max(0, p.cooldown)) * d.rate * 1.6 - 0.35, 0, 1) * Math.PI) * 0.075 : k * 0.04
       a.slide!.position.set(sx, sy, sz + cycle)
+      // Seen from behind nobody can tell how long a stock is, but at full length it would fill the view.
+      if (a.stock) { const s = 1 - 0.62 * smooth(0, 1, p.sight); a.stock.scale.z = s; a.stock.position.z = 0.048 * (1 - s) }
       a.mag!.position.set(mx - swap * 0.02, my - swap * 0.17, mz + swap * 0.05)
       this.muzzle.position.set(...a.parts.muzzle)
     } else this.muzzle.position.set(0, 0.075, held.id === 'rail' ? -1 : -0.55)
@@ -940,7 +979,7 @@ export class View {
     if (dt > 1 / 45) { this.slow += dt; this.quick = 0 } else { this.quick += dt; this.slow = Math.max(0, this.slow - dt * 0.5) }
     // Once the picture would get too coarse, give up some effects instead.
     if (this.slow > 1.5 && this.scale < 0.75 && this.auto && this.level > 0) {
-      this.level--; this.slow = 0; this.scale = 0.85; this.setFx({ ...PRESETS[LEVELS[this.level]], ...this.own }); this.resize()
+      this.level--; this.slow = 0; this.scale = 0.85; this.setFx(PRESETS[LEVELS[this.level]]); this.resize()
     } else if (this.slow > 1.5 && this.scale > 0.55) { this.roof = Math.max(0.55, this.scale * 0.93); this.scale *= 0.85; this.slow = 0; this.resize() }
     // Never back up to where it was too slow: a picture that keeps changing its mind is worse than a soft one.
     if (this.quick > 6 && this.scale < this.roof - 0.02) { this.scale = Math.min(this.roof, this.scale * 1.12); this.quick = 0; this.resize() }

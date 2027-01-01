@@ -9,6 +9,8 @@ import { METRES, SKIN, type Skin } from './skins'
 export interface Finish { skin?: Skin; metal?: number; rough?: number; glow?: number }
 export interface Place { at?: [number, number, number]; rot?: [number, number, number]; scale?: [number, number, number]; bend?: (p: V3) => void }
 type P2 = [number, number]
+/** One small part that is drawn from a shared shape (see trim.ts), and where it goes. */
+export interface Mark { kind: string; m: THREE.Matrix4 }
 /** Changes a colour from place to place. */
 export type Tint = (at: V3, n: V3, c: THREE.Color) => void
 /** Four-sided faces as triangles, cut along the short way. */
@@ -31,6 +33,25 @@ export class Kit {
   static far = false
   /** Only `npm run sculpt` and the model viewer set this: where clay comes from instead of the file. */
   static carver: ((key: string, c: Clay, tint?: Tint) => Carved) | null = null
+  /** Small parts are written down here instead of being modelled again and again. Null: nobody wants them. */
+  marks: Mark[] | null = null
+  mark(kind: string, at: [number, number, number], rot: [number, number, number], size = 1) { this.marks?.push({ kind, m: this.top.clone().multiply(matrix({ at, rot, scale: [size, size, size] })) }); return this }
+  /** Bolts round the edge of a metal sheet, or along a beam, on the sides that face out. */
+  private bolts(size: number[], p: Place) {
+    if (!this.marks || this.f.skin !== 'paint' || !this.f.metal || this.f.glow) return
+    const order = [0, 1, 2].sort((a, b) => size[a] - size[b]), [t, s, l] = order, at = p.at ?? [0, 0, 0], sheet = size[t] <= 0.17 && size[s] >= 0.42, beam = !sheet && size[s] >= 0.09 && size[s] <= 0.36 && size[l] >= 0.9
+    if (!sheet && !beam) return
+    const m = this.top.clone().multiply(matrix(p)), turn = [[0, 1.5708, 0], [-1.5708, 0, 0], [0, 0, 0]] as const
+    const row = (long: number, inset: number, gap: number) => { const n = Math.max(2, Math.round((long - inset * 2) / gap) + 1); return Array.from({ length: n }, (_, i) => -long / 2 + inset + (i * (long - inset * 2)) / (n - 1)) }
+    for (const a of sheet ? [t] : [t, s]) {
+      const b = a === t ? s : t, out = a === 1 ? [1] : Math.abs(at[a]) < 0.4 && (sheet || a === 2) ? [-1, 1] : Math.abs(at[a]) < 0.05 ? [] : [Math.sign(at[a])], big = sheet ? 1 : Math.min(1.1, size[b] * 4.5)
+      for (const o of out) for (const u of row(size[l], 0.085, sheet ? 0.62 : 0.5)) for (const v of sheet ? [-size[s] / 2 + 0.075, size[s] / 2 - 0.075] : [0]) {
+        const q = [0, 0, 0]; q[a] = (o * size[a]) / 2; q[l] = u; q[b] = v
+        const r = turn[a], flip = o < 0 ? (a === 0 ? [0, -1.5708, 0] : [0, 3.1416, 0]) : r
+        this.marks.push({ kind: 'bolt', m: m.clone().multiply(matrix({ at: q as [number, number, number], rot: flip as [number, number, number], scale: [big, big, big] })) })
+      }
+    }
+  }
   constructor(private seed = 'kit') { this.r = makeRng(seed) }
 
   paint(color: number, f: Finish = {}) { this.c.set(color); this.f = { skin: 'paint', metal: 0, rough: 0.7, glow: 0, ...f }; return this }
@@ -73,6 +94,7 @@ export class Kit {
 
   /** A box with slanted edges. `top` narrows the upper end (x, z), `slip` pushes it sideways (x, z). */
   box(w: number, h: number, d: number, p: Place & { cut?: number; top?: P2; slip?: P2 } = {}) {
+    if (this.marks && !p.top && !p.slip && !p.bend) this.bolts([w, h, d], p)
     const cut = Kit.far ? 0 : Math.min(p.cut ?? Math.min(w, h, d) * 0.12, Math.min(w, h, d) * 0.45), H = [w / 2, h / 2, d / 2], faces: V3[][] = [], lights: number[] = []
     const shape = (q: V3) => { const k = q.y / h + 0.5; q.x = q.x * (1 + ((p.top?.[0] ?? 1) - 1) * k) + (p.slip?.[0] ?? 0) * k; q.z = q.z * (1 + ((p.top?.[1] ?? 1) - 1) * k) + (p.slip?.[1] ?? 0) * k; p.bend?.(q); return q }
     // Corner (sx, sy, sz) as it appears on the face along axis a.
