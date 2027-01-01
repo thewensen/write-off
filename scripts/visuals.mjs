@@ -72,6 +72,7 @@ try {
         const d = pad.dir.clone().addScaledVector(toCamp, -0.32).normalize(), t = sun(); t.addScaledVector(d, -t.dot(d)).normalize().applyAxisAngle(d, 0.5); const s = stand(0, d, 1.65, t, -0.02), f = v3(0, 0, -1).applyQuaternion(s.quat), r = v3(1, 0, 0).applyQuaternion(s.quat)
         g.grunts[0].slice(0, 3).forEach((e, i) => { const a = d.clone().multiplyScalar(600).addScaledVector(f, 0.95).addScaledVector(r, (i - 1) * 0.62 - 0.1).normalize(); e.pos.copy(a).multiplyScalar(planet(0).ground(a)); e.up.copy(a); e.facing.copy(f).negate(); e.vel.set(0, 0, 0) }); return s },
       fire: () => { const f = view.planets[0].fires[0].clone(), d = f.clone().normalize(), t = sun(); t.addScaledVector(d, -t.dot(d)).normalize(); return stand(0, d.clone().addScaledVector(t, -4.2 / 600), 1.6, t, -0.12) },
+      beams: () => { const s = spots.grove(), d = s.pos.clone().normalize(), t = sun(); t.addScaledVector(d, -t.dot(d)).normalize(); return stand(0, d, 1.7, t, 0.12) },
       lake: () => lake(0), lake2: () => lake(1),
       shore: () => { // A tree across the water.
         const p = planet(0), wet = (d) => p.ground(d) < p.def.radius + p.def.sea + 0.05; let best = null, score = 0

@@ -876,7 +876,8 @@ export class View {
     // People and things behind the curve of the planet.
     for (const o of [...this.grunts.values(), ...[...this.stand.values()].filter((v) => v.t.body === g.body)]) if (o.root.visible && sunk(eye, v3().subVectors(o.root.position, g.center), 12, level)) o.root.visible = false
     this.mirror.draw(cam, v3().copy(g.center).addScaledVector(up, level), up, shine)
-    this.post.render(g.aboard ? 20 : 1.2, sd, 1 - out, dt)
+    this.sky.draw(cam)
+    this.post.render(g.aboard ? 20 : 1.2, sd, 1 - out, dt, this.fx.rays && this.sun.castShadow ? this.sun : null, this.sunny)
     this.adapt(dt)
   }
 

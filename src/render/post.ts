@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import type { Fx } from './fx'
 import { bright } from './memory'
+import { EVEN } from './surface'
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js'
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js'
 
@@ -103,6 +104,8 @@ export class Post {
   /** Where the sun is on the screen, and how strong its shafts are. */
   private sunAt = { value: new THREE.Vector3() }
   private rays = 0
+  /** The sun's shadow picture, the way into it from the camera, and the light in the dust. */
+  private dark = { value: null as THREE.Texture | null }; private toDark = { value: new THREE.Matrix4() }; private beam = { value: new THREE.Vector4() }; private glow = { value: new THREE.Color() }
   /** Takes a point as the camera sees it now to where it was on the screen last frame. */
   private before = { value: new THREE.Matrix4() }
   private shutter = { value: 0 }
@@ -145,22 +148,35 @@ export class Post {
         }
         gl_FragColor = vec4(sum / all);
       }`, { ...share(), uShade: { value: this.shade.target!.texture } }), 0.5)
-    // Light shafts: from each point walk towards the sun, and add up how much bright sky is not blocked on the way.
+    // Sunbeams. Dust in the air is lit where the sun reaches it: walk from the eye to whatever it sees and ask the shadow picture at every step.
+    // Further out than that picture goes, from each point walk towards the sun instead, and add up how much bright sky is not blocked on the way.
     this.shafts = new QuadPass(quad(/* glsl */ `
-      uniform sampler2D uWorld; uniform vec3 uSunAt;
+      uniform sampler2D uWorld; uniform highp sampler2DShadow uDark; uniform vec3 uSunAt, uGlow; uniform mat4 uToDark; uniform vec4 uBeam; // beam: the sun as the camera sees it, and how dusty it is
       void main() {
-        vec2 hop = (uSunAt.xy - vUv) / float(STEPS), at = vUv + hop * dither(gl_FragCoord.xy);
-        float left = 1.0; vec3 sum = vec3(0.0);
-        for (int i = 0; i < STEPS; i++) {
-          vec2 far = (at - uSunAt.xy) * vec2(uSize.x / uSize.y, 1.0);
-          float open = step(1.0, texture2D(uDepth, at).r) * (1.0 - smoothstep(0.0, 0.34, length(far)));
-          sum += clamp(texture2D(uWorld, at).rgb - 0.85, 0.0, 3.0) * open * left;
-          left *= FADE; at += hop;
+        vec2 cell = mod(floor(gl_FragCoord.xy), 4.0); cell += step(1.5, cell) * (5.0 - 2.0 * cell); float off = (cell.x * 4.0 + cell.y + 0.5) / 16.0; vec3 sum = vec3(0.0);
+        if (uSunAt.z > 0.01) {
+          vec2 hop = (uSunAt.xy - vUv) / float(STEPS), at = vUv + hop * off; float left = 1.0;
+          for (int i = 0; i < STEPS; i++) {
+            vec2 far = (at - uSunAt.xy) * vec2(uSize.x / uSize.y, 1.0);
+            float open = step(1.0, texture2D(uDepth, at).r) * (1.0 - smoothstep(0.0, 0.34, length(far)));
+            sum += clamp(texture2D(uWorld, at).rgb - 1.5, 0.0, 1.5) * open * left;
+            left *= FADE; at += hop;
+          }
+          sum *= 0.3 * uSunAt.z / float(STEPS);
         }
-        gl_FragColor = vec4(sum / float(STEPS) * uSunAt.z, 1.0);
-      }`, { ...share(), uWorld: { value: this.world.target.texture }, uSunAt: this.sunAt }, { STEPS: 24, FADE: '0.965' }), 0.25, bright(renderer))
+        if (uBeam.w > 0.0) {
+          vec3 p = place(vUv); float far = length(p), to = min(far, 42.0), hop = to / float(STEPS), lit = 0.0; vec3 d = p / far;
+          for (int i = 0; i < STEPS; i++) { vec3 q = (uToDark * vec4(d * hop * (float(i) + off), 1.0)).xyz; lit += texture(uDark, q - vec3(0.0, 0.0, 0.001)); }
+          lit /= float(STEPS); float ahead = max(0.0, dot(d, uBeam.xyz));
+          lit *= 1.0 - 0.8 * smoothstep(500.0, 1500.0, far) * step(far, uLens.w * 0.9); // another planet in the sky stays dark
+          // Only what differs from open air shows: clear sunny ground keeps its contrast.
+          sum += uGlow * max(0.0, lit - 0.3) * mix(1.0, 0.4, smoothstep(0.8, 1.0, lit)) * (1.0 - exp(-to * 0.028)) * uBeam.w * (0.02 + 0.5 * pow(ahead, 5.0) + 0.25 * pow(ahead, 24.0));
+        }
+        gl_FragColor = vec4(sum, 1.0);
+      }`, { ...share(), uWorld: { value: this.world.target.texture }, uSunAt: this.sunAt, uDark: this.dark, uToDark: this.toDark, uBeam: this.beam, uGlow: this.glow }, { STEPS: 24, FADE: '0.965' }), 0.25, bright(renderer))
     this.finish = new QuadPass(quad(/* glsl */ `
       #include <tonemapping_pars_fragment>
+      ${EVEN}
       uniform sampler2D uWorld, uShade, uShafts; uniform vec3 uSunAt; uniform mat4 uBefore; uniform float uShutter, uNear, uTick;
       void main() {
         vec3 c = texture2D(uWorld, vUv).rgb;
@@ -198,8 +214,7 @@ export class Post {
         }
         #endif
         #ifdef SHAFTS
-          if (uSunAt.z > 0.01) { vec2 q = 1.0 / vec2(textureSize(uShafts, 0)); // four taps hide the grain
-          c += 0.25 * SHAFTS * vec3(1.0, 0.84, 0.6) * (texture2D(uShafts, vUv + q * vec2(0.5, 1.0)).rgb + texture2D(uShafts, vUv + q * vec2(-1.0, 0.5)).rgb + texture2D(uShafts, vUv + q * vec2(1.0, -0.5)).rgb + texture2D(uShafts, vUv + q * vec2(-0.5, -1.0)).rgb); }
+          c += even(uShafts, vUv).rgb;
         #endif
         gl_FragColor = vec4(c, 1.0);
         #ifdef GRADE
@@ -235,14 +250,14 @@ export class Post {
     this.define(this.shade.material, 'TAPS', ao > 1 ? 10 : 6)
     this.rays = rays; if (!ao) { this.shade.target!.dispose(); this.soften.target!.dispose() } if (!rays) this.shafts.target!.dispose() // what is switched off takes no room
     const f = this.finish.material
-    this.define(f, 'SHAFTS', rays ? '0.42' : null) // fixed by the setting: switching it with the view would stutter
+    this.define(f, 'SHAFTS', rays ? '' : null) // fixed by the setting: switching it with the view would stutter
     this.define(f, 'GRADE', grade ? '' : null); this.define(f, 'LIFT', 'vec3(0.006, 0.005, 0.009)'); this.define(f, 'GAIN', 'vec3(1.17, 1.13, 1.1)'); this.define(f, 'GAMMA', 'vec3(1.27, 1.28, 1.27)')
     this.renderer.toneMapping = THREE.NoToneMapping
     this.define(this.finish.material, 'BLUR', blur ? [0, 5, 9][blur] : null)
     this.define(this.shafts.material, 'STEPS', rays > 1 ? 24 : 14); this.define(this.shafts.material, 'FADE', rays > 1 ? '0.965' : '0.94')
   }
 
-  render(near: number, sun: THREE.Vector3, air: number, dt: number) {
+  render(near: number, sun: THREE.Vector3, air: number, dt: number, light: THREE.DirectionalLight | null, glow: THREE.Color) {
     this.near.value = near; this.tick.value = (this.tick.value + 7.13) % 97
     const c = this.camera, y = Math.tan((c.fov * Math.PI) / 360)
     this.lens.value.set(y * c.aspect, y, c.near, c.far)
@@ -260,7 +275,9 @@ export class Post {
       power = (1 - THREE.MathUtils.smoothstep(Math.max(Math.abs(s.x), Math.abs(s.y)), 1, 1.9)) * air
     }
     this.sunAt.value.z = power
-    this.shafts.enabled = this.rays > 0 && power > 0.01
+    const map = light?.shadow.map?.depthTexture ?? null, way = sun.clone().transformDirection(c.matrixWorldInverse)
+    this.dark.value = map; this.beam.value.set(way.x, way.y, way.z, map ? air : 0); this.glow.value.copy(glow); if (light) this.toDark.value.multiplyMatrices(light.shadow.matrix, c.matrixWorld)
+    this.shafts.enabled = this.rays > 0
     this.composer.render(0)
   }
   private over = false

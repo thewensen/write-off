@@ -298,3 +298,10 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
   m.customProgramCacheKey = () => `ground${far}${cutting}`; all.add(m); m.addEventListener('dispose', () => all.delete(m))
   return m
 }
+
+/** Takes the grain out of a small picture drawn with a 4 by 4 pattern of starting points. */
+export const EVEN = /* glsl */ `vec4 even(sampler2D t, vec2 uv) { // the average of 4 by 4 points, wherever you stand between them: exactly one round of the pattern, so none of it is left
+    vec2 full = vec2(textureSize(t, 0)), q = uv * full - 0.5, b = floor(q) - 1.0, f = q - floor(q); vec4 sum = vec4(0.0);
+    vec3 wx = vec3(2.0 - f.x, 2.0, f.x), wy = vec3(2.0 - f.y, 2.0, f.y), x = vec3(b.x + 1.0 / (2.0 - f.x), b.x + 2.5, b.x + 4.0), y = vec3(b.y + 1.0 / (2.0 - f.y), b.y + 2.5, b.y + 4.0);
+    for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) sum += texture2D(t, (vec2(x[i], y[j]) + 0.5) / full) * wx[i] * wy[j];
+    return sum / 16.0; }`
