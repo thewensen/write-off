@@ -50,6 +50,10 @@ try {
         const tr = near(0, 'tree', pad.dir.clone().multiplyScalar(600)), d = tr.pos.clone().normalize(), s = sun(), e = Math.tan(Math.asin(s.dot(d))); s.addScaledVector(d, -s.dot(d)).normalize()
         return stand(0, d.clone().addScaledVector(s, -(tr.half.y * 2 + 0.5) / e / 600), 1.7, s, e * 0.7) },
       sun: () => { const tr = near(0, 'tree', pad.dir.clone().multiplyScalar(600)), d = tr.pos.clone().normalize(), s = sun(); s.addScaledVector(d, -s.dot(d)).normalize(); return stand(0, d.clone().addScaledVector(s, -7 / 600), 1.7, s, 0.3) },
+      shade: () => { // The shadow of a lone tree on open ground, seen from the side.
+        const p = planet(0), all = p.props.filter((x) => x.kind === 'tree'), tr = all.map((x) => [x, Math.min(...all.filter((y) => y !== x).map((y) => y.pos.distanceTo(x.pos)))]).filter(([x]) => { const e = x.pos.clone().normalize().dot(sun().normalize()); return e > 0.42 && e < 0.62 && !p.props.some((y) => y !== x && y.half.y > 0.7 && y.pos.distanceTo(x.pos) < 13) }).sort((a, b) => b[1] - a[1])[0][0]
+        const d = tr.pos.clone().normalize(), s = sun(); s.addScaledVector(d, -s.dot(d)).normalize(); const side = s.clone().cross(d)
+        return stand(0, d.clone().addScaledVector(s, -11 / 600).addScaledVector(side, 15 / 600), 3.4, side.negate().addScaledVector(s, 0.25), -0.22) },
       dusk: () => { // Low sun, over the tops of some trees
         const p = planet(0), tr = p.props.filter((x) => x.kind === 'tree').map((x) => x.pos.clone().normalize()).filter((d) => Math.abs(d.dot(sun().normalize())) < 0.2).sort((a, b) => p.ground(b) - p.ground(a))[0], s = sun(); s.addScaledVector(tr, -s.dot(tr)).normalize(); return stand(0, tr.clone().addScaledVector(s, -14 / 600), 1.7, s, 0.02) },
       dusk2: () => { const s = spots.dusk(), up = s.pos.clone().normalize(), t = v3(0, 0, -1).applyQuaternion(s.quat).negate(); return stand(0, up, 1.7, t.addScaledVector(up.clone().cross(t), 0.8), 0) },

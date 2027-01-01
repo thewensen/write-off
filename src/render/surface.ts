@@ -82,6 +82,7 @@ const toon = (dark: number, light: number | string) => /* glsl */ `#include <lig
       reflectedLight.directSpecular = min(reflectedLight.directSpecular * min(shine1, 1.0), vec3(1.6));
     }
     #endif
+    reflectedLight.indirectDiffuse *= mix(0.76, 1.0, smoothstep(0.0, 0.2, lit)); // what hides the sun hides the bright sky round it too
     reflectedLight.indirectDiffuse *= hollow; reflectedLight.indirectSpecular *= hollow; reflectedLight.directDiffuse *= mix(1.0, hollow, 0.5); // little sky reaches down there
     { // Sunlit ground lights what faces down towards it, most of all on the sunny side. In two steps, like everything else.
       vec3 out1 = inverseTransformDirection(normal, viewMatrix), sun1 = inverseTransformDirection(sunward, viewMatrix);

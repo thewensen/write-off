@@ -1,4 +1,4 @@
-import './shadow'
+import { FAR, NEAR, REACH } from './shadow'
 import * as THREE from 'three'
 import { anyTangent, clamp, damp, flatten, frame, lerp, smooth, v3, Y, type V3 } from '../core/math'
 import { makeRng } from '../core/rng'
@@ -498,7 +498,7 @@ export class View {
     this.scene.fog = this.fog
     this.sun.castShadow = true
     const phone = matchMedia('(pointer: coarse)').matches
-    Object.assign(this.sun.shadow.camera, { left: -REACH, right: REACH, top: REACH, bottom: -REACH, near: 60, far: 340 })
+    Object.assign(this.sun.shadow.camera, { left: -REACH, right: REACH, top: REACH, bottom: -REACH, near: NEAR, far: FAR })
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.05
     this.sky = new Sky(this.renderer, this.sunDir)
     this.scene.add(this.sky.mesh, this.sky.tops, ...this.planets.map((p) => p.root), this.hemi, this.sun, this.sun.target, this.ship.g, this.camera)
@@ -572,9 +572,9 @@ export class View {
     near.at = [6, 9, 16][fx.parts]
     for (const p of this.planets) p.rich(fx.parts)
     this.sky.clouds = fx.sky
-    // Softness is measured in shadow pixels, so a finer map needs a wider blur for the same soft edge.
+    // Over 2, the edge gets softer with distance (see shadow.ts). The lowest level has one even softness.
     const map = [1024, 1536, 2560][fx.shadows], shadow = this.sun.shadow
-    shadow.radius = fx.grade ? [1, 2, 3.6][fx.shadows] : 1
+    shadow.radius = [2, 3, 3][fx.shadows]
     if (shadow.mapSize.x !== map) {
       shadow.mapSize.setScalar(map); shadow.map?.depthTexture?.dispose(); shadow.map?.dispose()
       // three.js would add a full-colour picture that nobody looks at, and twice the depth that is needed.
@@ -1002,8 +1002,6 @@ export class View {
     return { x: c.x / 2 + 0.5, y: 0.5 - c.y / 2, behind }
   }
 }
-/** Half the width of the ground that gets shadows, metres. */
-const REACH = 46
 /** Sine of the lowest the sun gets on foot. */
 const LOWEST = 0.24
 const RING = new THREE.RingGeometry(0.93, 1, 40).rotateX(-Math.PI / 2)
