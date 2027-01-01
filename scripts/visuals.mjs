@@ -67,7 +67,7 @@ try {
         const p = planet(0); let best = null, top = -1e9; for (let i = 0; i < 1500; i++) { const d = v3(Math.sin(i * 12.9), Math.cos(i * 4.1), Math.sin(i * 7.7 + 1)).normalize(); if (d.dot(sun().normalize()) < 0.3) continue; const h = p.ground(d); for (let a = 0; a < 6; a++) { const t = v3(Math.cos(a), 0.3, Math.sin(a)); t.addScaledVector(d, -t.dot(d)).normalize(); let n = h * 1.5; for (const m of [40, 80, 120]) n -= p.ground(d.clone().addScaledVector(t, m / 600).normalize()) * 0.5; if (n > top) { top = n; best = [d, t] } } }
         return stand(0, best[0], 1.7, best[1], -0.12) },
       turn: () => ({ ...spots.start(), spin: 0.09 }),
-      lake: () => lake(0),
+      lake: () => lake(0), lake2: () => lake(1),
       shore: () => { // A tree across the water.
         const p = planet(0), wet = (d) => p.ground(d) < p.def.radius + p.def.sea + 0.05; let best = null, score = 0
         for (const t of p.props.filter((x) => x.kind === 'tree')) { const d = t.pos.clone().normalize(); for (let a = 0; a < 6.3; a += 0.4) { const s = v3(1, 0.2, 0.3).cross(d).normalize().applyAxisAngle(d, a), at = d.clone().addScaledVector(s, 34 / 600).normalize(); if (p.ground(at) > p.ground(d) + 1) continue; let n = 0; for (let k = 4; k < 32; k += 2) n += wet(d.clone().addScaledVector(s, k / 600).normalize()) ? 1 : 0; if (n > score) { score = n; best = [at, s.negate()] } } }

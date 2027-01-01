@@ -251,7 +251,7 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
         rise = mix(rise, (w1.yzw + w2.yzw) * 0.11 * calm, wet);
         // Foam lines that follow the shore.
         float foam = smoothstep(0.62, 0.66, w1.x * 0.5 + w2.x * 0.5) * 0.35 * close * uNoise;
-        diffuseColor.rgb = mix(diffuseColor.rgb, uWater * (1.0 + ripple * 0.55) + foam, wet); inkHere *= 1.0 - wet;
+        diffuseColor.rgb = mix(diffuseColor.rgb, uWater * (1.0 + ripple * (0.55 - 0.35 * uMirror)) + foam, wet); inkHere *= 1.0 - wet;
       }`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = 1.0;
       if (uRough > 0.0) roughnessFactor = mix(clamp(0.96 - steep * 0.14 + (0.5 - sheet.r) * 0.25 * close - 0.42 * (1.0 - smoothstep(0.05, 0.6, dry)), 0.3, 1.0), close > 0.0 || length(vViewPosition) < 400.0 ? 0.2 : 0.5, wet); // dust is dull, stone less so, damp sand shines
@@ -264,10 +264,13 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
       .replace('#include <opaque_fragment>', `
       if (wet * uMirror > 0.0) {
         vec2 uv = gl_FragCoord.xy / uScreen; uv.x = 1.0 - uv.x;
-        uv += vec2(-tilt.x, tilt.y) * 0.22;
+        uv += vec2(-tilt.x, tilt.y * 1.6) * 0.24;
         float shine = 0.06 + 0.9 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.5);
+        // Small waves smear a reflection up and down, more so the further out it lies.
+        float smear = mix(0.003, 0.014, smoothstep(4.0, 90.0, length(vViewPosition))); vec3 seen = vec3(0.0);
+        for (int i = -2; i <= 2; i++) seen += texture2D(uReflection, clamp(uv + vec2(0.0, float(i) * 0.5 * smear), 0.002, 0.998)).rgb * (i == 0 ? 0.3 : abs(i) == 1 ? 0.22 : 0.13);
         // The reflected world takes the place of the plain sky light. The sun's own glint stays.
-        outgoingLight = mix(outgoingLight, totalDiffuse * (1.0 - shine) + reflectedLight.directSpecular + texture2D(uReflection, clamp(uv, 0.002, 0.998)).rgb * shine, wet * uMirror);
+        outgoingLight = mix(outgoingLight, totalDiffuse * (1.0 - shine) + reflectedLight.directSpecular + seen * shine, wet * uMirror);
       }
       outgoingLight += vec3(3.0, 0.9, 0.2) * rim;
       #include <opaque_fragment>`)
