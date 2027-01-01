@@ -18,10 +18,11 @@
 </head>
 <body>
 <canvas id="view" tabindex="-1"></canvas>
+<div id="scope" hidden><i></i><b></b><span id="scopeZoom"></span><span id="scopeFar"></span></div>
 <div id="hud" hidden>
   <div id="hurt"></div><div id="from"></div>
   <div id="way"></div>
-  <div id="cross"><i></i><i></i><i></i><i></i></div><div id="mark"><b></b><b></b><b></b><b></b></div>
+  <div id="cross"><i></i><i></i><i></i><i></i><u></u></div><div id="mark"><b></b><b></b><b></b><b></b></div>
   <div id="side">
     <div id="goal"></div>
     <div id="life">
@@ -46,7 +47,7 @@
 </div>
 <div id="touch">
   <div id="stick"><i></i></div>
-  <button data-b="fire"><i data-i="fire"></i><span>Fire</span></button><button data-b="jump"><i data-i="jump"></i><span>Jump</span></button><button data-b="reload"><i data-i="reload"></i><span>Reload</span></button><button data-b="dash"><i data-i="slide"></i><span>Slide</span></button><button data-b="grab"><i data-i="steal"></i><span>Steal</span></button><button data-b="hook"><i data-i="hook"></i><span>Hook</span></button><button data-b="swap"><i data-i="swap"></i><span>Gun</span></button><button data-b="bag" aria-label="Your guns"><i data-i="bag"></i><span>Bag</span></button><button data-b="use" hidden></button><button data-b="pause" aria-label="Pause"><i data-i="pause"></i><span>Pause</span></button>
+  <button data-b="fire"><i data-i="fire"></i><span>Fire</span></button><button data-b="aim"><i data-i="aim"></i><span>Aim</span></button><button data-b="jump"><i data-i="jump"></i><span>Jump</span></button><button data-b="reload"><i data-i="reload"></i><span>Reload</span></button><button data-b="dash"><i data-i="slide"></i><span>Slide</span></button><button data-b="grab"><i data-i="steal"></i><span>Steal</span></button><button data-b="hook"><i data-i="hook"></i><span>Hook</span></button><button data-b="swap"><i data-i="swap"></i><span>Gun</span></button><button data-b="bag" aria-label="Your guns"><i data-i="bag"></i><span>Bag</span></button><button data-b="use" hidden></button><button data-b="pause" aria-label="Pause"><i data-i="pause"></i><span>Pause</span></button>
 </div>
 <div id="printing" hidden><div><div class="press"><img src="/src/ui/brand/mark.svg" alt=""></div>Printing planet<b id="printName"></b></div></div>
 <div id="guns" hidden><div><header><h2 id="gunsTitle"></h2><span id="gunsCash"></span><button id="gunsBack">Back to it</button></header><section><div><h3>Carried</h3><div id="gunsHand"></div><h3>Backpack</h3><div id="gunsPack"></div><p id="gunsEmpty">Nothing yet. Guns you pick up with full hands end up here.</p></div><div><div id="gunsCard" class="card cut"></div><div id="gunsActs"></div></div></section></div></div>
@@ -61,13 +62,14 @@
     <button id="toControls" class="plain">How to play</button><button id="toSettings" class="plain">Settings</button>
     <button id="anew" class="plain" hidden>Start over</button>
   </nav>
-  <p id="build">Build 24, smooth picture</p>
+  <p id="build">Build 26, clean shading</p>
 </div>
 <div id="settings" class="page"><div class="sheet cut">
   <div class="head"><div><p class="typed">Form 12-B, request for adjustment</p><h2>Settings</h2></div><button class="back">Back</button></div>
   <h3>Play</h3>
   <div class="rows">
     <label for="sens">Look speed <input id="sens" type="range" min="0.2" max="3" step="0.05" value="1"></label>
+    <label for="aimsens">Look speed when aiming <input id="aimsens" type="range" min="0.3" max="2.5" step="0.05" value="1"></label>
     <label for="fov">Field of view <input id="fov" type="range" min="65" max="105" step="1" value="80"></label>
     <label for="shake">Screen shake <input id="shake" type="range" min="0" max="1.5" step="0.05" value="1"></label>
     <label for="auto" class="thumbs">Auto shoot <input id="auto" type="checkbox" checked></label>
@@ -89,11 +91,12 @@
     <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move</dd></div>
     <div><dt><kbd>Mouse</kbd></dt><dd>Look, steer the ship</dd></div>
     <div><dt><kbd>Click</kbd></dt><dd>Shoot</dd></div>
+    <div><dt><kbd>Right click</kbd></dt><dd>Hold to aim. Scopes zoom in. <kbd data-k="KeyV">V</kbd> switches it on and off</dd></div>
     <div><dt><kbd>Shift</kbd></dt><dd>Sprint, boost</dd></div>
     <div><dt><kbd>Space</kbd></dt><dd>Jump, again in the air. Fly up</dd></div>
     <div><dt><kbd>R</kbd></dt><dd>Reload</dd></div>
     <div><dt><kbd data-k="KeyQ">Q</kbd></dt><dd>Repossess: take their gun, door or plate. Again to throw it</dd></div>
-    <div><dt><kbd data-k="KeyF">F</kbd></dt><dd>Grapple. Right click does it too</dd></div>
+    <div><dt><kbd data-k="KeyF">F</kbd></dt><dd>Grapple. Middle click does it too</dd></div>
     <div><dt><kbd data-k="KeyC">C</kbd></dt><dd>Slide, or dash in the air. Fly down</dd></div>
     <div><dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dt><dd>Change gun. So does the wheel</dd></div>
     <div><dt><kbd data-k="KeyE">E</kbd></dt><dd>Board, land, get out</dd></div>
@@ -106,6 +109,7 @@
     <div><dt>Left thumb</dt><dd>Move. Push all the way up to sprint</dd></div>
     <div><dt>Right thumb</dt><dd>Drag to look and steer the ship</dd></div>
     <div><dt><i data-i="fire"></i></dt><dd>Shooting is automatic when an enemy is on the crosshair. Fire also works</dd></div>
+    <div><dt><i data-i="aim"></i></dt><dd>Aim: tap to look down the sights, tap again to stop. Through a scope, heads are shot at once and bodies after a moment</dd></div>
     <div><dt><i data-i="steal"></i></dt><dd>Steal: rip away their gun, door or plate. Tap again to throw it</dd></div>
     <div><dt><i data-i="slide"></i></dt><dd>Slide. Becomes Dash in the air</dd></div>
     <div><dt><i data-i="jump"></i></dt><dd>Jump. Works twice</dd></div>

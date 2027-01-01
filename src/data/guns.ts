@@ -41,12 +41,12 @@ export const SLOT_NAMES: Record<Slot, string> = { barrel: 'Barrel', grip: 'Grip'
 export const BARRELS: Record<GunType, Part[]> = {
   pistol: [{ name: 'Plain barrel', does: '', mod: {} }, { name: 'Long barrel', does: 'Goes through people', mod: { damage: 1.12, far: 1.5, rate: 0.85, through: true } }, { name: 'Three-shot barrel', does: 'Fires three at a time', mod: { burst: 3, damage: 0.62, rate: 0.55 } }],
   shotgun: [{ name: 'Plain barrel', does: '', mod: {} }, { name: 'Double barrel', does: 'Fires both barrels at once', mod: { pellets: 2, damage: 0.94, rate: 0.6, mag: 0.7, kick: 1.5 } }, { name: 'Long barrel', does: 'Tight, for longer range', mod: { spread: 0.45, far: 1.8, damage: 0.94 } }],
-  rifle: [{ name: 'Plain barrel', does: '', mod: {} }, { name: 'Short barrel', does: 'Very fast, not very exact', mod: { rate: 1.4, damage: 0.8, spread: 1.7, far: 0.6 } }, { name: 'Long barrel', does: 'Slow and heavy', mod: { rate: 0.42, damage: 2.35, far: 1.7, spread: 0.4, mag: 0.6, kick: 2 } }],
+  rifle: [{ name: 'Plain barrel', does: '', mod: {} }, { name: 'Short barrel', does: 'Very fast, not very exact', mod: { rate: 1.4, damage: 0.8, spread: 1.7, far: 0.6 } }, { name: 'Long barrel', does: 'Slow and heavy, with a scope', mod: { rate: 0.42, damage: 2.35, far: 1.7, spread: 0.4, mag: 0.6, kick: 2 } }],
   launcher: [{ name: 'Plain tube', does: '', mod: {} }, { name: 'Wide tube', does: 'Splits into three', mod: { split: 3, damage: 0.8, blast: 0.8 } }, { name: 'Long tube', does: 'Fast and flat', mod: { speed: 2, damage: 1.05, blast: 0.8 } }],
 }
 export const PARTS: Record<Exclude<Slot, 'barrel'>, Part[]> = {
   grip: [{ name: 'Table-leg grip', does: '', mod: {} }, { name: 'Rubber grip', does: 'Hardly kicks', mod: { kick: 0.4, spread: 0.85 } }, { name: 'Bare grip', does: 'Out in a blink', mod: { swap: 0.35, reload: 0.88 } }],
-  sight: [{ name: 'Iron sight', does: '', mod: {} }, { name: 'Ring sight', does: 'Tighter shots', mod: { spread: 0.65, far: 1.1 } }, { name: 'Scope', does: 'Heads hurt more', mod: { crit: 1.35, spread: 0.55 } }],
+  sight: [{ name: 'Iron sight', does: '', mod: {} }, { name: 'Ring sight', does: 'Tighter shots', mod: { spread: 0.65, far: 1.1 } }, { name: 'Scope', does: 'Zooms in. Heads hurt more', mod: { crit: 1.35, spread: 0.55 } }],
   mag: [{ name: 'Plain magazine', does: '', mod: {} }, { name: 'Quick magazine', does: 'Reloads fast', mod: { mag: 0.75, reload: 0.55 } }, { name: 'Big magazine', does: 'Holds a lot more', mod: { mag: 1.7, reload: 1.2 } }],
 }
 export const ELEMENTS: Record<Element, { name: string; word: string; does: string; color: number; css: string; flesh: number; shield: number; armor: number }> = {

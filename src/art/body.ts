@@ -1,4 +1,4 @@
-import type * as THREE from 'three'
+import * as THREE from 'three'
 import { smooth, v3, type V3 } from '../core/math'
 import { bunch, Clay, drape } from './clay'
 import { Kit } from './kit'
@@ -47,7 +47,24 @@ export const armWeigh = (arms: [P3[], P3[]], thick = 1, right = (x: number, _z: 
     return [b[1], b[2], 0.5 + 0.5 * smooth(-0.01, 0.03, t)]
   }
 }
-const faceWeigh: Weigh = (_x, y, z) => [B.head, B.jaw, smooth(0.1385, 0.1335, y) * smooth(0.035, -0.035, z) * smooth(0.055, 0.085, y)]
+/** Where the lips meet. */
+const lipLine = (x: number) => 0.1355 + x * x * 2
+/** Sharp between the lips, soft over the cheeks. */
+const faceWeigh: Weigh = (x, y, z) => { const r = 0.0025 + 0.0155 * smooth(0.02, 0.042, Math.abs(x)) * (1 - smooth(-0.07, -0.1, z) * 0.5), l = lipLine(Math.min(0.03, Math.abs(x))); return [B.head, B.jaw, smooth(l + r, l - r, y) * smooth(0.035, -0.035, z) * smooth(0.055, 0.085, y)] }
+/**
+ * Cuts a face open between the lips: everything under that line becomes a second piece that goes with the jaw. Without the cut the
+ * skin only stretches when the jaw drops, and nobody ever opens their mouth.
+ */
+function cutLips(g: THREE.BufferGeometry, neck: number): Body['parts'] {
+  const P = g.getAttribute('position'), idx = g.getIndex(), n = idx ? idx.count : P.count, at = (i: number) => (idx ? idx.getX(i) : i), top: number[] = [], low: number[] = [], front = (i: number) => Math.abs(P.getX(i)) < 0.031 && P.getZ(i) < -0.058
+  for (let i = 0; i < P.count; i++) if (front(i)) { const l = neck + lipLine(P.getX(i)); if (Math.abs(P.getY(i) - l) < 0.0042) P.setY(i, l) }
+  for (let t = 0; t < n; t += 3) { const v = [at(t), at(t + 1), at(t + 2)], y = v.reduce((s, i) => s + P.getY(i) - neck - lipLine(P.getX(i)), 0); (v.every(front) && y < 0 && y > -0.09 ? low : top).push(...v) }
+  const pick = (list: number[]) => { const id = new Map<number, number>(), index = list.map((i) => { if (!id.has(i)) id.set(i, id.size); return id.get(i)! }), out = new THREE.BufferGeometry(), old = [...id.keys()]
+    for (const [name, a] of Object.entries(g.attributes) as [string, THREE.BufferAttribute][]) { const k = a.itemSize, arr = new (a.array.constructor as Float32ArrayConstructor)(old.length * k); old.forEach((i, j) => { for (let c = 0; c < k; c++) arr[j * k + c] = a.array[i * k + c] }); out.setAttribute(name, new THREE.BufferAttribute(arr, k, a.normalized)) }
+    out.setIndex(index); return out }
+  const side = (to: number): Weigh => (x, y, z) => { const w = faceWeigh(x, y - neck, z); if (z < -0.058 && Math.abs(y - neck - lipLine(x)) < 1e-4) w[2] += (to - w[2]) * smooth(0.029, 0.023, Math.abs(x)); return w }
+  return low.length ? [[pick(top), side(0)], [pick(low), side(1)]] : [[g, up(faceWeigh, neck)]]
+}
 /** The same, for a body whose neck joint is at `neck`. */
 const up = (w: Weigh, neck: number): Weigh => (x, y, z) => w(x, y - neck, z)
 
@@ -102,13 +119,17 @@ export function buildHead(name: string, neck: number, l: Looks, dress: (h: Kit) 
     if (l.stubble && q.y < 0.158 && q.y > 0.085 && q.z < 0.015) { const k = l.stubble * smooth(0.158, 0.145, q.y) * smooth(0.085, 0.1, q.y) * 0.62; col.r *= 1 - k; col.g *= 1 - k * 0.92; col.b *= 1 - k * 0.8 }
     for (const s of l.scars ?? []) { let d = 1; for (let i = 0; i < s.length - 1; i++) { const a = v3(...s[i]), b = v3(...s[i + 1]), ab = b.clone().sub(a), t = Math.max(0, Math.min(1, v3(q.x, q.y, q.z).sub(a).dot(ab) / ab.lengthSq())); d = Math.min(d, a.addScaledVector(ab, t).distanceTo(v3(q.x, q.y, q.z))) } const k = smooth(0.0085, 0.003, d); col.r += (0.36 - col.r) * k * 0.75; col.g += (0.09 - col.g) * k * 0.75; col.b += (0.07 - col.b) * k * 0.75 }
   } }))
-  if (l.mask !== 'all') put(h, up(faceWeigh, neck)); else put(h, B.head)
+  if (!l.mask) { // a mouth behind the lips: dark, with two rows of teeth and a tongue. The lower half goes with the jaw.
+    out.push(...cutLips(h.done(), neck)); const m = new Kit(name + '-mouth'), bite = new Kit(name + '-bite'), low: Weigh = (_x, y) => [B.head, B.jaw, y < neck + 0.1355 ? 1 : 0]
+    m.group(at, () => m.paint(0x1c0808, { rough: 1, glow: -0.3 }).ball(0.0265, 0.0125, 0.021, { at: [0, 0.136, -0.0675], detail: 2 })); put(m, low)
+    bite.group(at, () => { bite.paint(hard > 0.7 ? 0xb9a67c : 0xd8ccaa, { rough: 0.35 }); for (let i = 0; i < 6; i++) { const x = (i - 2.5) * 0.0064, z = -0.0885 + x * x * 16; bite.box(0.0058, 0.0068, 0.004, { at: [x, 0.1412 + x * x * 2, z], cut: 0.001 }).box(0.0054, 0.0056, 0.004, { at: [x, 0.1298 + x * x * 2, z + 0.0015], cut: 0.001 }) } bite.paint(0x7a3430, { rough: 0.4 }).ball(0.0125, 0.0035, 0.014, { at: [0, 0.1295, -0.073], detail: 1 }) }); put(bite, low)
+  } else if (l.mask !== 'all') put(h, up(faceWeigh, neck)); else put(h, B.head)
   if (hard && !l.mask && !Kit.far) { // pen lines that follow the skin: creases, hollows, and every scar with its stitches
     const ln = new Kit(name + '-lines'), on = (x: number, y: number, lift = 0.0004): P3 => { let z = -0.15; while (z < 0 && c.at(x, y, z) > lift) z += 0.0012; return [x, y, z] }
     const draw = (p: [number, number][], r: number) => { const q: P3[] = []; for (let i = 0; i < p.length - 1; i++) for (let j = 0; j < 4; j++) { const t = j / 4; q.push(on(p[i][0] + (p[i + 1][0] - p[i][0]) * t, p[i][1] + (p[i + 1][1] - p[i][1]) * t)) } q.push(on(...p[p.length - 1])); ln.tube(q, q.map((_, i) => 0.0003 + r * Math.sin(((i + 0.6) / q.length) * 3.1)), 4) }
     ln.group(at, () => {
       ln.paint(0x1a0e0b, { rough: 1 })
-      for (const s of [-1, 1]) { draw([[s * 0.0205, 0.172], [s * 0.031, 0.152], [s * 0.034, 0.134]], 0.0013); draw([[s * 0.016, 0.1945], [s * 0.033, 0.1885], [s * 0.049, 0.194]], 0.001); draw([[s * 0.005, 0.226], [s * 0.0065, 0.243]], 0.0012); for (let i = 0; i < 3; i++) draw([[s * (0.05 + i * 0.004), 0.168 - i * 0.009], [s * (0.04 + i * 0.004), 0.146 - i * 0.009]], 0.0009); draw([[s * 0.0315, 0.1335], [s * 0.034, 0.121]], 0.001) }
+      for (const s of [-1, 1]) { draw([[s * 0.0205, 0.172], [s * 0.031, 0.152], [s * 0.034, 0.134]], 0.0013); draw([[s * 0.016, 0.1945], [s * 0.033, 0.1885], [s * 0.049, 0.194]], 0.001); draw([[s * 0.005, 0.226], [s * 0.0065, 0.243]], 0.0012); draw([[s * 0.0315, 0.1335], [s * 0.034, 0.121]], 0.001) }
       if (age > 0.5) for (let i = 0; i < 3; i++) draw([[-0.036 + i * 0.006, 0.252 + i * 0.0085], [0.002, 0.2495 + i * 0.0085], [0.034 - i * 0.004, 0.2525 + i * 0.0085]], 0.001)
       draw([[-0.012, 0.1185], [0.011, 0.118]], 0.0012)
       for (const sc of l.scars ?? []) { ln.paint(0x6e2018, { rough: 0.6 }); draw(sc.map((q) => [q[0], q[1]]), 0.0024); ln.paint(0x160b0a, { rough: 1 }); for (let i = 0; i < sc.length - 1; i++) for (const t of [0.2, 0.5, 0.8]) { const x = sc[i][0] + (sc[i + 1][0] - sc[i][0]) * t, y = sc[i][1] + (sc[i + 1][1] - sc[i][1]) * t, dx = sc[i + 1][0] - sc[i][0], dy = sc[i + 1][1] - sc[i][1], n = Math.hypot(dx, dy); if (Math.hypot(Math.abs(x) - 0.0325, y - 0.2055) > 0.016) draw([[x - (dy / n) * 0.006, y + (dx / n) * 0.006], [x + (dy / n) * 0.006, y - (dx / n) * 0.006]], 0.0009) } }

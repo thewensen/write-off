@@ -1,6 +1,6 @@
 import { makeRng, range, type Rng } from '../core/rng'
 import { BARRELS, CHARGE, COIN, DROPS, ELEMENTS, FIRST, LEGENDS, LUCK, MAKERS, NOUNS, PARTS, RARITIES, TYPES, type Element, type Legend, type Luck, type Part, type Slot } from '../data/guns'
-import { GUNS, LAUNCHER, type GunDef, type GunType } from '../data/tuning'
+import { GUNS, LAUNCHER, scoped, zoomOf, type GunDef, type GunType } from '../data/tuning'
 
 /** Everything that makes a gun the gun it is. The numbers are worked out from this, so this is all that gets saved. */
 export interface Recipe {
@@ -57,6 +57,7 @@ export function build(r: Recipe): GunDef {
     d.charge = CHARGE.time; d.damage *= one; d.rate = 1 / 0.12; d.mag = Math.max(3, d.mag / one * 1.25); d.kick *= 1.8; d.burst = undefined; d.bloom *= 2; if (!d.shell) d.fade = [d.fade[0] * 1.25, d.fade[1] * 1.25]
   }
   if (r.maker === 5) { d.sticky = true; d.through = false }
+  d.scoped = scoped(d.look!); d.zoom = zoomOf(d.look!)
   d.mag = Math.max(1, Math.round(d.mag))
   if (d.burst) d.mag = Math.ceil(d.mag / d.burst) * d.burst
   return d

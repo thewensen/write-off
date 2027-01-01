@@ -59,8 +59,8 @@ function paint(s: Sheet) {
     s.tone[i] = 0.42 + steps(fade(x, y)) * 0.3 - bare * 0.26 + smooth(0.685, 0.69, c) * (1 - bare) * 0.35
     s.ink[i] = smooth(0.012, 0.004, Math.abs(c - 0.702)) * (0.5 + fade(y, x) * 0.7); s.high[i] = -bare * 0.5
   })
-  for (let i = 0; i < 26; i++) s.stroke(r() * N, r() * N, 0.7 + r() * 0.5, 10 + r() * 60, 0.7 + r() * 0.5, 0.03, 0.7, 0.1)
-  for (let i = 0; i < 9; i++) s.hatch(r() * N, r() * N, 0.85, 4 + r() * 6, 20 + r() * 35)
+  for (let i = 0; i < 7; i++) s.stroke(r() * N, r() * N, 0.7 + r() * 0.5, 10 + r() * 60, 0.7 + r() * 0.5, 0.03, 0.7, 0.1)
+  for (let i = 0; i < 1; i++) s.hatch(r() * N, r() * N, 0.85, 4 + r() * 6, 20 + r() * 35)
   for (let i = 0; i < 12; i++) s.stroke(r() * N, r() * N, 1.57, 30 + r() * 70, 1, 0.01, 0.5) // drips
 }
 function rock(s: Sheet) {
@@ -77,8 +77,8 @@ function rock(s: Sheet) {
     s.tone[i] = 0.34 + steps(id, 4) * 0.34 + smooth(0.05, 0.1, e) * 0.02 + (e < 0.13 && e > 0.05 ? 0.16 : 0) + (g - 0.5) * 0.12
     s.ink[i] = smooth(0.055, 0.02, e) * smooth(0.36, 0.46, g); s.high[i] = Math.min(0.3, e) * 1.6 + id * 0.7
   })
-  for (let i = 0; i < 22; i++) s.hatch(r() * N, r() * N, 0.9 + (r() - 0.5) * 0.5, 4 + r() * 7, 18 + r() * 34, 1)
-  for (let i = 0; i < 30; i++) s.stroke(r() * N, r() * N, r() * 6.3, 10 + r() * 40, 1.1, 0.18)
+  for (let i = 0; i < 3; i++) s.hatch(r() * N, r() * N, 0.9 + (r() - 0.5) * 0.5, 4 + r() * 7, 18 + r() * 34, 1)
+  for (let i = 0; i < 14; i++) s.stroke(r() * N, r() * N, r() * 6.3, 10 + r() * 40, 1.1, 0.18)
 }
 function wood(s: Sheet) {
   const { r } = s, B = 4, w = N / B, tones = Array.from({ length: B }, () => r()), grain = fbm('w', 5, 3)
@@ -94,8 +94,8 @@ function wood(s: Sheet) {
 function cloth(s: Sheet) {
   const { r } = s, f = fbm('c', 4, 4)
   s.each((x, y, i) => { s.tone[i] = 0.42 + steps(f(x, y)) * 0.32; s.high[i] = f(x, y) * 1.4 + ((Math.floor(x * 128) + Math.floor(y * 128)) & 1) * 0.02 })
-  for (let i = 0; i < 16; i++) s.stroke(r() * N, r() * N, 1.1 + r() * 0.9, 40 + r() * 90, 1.6, 0.035, 1, 0.2)
-  for (let i = 0; i < 14; i++) s.hatch(r() * N, r() * N, 0.8 + r() * 0.3, 5 + r() * 6, 22 + r() * 30, 1)
+  for (let i = 0; i < 7; i++) s.stroke(r() * N, r() * N, 1.1 + r() * 0.9, 40 + r() * 90, 1.6, 0.035, 1, 0.2)
+  for (let i = 0; i < 2; i++) s.hatch(r() * N, r() * N, 0.8 + r() * 0.3, 5 + r() * 6, 22 + r() * 30, 1)
   for (const y of [120, 390]) for (let x = 0; x < N; x += 22) s.stroke(x, y, 0.1, 11, 1.4, 0.01)
 }
 function sand(s: Sheet) {
@@ -106,8 +106,8 @@ function sand(s: Sheet) {
     s.dab(x + z * 0.35, y + z * 0.4, z * 1.12, (k, a) => { s.ink[k] = Math.max(s.ink[k], a) })
     s.dab(x, y, z, (k, a, dx, dy) => { s.ink[k] *= 1 - a; s.tone[k] += (0.6 - (dx + dy) / z * 0.28 - s.tone[k]) * a; s.high[k] = Math.max(s.high[k], a * 0.9) })
   }
-  for (let i = 0; i < 12; i++) s.hatch(r() * N, r() * N, 0.6 + r() * 0.3, 3 + r() * 5, 16 + r() * 26, 1, 8)
-  for (let i = 0; i < 40; i++) s.stroke(r() * N, r() * N, 0.1 + r() * 0.5, 8 + r() * 26, 1.1, 0.1)
+  for (let i = 0; i < 2; i++) s.hatch(r() * N, r() * N, 0.6 + r() * 0.3, 3 + r() * 5, 16 + r() * 26, 1, 8)
+  for (let i = 0; i < 18; i++) s.stroke(r() * N, r() * N, 0.1 + r() * 0.5, 8 + r() * 26, 1.1, 0.1)
 }
 function leaf(s: Sheet) {
   const { r } = s
@@ -125,14 +125,13 @@ function leaf(s: Sheet) {
 function flesh(s: Sheet) {
   const { r } = s, f = fbm('f', 3, 3)
   s.each((x, y, i) => { s.tone[i] = 0.5 + steps(f(x, y), 2) * 0.18; s.high[i] = f(x, y) * 0.5 })
-  for (let i = 0; i < 8; i++) s.hatch(r() * N, r() * N, 0.8, 3 + r() * 4, 16 + r() * 24, 1.2, 9)
   for (let i = 0; i < 40; i++) s.dab(r() * N, r() * N, 1.3, (k, a) => { s.ink[k] = Math.max(s.ink[k], a * 0.7) })
 }
 function bark(s: Sheet) {
   const { r } = s, f = fbm('b', 5, 4)
   s.each((x, y, i) => { const v = f(x, (y * 0.3) % 1); s.tone[i] = 0.36 + steps(v, 4) * 0.36; s.high[i] = v * 1.6; s.ink[i] = smooth(0.012, 0.004, Math.abs(v - 0.44)) * 0.9 })
   for (let i = 0; i < 46; i++) s.stroke(r() * N, r() * N, 1.57 + (r() - 0.5) * 0.3, 40 + r() * 130, 1.7, 0.05, 1, 0.3)
-  for (let i = 0; i < 26; i++) s.hatch(r() * N, r() * N, 0.1, 4 + r() * 6, 12 + r() * 16, 1)
+  for (let i = 0; i < 6; i++) s.hatch(r() * N, r() * N, 0.1, 4 + r() * 6, 12 + r() * 16, 1)
 }
 
 export const skins = (() => {

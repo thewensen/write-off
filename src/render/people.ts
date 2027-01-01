@@ -27,9 +27,9 @@ const keep = (k: string, far: boolean, make: () => Body, more: () => [THREE.Buff
 /** The whole of one gang member, gun and breastplate too, as one shape. `who` is one of the three people who do that job. */
 export const bodyOf = (sort: number, crew: number, who = 0, far = true) => keep(`body-${sort}-${crew}-${who}`, far, () => buildGrunt(sort, crewOf(crew), who), () => [[buildArm(sort, crewOf(crew)), B.gun, GUN], [buildPlate(crewOf(crew)), B.plate, CHEST]])
 /** Distance at which somebody gets the light body, metres. Set by the picture quality. */
-export const near = { at: 13 }
+export const near = { at: 13, /** A scope brings everybody closer. */ zoom: 1 }
 /** Close or far, with a little slack so nobody flickers between the two. */
-const closer = (now: boolean, d: number) => d < near.at * (now ? 1.15 : 1)
+const closer = (now: boolean, d: number) => d / near.zoom < near.at * (now ? 1.15 : 1)
 /** Bodies for close up that will be needed on a planet, one job each, for a quiet moment. */
 export const chores = (crew: number) => [0, 1, 2].flatMap((w) => [0, 1, 2].map((s) => () => void bodyOf(s, crew, w, false)))
 /** The gun and the plate move from where they are held. */

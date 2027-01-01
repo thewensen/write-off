@@ -26,4 +26,5 @@ Two hands at work. The Company prints forms: cream paper, typewriter, red stamps
 - `src/ui/style.css` holds all colours, type and shapes as variables at the top. `src/ui/icons.ts` is the icon set. `src/ui/title.ts` films the front page in the real world.
 - `tools/brand/logo.mjs` draws the logo, the mark and the app icon from hand-cut letters: `node tools/brand/logo.mjs`. Results are in `brand/`, with PNG icons and the share picture `cover.jpg`.
 - Type: Protest Strike, Barlow Condensed and Courier Prime, under the licence in `src/ui/brand/OFL.txt`.
+- `node scripts/aim.mjs` takes a picture of aiming with each kind of sight.
 - `node scripts/look.mjs` takes a picture of every screen at phone, sideways phone and desktop size.

@@ -1,6 +1,7 @@
 /** One set of icons for everything: thick, square-cut strokes on a 24 grid, so they hold up at thumb size over a bright desert. */
 const LINE: Record<string, string> = {
   fire: 'M12 2v5M12 17v5M2 12h5M17 12h5M12 11v2',
+  aim: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 1v8M12 15v8M1 12h8M15 12h8',
   jump: 'M5 13l7-7 7 7M5 20l7-7 7 7',
   down: 'M5 4l7 7 7-7M5 11l7 7 7-7',
   slide: 'M3 20h18M5 15l9-4 2-6M14 11l6 4M3 9h5M2 5h7',

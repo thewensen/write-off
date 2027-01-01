@@ -33,6 +33,10 @@ export interface GunDef {
   element?: Element; legend?: Legend
   /** Seconds to get it up. */
   swap?: number
+  /** How many times closer things look when you aim. */
+  zoom?: number
+  /** You look through glass, not over the barrel. */
+  scoped?: boolean
 }
 export const GUNS: Record<GunId, GunDef> = {
   pistol: { name: 'Standard Issue', look: { type: 'pistol', maker: 0, barrel: 0, grip: 0, sight: 0, mag: 0 }, damage: 22, pellets: 1, crit: 2.3, rate: 5.6, mag: 12, reload: 1.05, range: 260, fade: [40, 120], spread: 0.004, bloom: 0.012, bloomMax: 0.045, bloomDecay: 0.12, kick: 0.017, shake: 0.16 },
@@ -40,7 +44,7 @@ export const GUNS: Record<GunId, GunDef> = {
   rifle: { name: 'Long Division', look: { type: 'rifle', maker: 0, barrel: 0, grip: 0, sight: 0, mag: 0 }, damage: 14.5, pellets: 1, crit: 1.8, rate: 10, mag: 28, reload: 1.55, range: 260, fade: [45, 120], spread: 0.007, bloom: 0.0045, bloomMax: 0.034, bloomDecay: 0.09, kick: 0.0085, shake: 0.1 },
   // Only ever borrowed.
   scatter: { name: 'Stolen scattergun', damage: 17, pellets: 8, crit: 1.5, rate: 3.2, mag: 99, reload: 1, range: 60, fade: [8, 22], spread: 0.075, bloom: 0, bloomMax: 0, bloomDecay: 1, kick: 0.035, shake: 0.4 },
-  rail: { name: 'Stolen long gun', damage: 190, pellets: 1, crit: 1.5, rate: 1.5, mag: 99, reload: 1, range: 400, fade: [400, 500], spread: 0, bloom: 0, bloomMax: 0, bloomDecay: 1, kick: 0.05, shake: 0.6, through: true },
+  rail: { name: 'Stolen long gun', damage: 190, pellets: 1, crit: 1.5, rate: 1.5, mag: 99, reload: 1, range: 400, fade: [400, 500], spread: 0, bloom: 0, bloomMax: 0, bloomDecay: 1, kick: 0.05, shake: 0.6, through: true, zoom: 5, scoped: true },
   carbine: { name: 'Stolen carbine', damage: 25, pellets: 1, crit: 2, rate: 11, mag: 99, reload: 1, range: 200, fade: [40, 100], spread: 0.01, bloom: 0.003, bloomMax: 0.02, bloomDecay: 0.1, kick: 0.008, shake: 0.12 },
 }
 export const LAUNCHER: GunDef = { name: 'Return to Sender', damage: 90, pellets: 1, crit: 1.6, rate: 1.25, mag: 4, reload: 1.8, range: 200, fade: [60, 90], spread: 0.004, bloom: 0.01, bloomMax: 0.03, bloomDecay: 0.1, kick: 0.05, shake: 0.6, shell: { speed: 38, blast: 3.6 } }
@@ -119,5 +123,15 @@ export const HULL: [number, number, number, number, number, number][] = [
 ]
 /** Help for thumbs only: shots within `cone` radians of an enemy bend to it, and looking slows down there. */
 export const ASSIST = { cone: 0.06, bend: 0.85, slow: 0.5, range: 60 }
+/** Aiming: how long the gun takes to come up, and what it does to your feet, your spread and somebody's head under auto shoot. */
+export const AIM = {
+  time: 0.14, glassTime: 0.21, walk: 0.62, zoom: 1.35, ring: 1.6, glass: { pistol: 2.2, shotgun: 2, rifle: 3.2, launcher: 2 }, sniper: 5,
+  spread: 0.5, glassSpread: 0.12, pellets: 0.75, bloom: 0.55,
+  /** With a scope, auto shoot takes a head at once, and waits this long on a body so you can move up to the head. */
+  settle: 0.45, reach: 150,
+}
+/** Long rifles are for far away: they always come with a scope, whatever else is bolted on. */
+export const scoped = (l: GunLook) => l.sight === 2 || (l.type === 'rifle' && l.barrel === 2)
+export const zoomOf = (l: GunLook) => (l.type === 'rifle' && l.barrel === 2 ? AIM.sniper : l.sight === 2 ? AIM.glass[l.type] : l.sight === 1 ? AIM.ring : AIM.zoom)
 /** Hit pause in seconds. */
 export const PAUSE = { hit: 0.022, crit: 0.05, kill: 0.08, grab: 0.07, slam: 0.11 }

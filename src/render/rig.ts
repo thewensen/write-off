@@ -262,6 +262,8 @@ export class Doll {
   }
 }
 
+/** How loud the line being spoken is right now, 0 to 1, for lips that follow a real voice. Below 0 there is none, and the face makes up its own syllables. */
+export const voice = { level: -1 }
 /** A face that is alive: it blinks, frowns and talks. Each part is a bone; where a head has no such part the bone just moves nothing. */
 export class Face {
   private wait = Math.random() * 3; private shut = 0; private open = 0; private frown = 0; private t = Math.random() * 9
@@ -271,9 +273,9 @@ export class Face {
     this.t += dt; this.wait -= dt; if (this.wait < -0.13) this.wait = 1.4 + Math.random() * 3.6
     const { b, at } = this, shut = dead || shock > 0.3 ? 1 : this.wait < 0 ? 1 : anger * 0.35
     this.shut += (shut - this.shut) * damp(38, dt); this.frown += (anger + shock * 0.8 - this.frown) * damp(9, dt)
-    const say = talk * (0.35 + 0.75 * Math.abs(Math.sin(this.t * 9.3) * Math.sin(this.t * 5.1 + 1))) // no two syllables alike
+    const say = talk * (voice.level >= 0 ? clamp(voice.level * 1.15, 0, 1.1) : 0.12 + 0.98 * Math.abs(Math.sin(this.t * 9.3) * Math.sin(this.t * 5.1 + 1))) // no two syllables alike
     this.open += (Math.max(say, shock * 0.8, dead ? 0.55 : 0) - this.open) * damp(26, dt)
-    b.jaw.position.copy(at.jaw); b.jaw.rotation.x = -this.open * 0.32
+    b.jaw.position.copy(at.jaw); b.jaw.rotation.x = -this.open * 0.3; b.jaw.position.y -= this.open * 0.004
     b.lids.position.copy(at.eye); b.lids.position.y += at.lift * (1 - this.shut); if (!at.lift) b.lids.scale.y = 1.05 - this.shut * 0.9 // a slit in a bucket gets narrow instead
     for (const [o, s] of [[b.left, -1], [b.right, 1]] as const) { o.position.copy(at.brow); o.position.x *= s; o.position.y += talk * 0.003 * Math.sin(this.t * 2.3) - this.frown * 0.005; o.rotation.z = s * this.frown * 0.3 }
   }

@@ -90,10 +90,18 @@ export class Hud {
     return at && d > 3.5 ? { at, name: '' } : null
   }
 
+  /** Through a scope: how close, how far, and whether the line is on somebody. */
+  private glass() {
+    const { g } = this, p = g.player, eye = p.eye(), aim = p.aim(), on = g.onFoe(eye, aim), wall = g.phys.ray(eye, aim, 400)
+    const d = Math.min(wall, ...g.foes.map((e) => g.meets(eye, aim, e).d)), seen = on && d < wall + 0.1
+    $('scope').style.opacity = String(clamp(p.sight * 6 - 3, 0, 1)); $('scope').classList.toggle('on', seen)
+    this.text('scopeZoom', `${(p.gun.zoom ?? 1).toFixed(1).replace('.0', '')}x`); this.text('scopeFar', d < 400 ? `${Math.round(d)} m` : 'No claim')
+  }
+
   /** Everything about the moves: what is ready, what you hold, and how long you have left on the floor. */
   private fight(dt: number) {
     const { g } = this, p = g.player, on = !g.aboard && p.dead <= 0
-    $('moves').hidden = !on
+    $('moves').hidden = !on || p.glass
     this.text('m-grab', p.load ? 'Put it down' : p.loot ? `${p.loot.spent ? 'Throw it' : 'Throw'}` : p.repoRest > 0 ? `Repossess ${Math.ceil(p.repoRest)}` : 'Repossess')
     this.text('m-hook', p.hookRest > 0 ? `Grapple ${Math.ceil(p.hookRest)}` : 'Grapple')
     $('m-grab').classList.toggle('wait', !p.loot && p.repoRest > 0); $('m-hook').hidden = !!p.load; $('m-hook').classList.toggle('wait', p.hookRest > 0)
@@ -159,6 +167,7 @@ export class Hud {
       if (s.behind) { x = -x; y = Math.abs(y) + 0.5 }
       const k = Math.max(Math.abs(x) / Math.max(0.2, 0.5 - 95 / innerWidth), Math.abs(y) / (y > 0 ? 0.26 : 0.38), 1)
       way.style.left = `${(x / k + 0.5) * 100}%`; way.style.top = `${(y / k + 0.5) * 100}%`
+      if (p.sight > 0.5 && !s.behind && Math.hypot(x * innerWidth, y * innerHeight) < (p.glass ? 0.47 : 0.14) * Math.min(innerWidth, innerHeight)) way.hidden = true // never over what you aim at
       const d = w.at.distanceTo(view.camera.position)
       this.text('way', `${w.name ? w.name + '  ' : ''}${d > 1500 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m'}`)
     }
@@ -167,7 +176,9 @@ export class Hud {
     $('goal').classList.toggle('none', !g.arena.on && !g.story.text)
 
     $('cross').hidden = g.aboard || p.dead > 0 || p.empty
-    const gap = 5 + (p.bloom + p.gun.spread * 0.8) * 620, c = $('cross').children as HTMLCollectionOf<HTMLElement>
+    const glass = p.glass && !g.aboard && !p.dead
+    $('scope').hidden = !glass; $('cross').classList.toggle('dot', p.sight > 0.5); if (glass) { $('cross').hidden = true; this.glass() }
+    const gap = 5 + (p.spread * 0.8 + p.bloom * 0.2) * 620, c = $('cross').children as HTMLCollectionOf<HTMLElement>
     c[0].style.left = `${-gap - 9}px`; c[1].style.left = `${gap}px`; c[2].style.top = `${-gap - 9}px`; c[3].style.top = `${gap}px`
     this.mark = Math.max(0, this.mark - dt * 5)
     $('mark').style.opacity = String(Math.min(1, this.mark * 1.5)); $('mark').style.transform = `scale(${1 + this.mark * 0.3})`
@@ -210,7 +221,7 @@ export class Hud {
     this.flashT -= dt
     const near = g.nearThing()
     const tip = near?.gun && !WORDS.use ? '' : this.flashT > 0 && !near?.gun ? this.flash : near && WORDS.use ? `${WORDS.use}  ${near.verb}` : near ? '' : g.nearShip() && !p.dead ? WORDS.near : ''
-    $('tip').hidden = !tip; this.text('tip', tip)
+    $('tip').hidden = !tip || (p.glass && !near && !g.aboard); this.text('tip', tip)
 
     this.nums = this.nums.filter((n) => {
       n.t += dt

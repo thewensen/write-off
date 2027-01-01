@@ -2,6 +2,8 @@
 export interface Input {
   x: number; z: number
   sprint: boolean; fire: boolean
+  /** Look down the sights. */
+  aim: boolean
   up: boolean; down: boolean; brake: boolean
   // Presses: true for one tick.
   jump: boolean; reload: boolean; interact: boolean
@@ -14,4 +16,4 @@ export interface Input {
   swap: number
 }
 export const PRESSES = ['jump', 'reload', 'interact', 'dash', 'grab', 'hook'] as const
-export const noInput = (): Input => ({ x: 0, z: 0, sprint: false, fire: false, up: false, down: false, brake: false, jump: false, reload: false, interact: false, dash: false, grab: false, hook: false, swap: 0 })
+export const noInput = (): Input => ({ x: 0, z: 0, sprint: false, fire: false, aim: false, up: false, down: false, brake: false, jump: false, reload: false, interact: false, dash: false, grab: false, hook: false, swap: 0 })

@@ -11,7 +11,7 @@ export const surf = {
   uNormal: { value: 1 },
   uRough: { value: 1 },
   uThin: { value: 1 },
-  /** Flat bands of light and shade with hatching, instead of a smooth fade. */
+  /** Flat bands of light and shade, instead of a smooth fade. */
   uToon: { value: 1 },
   /** Width of the outlines in pixels on a 1080-line screen. */
   uLine: { value: 3.4 },
@@ -39,17 +39,15 @@ const HEAD = /* glsl */ `
   float inkHere = 0.0, thin = 0.0, rim = 0.0;
   // Beyond the edge there is nothing. Just inside it, the paper is burning.
   void cut(vec3 eye, vec3 grain) { float d = uEdge.w - length(eye - uEdge.xyz) + sin(grain.x * 1.9) * sin(grain.y * 2.3 + 1.0) * sin(grain.z * 2.1 + uTime * 2.0) * 1.1; if (d < 0.0) discard; rim = uEdge.w > 1e6 ? 0.0 : 1.0 - smoothstep(0.0, 3.2, d); }
-  // Rows of slightly shaky pen lines. p in metres.
-  float pen(vec2 p, float gap) { float d = length(fwidth(p)) / gap, w = (p.x + p.y * 0.8) / gap + sin(p.x * 1.7 - p.y * 2.3) * 0.22; return (1.0 - smoothstep(0.17, 0.17 + 0.1 + d, abs(fract(w) - 0.5))) * (1.0 - smoothstep(0.3, 0.8, d)); }`
-/** After the lights: turn smooth shading into a comic page. Needs `hatchAt`, a flat position in metres. `dark` and `light` are where the bands change. */
-const toon = (dark: number, light: number | string, hatch: string) => /* glsl */ `#include <lights_fragment_end>
+`
+/** After the lights: turn smooth shading into a comic page. Flat bands only: shade is a colour here, never rows of lines. `dark` and `light` are where the bands change. */
+const toon = (dark: number, light: number | string) => /* glsl */ `#include <lights_fragment_end>
   #if NUM_DIR_LIGHTS > 0
     vec3 sunward = directionalLights[0].direction, sunlight = directionalLights[0].color * RECIPROCAL_PI;
     vec3 fullSun = material.diffuseColor * sunlight;
     vec3 most = material.diffuseContribution * sunlight; // metal keeps its paint in the bands, or it would go black
     float lit = clamp((reflectedLight.directDiffuse.r + reflectedLight.directDiffuse.g + reflectedLight.directDiffuse.b) / max(1e-4, most.r + most.g + most.b), 0.0, 1.0);
     float half1 = smoothstep(${dark}, ${dark} + 0.05, lit), half2 = smoothstep(${light}, ${light} + 0.07, lit);
-    float lines = ${hatch} * pen(hatchAt, 0.11) * (1.0 - half2) * (0.25 + 0.45 * half1) * (1.0 - smoothstep(9.0, 26.0, length(vViewPosition)));
     reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, fullSun * (half1 * 0.42 + half2 * 0.5) , uToon);
     reflectedLight.directSpecular = mix(reflectedLight.directSpecular, min(reflectedLight.directSpecular, vec3(2.5)) * 0.5 * smoothstep(0.03, 0.12, max(reflectedLight.directSpecular.r, reflectedLight.directSpecular.g)), uToon);
     reflectedLight.indirectSpecular *= 1.0 - 0.45 * uToon;
@@ -57,8 +55,7 @@ const toon = (dark: number, light: number | string, hatch: string) => /* glsl */
       float through = pow(max(0.0, dot(normalize(vViewPosition), -normalize(sunward + normal * 0.35))), 2.5);
       reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.25, 1.1, 0.5) * sunlight * thin * uThin * (through * 0.8 + max(0.0, (dot(normal, sunward) + 0.6) / 1.6) * 0.2);
     }
-    float shade = 1.0 - lines * uToon * 0.6;
-    reflectedLight.directDiffuse *= shade; reflectedLight.indirectDiffuse *= shade * (1.0 + uToon * 0.35) * mix(vec3(1.0), vec3(0.94, 0.9, 1.12), uToon * (1.0 - half2));
+    reflectedLight.indirectDiffuse *= (1.0 + uToon * 0.35) * mix(vec3(1.0), vec3(0.94, 0.9, 1.12), uToon * (1.0 - half2));
     { // Sunlit ground lights what faces down towards it, most of all on the sunny side. In two steps, like everything else.
       vec3 out1 = inverseTransformDirection(normal, viewMatrix), sun1 = inverseTransformDirection(sunward, viewMatrix);
       float down = 0.5 - 0.5 * dot(out1, uUp), flat1 = smoothstep(0.26, 0.36, down) * 0.34 + smoothstep(0.52, 0.6, down) * 0.3;
@@ -81,7 +78,7 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
       .replace('#include <color_fragment>', `#include <color_fragment>
       ${only('cut(-vViewPosition, vViewPosition);')}
       vec4 sheet = texture(uSkins, vec3(vAt, floor(vFin.x + 0.5)));
-      thin = max(0.0, -vFin.w); vec2 hatchAt = vAt * 2.0;
+      thin = max(0.0, -vFin.w);
       diffuseColor.rgb *= mix(1.0, 0.45 + sheet.r, uNoise);
       { // nothing here is new: rust on metal, soot and mud on cloth and wood, and paint that has seen too much sun
         float what = floor(vFin.x + 0.5), made = (what < 0.5 || what == 2.0 || what == 3.0) ? 1.0 : 0.0;
@@ -103,7 +100,7 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
         normal = normalize(normal - (T * rise.x + B * rise.y) * big);
       }`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * max(0.0, vFin.w) * 2.2 + vec3(1.0, 0.95, 0.85) * uFlash + vec3(3.0, 0.9, 0.2) * rim;')
-      .replace('#include <lights_fragment_end>', toon(0.05, 0.36, '1.0') + '\nreflectedLight.indirectDiffuse *= uFill;')
+      .replace('#include <lights_fragment_end>', toon(0.05, 0.36) + '\nreflectedLight.indirectDiffuse *= uFill;')
   }
   m.customProgramCacheKey = () => 'inked' + cutting; all.add(m); m.addEventListener('dispose', () => all.delete(m))
   return m
@@ -164,7 +161,7 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
       vec4 page(vec3 p, vec3 w, float n, out vec3 up) { vec4 a = texture(uSkins, vec3(p.zy, n)), b = texture(uSkins, vec3(p.xz, n)), c = texture(uSkins, vec3(p.xy, n)); up = climb(a, b, c, w); return a * w.x + b * w.y + c * w.z; }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       ${only('cut(-vViewPosition, vP);')}
-      vec3 axis = axes(vN), rise; vec2 hatchAt = axis.x > 0.5 ? vP.zy : axis.y > 0.5 ? vP.xz : vP.xy;
+      vec3 axis = axes(vN), rise;
       #ifdef FAR
         const float close = 0.0;
       #else
@@ -195,7 +192,7 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec3 tilt = vTurn * rise * uNormal;
       normal = normalize(normal - (tilt - normal * dot(tilt, normal)));`)
-      .replace('#include <lights_fragment_end>', toon(0.05, 'uBand', '(1.0 - wet)'))
+      .replace('#include <lights_fragment_end>', toon(0.05, 'uBand'))
       .replace('#include <opaque_fragment>', `
       if (wet * uMirror > 0.0) {
         vec2 uv = gl_FragCoord.xy / uScreen; uv.x = 1.0 - uv.x;
