@@ -740,7 +740,7 @@ export class View {
     const out = this.sky.update(this.scene, g.phys.planet, v3().subVectors(cam.position, g.center), up, sd, alt, this.time, g.rules.dark * (1 - smooth(200, 700, alt)), g.edge ? 0.86 : 0, this.fx.haze), dusk = this.sky.dusk
     { // With the effects off: one white-ish sun and an even light from all round. The baked sky light only belongs to the full look.
       const k = g.rules.dark, plain = !this.fx.haze; this.sun.intensity = (plain ? 3 : 3.4) * (1 - k * 0.86); if (plain) this.sun.color.set(0xfff1d6).lerp(MOON, k); else sunlight(dusk, this.sun.color).lerp(MOON, k)
-      this.hemi.intensity = plain ? 2.7 * (1 - k * 0.7) : 0.25 + k * 0.12 + out * 0.9; if (plain) this.scene.environmentIntensity = 0
+      this.hemi.intensity = plain ? 2.7 * (1 - k * 0.7) : 0.45 + k * 0.12 + out * 0.9; if (plain) this.scene.environmentIntensity = 0
     }
     { // light thrown back by the ground
       const el = Math.max(0, sd.dot(up)), b = surf.uBounce.value, here = this.planets.find((p) => p.planet === g.phys.planet)!

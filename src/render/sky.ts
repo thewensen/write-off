@@ -21,7 +21,7 @@ const PUFF = /* glsl */ `
   }`
 const FRAG = /* glsl */ `
   varying vec3 vDir;
-  uniform vec3 uUp, uSun, uHaze, uSky, uDeep, uGround, uEye; uniform float uShell, uRim, uTops, uOut, uTime, uBake, uClouds, uNight; uniform sampler2D uNoiseTex;
+  uniform vec3 uUp, uSun, uHaze, uSky, uDeep, uGround, uEye, uBeta; uniform float uShell, uRim, uTops, uOut, uTime, uBake, uClouds, uNight; uniform sampler2D uNoiseTex;
   ${AIR}
   ${PUFF}
   void main() {
@@ -29,10 +29,15 @@ const FRAG = /* glsl */ `
     // Height above the edge of the planet, which drops away as you climb: the glow stays with the planet, and space opens up ahead.
     float high = (dot(d, uUp) - uRim) / (1.0 - uRim), near = max(0.0, dot(d, uSun)), air = 1.0 - uOut;
     float dusk = uAirMix.w;
-    // The long way through the air is at the horizon: that is where the colours of a sunset are.
-    vec3 c = mix(airTint(uHaze, d), uDeep * mix(vec3(1.0), vec3(0.8, 0.66, 0.92), dusk), pow(clamp(high * mix(1.25, 1.7, dusk) + 0.02, 0.0, 1.0), mix(0.55, 0.3, uOut)));
+    // Scattering (Rayleigh): each colour is bent out of the sunlight at its own rate, uBeta, and the more air you look through the more of it
+    // arrives. Straight up is the short way, so mostly the strongest colour; along the horizon it is the long way, and all of them fill up.
+    float sunny = dot(d, uSun), thick = mix(1.0, 0.25, uOut), long1 = 1.0 / (max(high, 0.0) * mix(1.0, 1.5, dusk) + 0.06);
+    vec3 full = (1.0 - exp(-uBeta * thick * long1)) / (1.0 - exp(-uBeta * thick / 0.06));
+    vec3 c = mix(uDeep, airTint(uHaze, d), full) * mix(1.0, 0.84 + 0.22 * sunny * sunny, smoothstep(0.0, 0.3, high)); // a little darker at right angles to the sun
     c = mix(c, uSky * (1.0 - 0.84 * uNight), exp(-max(high, 0.0) * 13.0) * uOut * uTops * 0.75); // seen from high up, the air is a bright band round the planet
-    c += uAirWarm * (pow(near, 7.0) * 0.28 * smoothstep(0.0, 0.5, high) + pow(near, 90.0) * 0.7); // warm glow round the sun
+    // Dust (Mie): throws light mostly straight on, so it glows round the sun and hangs thickest low down.
+    float dust = 0.0386 / pow(1.5776 - 1.52 * sunny, 1.5); // Henyey-Greenstein, g = 0.76
+    c += uAirWarm * (dust * mix(0.35, 0.16, clamp(high * 1.6, 0.0, 1.0)) * smoothstep(0.0, 0.25, high) + pow(near, 90.0) * 0.45);
     // Clouds hang on a real shell round the planet, so they slide past as you walk. This is their underside: once you are above them, CloudTops draws them below you.
     float b = dot(uEye, d), q = b * b - dot(uEye, uEye) + uShell * uShell;
     if (dot(uEye, uEye) < uShell * uShell && high > -0.05 && uClouds > 0.5) {
@@ -74,7 +79,7 @@ export class Sky {
   private space = new THREE.Color(0x05060f)
 
   constructor(private renderer: THREE.WebGLRenderer, sun: V3) {
-    this.u = { uUp: { value: v3(0, 1, 0) }, uSun: { value: sun.clone() }, uHaze: { value: this.haze }, uSky: { value: new THREE.Color() }, uDeep: { value: new THREE.Color() }, uGround: { value: new THREE.Color() }, uEye: { value: v3() }, uNight: { value: 0 }, uShell: { value: 0 }, uRim: { value: 0 }, uTops: { value: 0 }, uOut: { value: 0 }, uTime: { value: 0 }, uBake: { value: 0 }, uClouds: { value: 1 }, uNoiseTex: { value: earth }, ...air }
+    this.u = { uUp: { value: v3(0, 1, 0) }, uSun: { value: sun.clone() }, uHaze: { value: this.haze }, uSky: { value: new THREE.Color() }, uDeep: { value: new THREE.Color() }, uBeta: { value: v3() }, uGround: { value: new THREE.Color() }, uEye: { value: v3() }, uNight: { value: 0 }, uShell: { value: 0 }, uRim: { value: 0 }, uTops: { value: 0 }, uOut: { value: 0 }, uTime: { value: 0 }, uBake: { value: 0 }, uClouds: { value: 1 }, uNoiseTex: { value: earth }, ...air }
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), new THREE.ShaderMaterial({
       uniforms: this.u, side: THREE.BackSide, depthWrite: false, fragmentShader: FRAG,
       // Always centred on the eye and always behind everything.
@@ -93,9 +98,12 @@ export class Sky {
   private paint(planet: Planet, out: number) {
     const c = planet.def.colors
     this.haze.set(c.sky); this.u.uSky.value.copy(this.haze)
-    const deep = this.u.uDeep.value.copy(this.haze)
-    deep.setRGB(deep.r ** 2.1 * 0.95, deep.g ** 1.8 * 0.95, deep.b ** 1.35); if (c.deep !== undefined) deep.set(c.deep)
-    this.haze.lerp(this.space, out); deep.lerp(this.space, Math.min(1, out * 1.7))
+    // How fast each colour scatters, worked back from the planet's own sky: what is overhead against what is at the horizon.
+    const top = this.u.uDeep.value.copy(this.haze); top.setRGB(top.r ** 2.1 * 0.95, top.g ** 1.8 * 0.95, top.b ** 1.35); if (c.deep !== undefined) top.set(c.deep)
+    const rate = (up: number, low: number) => -Math.log(1 - Math.min(0.93, up / Math.max(low, 0.01)))
+    this.u.uBeta.value.set(rate(top.r, this.haze.r), rate(top.g, this.haze.g) * 0.8, rate(top.b, this.haze.b))
+    top.copy(this.space) // behind the air there is only space
+    this.haze.lerp(this.space, out)
     this.u.uOut.value = out; this.u.uShell.value = planet.def.radius + CLOUDS
   }
 
@@ -129,7 +137,7 @@ export class Sky {
     side.normalize()
     scene.environmentRotation.setFromRotationMatrix(this.turn.makeBasis(side, up, v3().crossVectors(side, up)))
     this.u.uNight.value = night; this.haze.multiply(NIGHT.setRGB(1 - 0.86 * night, 1 - 0.82 * night, 1 - 0.7 * night)); this.u.uDeep.value.multiply(NIGHT)
-    scene.environmentIntensity = (0.85 - out * 0.6) * (1 - night * 0.62)
+    scene.environmentIntensity = (1.2 - out * 0.9) * (1 - night * 0.62)
     return out
   }
 }

@@ -194,7 +194,7 @@ export class Post {
           float slim = 0.05 * (1.0 - close); if ((dl - d0 > slim && dr - d0 > slim) || (dd - d0 > slim && du - d0 > slim) || (d0 - dl > slim && d0 - dr > slim)) edge = 0.0;
           if (far > 9.0 && ((min(l2, dl) - d0 > slim && r2 - d0 > slim) || (l2 - d0 > slim && min(r2, dr) - d0 > slim) || (min(d2, dd) - d0 > slim && u2 - d0 > slim) || (d2 - d0 > slim && min(u2, du) - d0 > slim))) edge = 0.0; // nor is a wire two pixels wide inked into a row of dashes
           // a blade of grass keeps its colour, and so do the gaps in a tuft
-          c = mix(c, vec3(0.006, 0.004, 0.008), smoothstep(0.05, 0.14, edge) * 0.9 * step(uNear, far) * (1.0 - smoothstep(60.0, 420.0, far)));
+          c = mix(c, vec3(0.006, 0.004, 0.008), smoothstep(0.05, 0.14, edge) * 0.9 * step(uNear, far) * (1.0 - smoothstep(25.0, 220.0, far)));
         }
         #endif
         #ifdef SHAFTS
