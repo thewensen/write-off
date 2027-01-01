@@ -67,7 +67,7 @@ try {
       valley: () => { // From a hilltop, down over low ground
         const p = planet(0); let best = null, top = -1e9; for (let i = 0; i < 1500; i++) { const d = v3(Math.sin(i * 12.9), Math.cos(i * 4.1), Math.sin(i * 7.7 + 1)).normalize(); if (d.dot(sun().normalize()) < 0.3) continue; const h = p.ground(d); for (let a = 0; a < 6; a++) { const t = v3(Math.cos(a), 0.3, Math.sin(a)); t.addScaledVector(d, -t.dot(d)).normalize(); let n = h * 1.5; for (const m of [40, 80, 120]) n -= p.ground(d.clone().addScaledVector(t, m / 600).normalize()) * 0.5; if (n > top) { top = n; best = [d, t] } } }
         return stand(0, best[0], 1.7, best[1], -0.12) },
-      turn: () => ({ ...spots.start(), spin: 0.09 }),
+      turn: () => ({ ...spots.yard(), spin: 0.09 }),
       face: () => { // Three grunts close by, the sun behind them and to one side.
         const d = pad.dir.clone().addScaledVector(toCamp, -0.32).normalize(), t = sun(); t.addScaledVector(d, -t.dot(d)).normalize().applyAxisAngle(d, 0.5); const s = stand(0, d, 1.65, t, -0.02), f = v3(0, 0, -1).applyQuaternion(s.quat), r = v3(1, 0, 0).applyQuaternion(s.quat)
         g.grunts[0].slice(0, 3).forEach((e, i) => { const a = d.clone().multiplyScalar(600).addScaledVector(f, 0.95).addScaledVector(r, (i - 1) * 0.62 - 0.1).normalize(); e.pos.copy(a).multiplyScalar(planet(0).ground(a)); e.up.copy(a); e.facing.copy(f).negate(); e.vel.set(0, 0, 0) }); return s },
