@@ -517,18 +517,13 @@ export class View {
   /** Steps below the usual level to start at, after the phone closed the page for using too much memory. */
   careful = 0
   private phone = false; private level = 2; private auto = true
-  /** Effects switched on or off by hand, over whatever the level says. */
-  private own: Partial<Fx> = {}
-  onFx = () => {}
-  /** 0 picks a level by itself and steps down when frames are slow. 1 to 3 are low, medium and high. */
-  quality(choice: number, own: Partial<Fx> = {}) {
-    this.auto = choice === 0; this.own = own
+  /** 0 picks a level by itself and steps down when frames are slow. 1 to 3 are low, medium and high. `tweak` is for measuring one effect (scripts/visuals.mjs). */
+  quality(choice: number, tweak: Partial<Fx> = {}) {
+    this.auto = choice === 0
     this.level = choice ? choice - 1 : Math.max(0, (this.phone ? 1 : 2) - this.careful)
     this.scale = this.phone ? 1 : 0.85; this.roof = 1; this.slow = this.quick = 0
-    this.setFx({ ...PRESETS[LEVELS[this.level]], ...own }); this.resize()
+    this.setFx({ ...PRESETS[LEVELS[this.level]], ...tweak }); this.resize()
   }
-
-  setOwn(own: Partial<Fx>) { this.own = own; this.setFx({ ...PRESETS[LEVELS[this.level]], ...own }) }
 
   setFx(change: Partial<Fx>) {
     const fx = Object.assign(this.fx, change)
@@ -547,7 +542,6 @@ export class View {
     this.dust.density = fx.particles / 2
     this.mirror.part = [0, 0.3, 0.5][fx.mirror]; this.mirror.resize()
     this.post.set(fx)
-    this.onFx()
   }
 
   private bit(at: V3, color: number, size: number, vel: V3, life: number, grow = 0, geo: THREE.BufferGeometry = BIT) {
@@ -940,7 +934,7 @@ export class View {
     if (dt > 1 / 45) { this.slow += dt; this.quick = 0 } else { this.quick += dt; this.slow = Math.max(0, this.slow - dt * 0.5) }
     // Once the picture would get too coarse, give up some effects instead.
     if (this.slow > 1.5 && this.scale < 0.75 && this.auto && this.level > 0) {
-      this.level--; this.slow = 0; this.scale = 0.85; this.setFx({ ...PRESETS[LEVELS[this.level]], ...this.own }); this.resize()
+      this.level--; this.slow = 0; this.scale = 0.85; this.setFx(PRESETS[LEVELS[this.level]]); this.resize()
     } else if (this.slow > 1.5 && this.scale > 0.55) { this.roof = Math.max(0.55, this.scale * 0.93); this.scale *= 0.85; this.slow = 0; this.resize() }
     // Never back up to where it was too slow: a picture that keeps changing its mind is worse than a soft one.
     if (this.quick > 6 && this.scale < this.roof - 0.02) { this.scale = Math.min(this.roof, this.scale * 1.12); this.quick = 0; this.resize() }

@@ -6,7 +6,6 @@ import { ACT1 } from './data/missions'
 import { contract } from './sim/jobs'
 import { deal } from './sim/dealer'
 import { load, save } from './sim/save'
-import { FX_NAMES, type Fx } from './render/fx'
 import { View } from './render/view'
 import { roll } from './sim/loot'
 import { Bot } from './sim/bot'
@@ -47,23 +46,16 @@ async function boot() {
   const subs = $<HTMLInputElement>('subs'); subs.checked = saved.subs !== 'off'; hud.subtitles = subs.checked
   subs.addEventListener('change', () => { hud.subtitles = subs.checked; saved.subs = subs.checked ? 'on' : 'off'; store() })
 
-  // Graphics: a level, and a switch for each effect on top of it. Picking a level clears the switches.
-  const own = (() => { try { return JSON.parse(saved.fx ?? '{}') as Partial<Fx> } catch { return {} } })()
-  const level = $<HTMLSelectElement>('gfx'), boxes = new Map<keyof Fx, HTMLInputElement>()
-  for (const [k, name] of Object.entries(FX_NAMES) as [keyof Fx, string][]) {
-    const label = document.createElement('label'), box = document.createElement('input')
-    box.type = 'checkbox'; label.append(box, name); $('fx').append(label); boxes.set(k, box)
-    box.addEventListener('input', () => { own[k] = box.checked ? Math.max(1, view.fx[k]) : 0; view.setOwn(own); saved.fx = JSON.stringify(own); store() })
-  }
+  // Graphics: one level, which decides every effect (render/fx.ts). Older builds also kept a switch for each effect; those are forgotten.
+  const level = $<HTMLSelectElement>('gfx'); if ('fx' in saved) { delete saved.fx; store() }
   // iPhones close a page that uses too much memory and open it again without saying so. If it was playing when it vanished, start a level lower.
   const mark1 = (on: boolean) => { try { if (on) localStorage.setItem('write-off/alive', '1'); else localStorage.removeItem('write-off/alive') } catch { /* private window */ } }
   try { if (localStorage.getItem('write-off/alive')) { delete saved.gfx; saved.careful = String(Math.min(2, (+saved.careful || 0) + 1)); store(); $('note').hidden = false; $('note').textContent = 'The game closed by itself last time, so the graphics start a little lower. You can change that below.' } } catch { /* private window */ }
   mark1(false); view.careful = +saved.careful || 0
   addEventListener('pagehide', () => mark1(false)); document.addEventListener('visibilitychange', () => mark1(document.visibilityState === 'visible' && controls.playing))
-  view.onFx = () => { for (const [k, box] of boxes) box.checked = view.fx[k] > 0 }
   if (saved.gfx) level.value = saved.gfx
-  view.quality(+level.value, own)
-  level.addEventListener('input', () => { for (const k of boxes.keys()) delete own[k]; delete saved.careful; view.careful = 0; view.quality(+level.value, own); saved.gfx = level.value; saved.fx = '{}'; store() })
+  view.quality(+level.value)
+  level.addEventListener('input', () => { delete saved.careful; view.careful = 0; view.quality(+level.value); saved.gfx = level.value; store() })
 
   /** The big button: what it does, and where that puts you. */
   const label = (word: string, where = '') => { const s = document.createElement('small'); s.textContent = where; play.replaceChildren(word, ...(where ? [s] : [])) }
