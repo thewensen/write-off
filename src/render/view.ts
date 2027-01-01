@@ -39,7 +39,7 @@ import { buildSpace } from '../art/space'
 import { ELEMENTS, RARITIES } from '../data/guns'
 import { build as fit } from '../sim/loot'
 import type { Thing } from '../sim/things'
-import { buildShip, ENGINES } from '../art/ship'
+import { buildLeg, buildShip, ENGINES, LEGS } from '../art/ship'
 import { Signs } from '../art/signs'
 
 /** The only file that draws the 3D world. Swap this module to change renderer. */
@@ -505,10 +505,16 @@ export function fitOut(on: THREE.Object3D, marks: Mark[]) {
 function shipModel() {
   const g = new THREE.Group(), marks: Mark[] = [], skin = inked({}, {}, true), body = ink(new THREE.Mesh(buildShip(marks), skin), true, outlineWhole), signs = new Signs(), bolts = new THREE.InstancedMesh(buildTrim(0)[0], skin, marks.length)
   marks.forEach((o, i) => bolts.setMatrixAt(i, o.m)); bolts.computeBoundingSphere(); bolts.layers.set(1); bolts.receiveShadow = true
-  signs.put('ship', [0, 0.27, 3.075], 1.1).put('total', [0, -0.13, 3.15], 0.42)
+  signs.put('ship', [0, 0.66, 3.65], 1.2).put('total', [0, 0.32, 3.65], 0.66, [0, 0, 0.05])
+  for (const s of [-1, 1]) signs.put('ship', [s * 1.01, 0.02, -2.72], 1.15, [0, s * 1.696, 0])
   body.add(signs.done(), bolts); g.add(body)
-  const flames = ENGINES.map(([x, y]) => { const f = new THREE.Mesh(new THREE.ConeGeometry(0.33, 1, 8), new THREE.MeshBasicMaterial({ color: 0x8fe9ff, fog: false })); f.rotation.x = Math.PI / 2; f.position.set(x, y, 4); g.add(f); return f })
-  return { g, flames, bolts }
+  // Far away nobody can tell one sheet from the next.
+  Kit.far = true; const far = ink(new THREE.Mesh(buildShip(), skin), true, outlineWhole); Kit.far = false; far.visible = false; g.add(far)
+  const legs = LEGS.map((l, i) => { const m = ink(new THREE.Mesh(buildLeg(i), skin), true, outlineWhole); m.position.set(...l.at); g.add(m); return m })
+  // Fire: a pale core in a blue sleeve, both fading out towards the end.
+  const jet = (r: number, c: number) => { const o = new THREE.CylinderGeometry(0.02, r, 1, 14, 5, true), y = o.getAttribute('position'), col = new THREE.Color(), a = new Float32Array(y.count * 3); for (let i = 0; i < y.count; i++) col.set(c).multiplyScalar((0.5 - y.getY(i)) ** 1.4).toArray(a, i * 3); o.setAttribute('color', new THREE.BufferAttribute(a, 3)); return new THREE.Mesh(o, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })) }
+  const flames = ENGINES.map(([x, y]) => { const f = jet(0.5, 0x2f8cff), hot = jet(0.3, 0xd8f4ff); hot.scale.y = 0.6; hot.position.y = -0.2; f.add(hot); f.rotation.x = Math.PI / 2; f.position.set(x, y, 4); g.add(f); return f })
+  return { g, body, far, legs, flames, bolts, up: 0 }
 }
 
 
@@ -853,7 +859,8 @@ export class View {
     this.ship.bolts.visible = at.ship.distanceToSquared(cam.position) < [7, 12, 20][this.fx.parts] ** 2
     this.ship.g.position.copy(at.ship); this.ship.g.quaternion.copy(at.shipQ); this.ship.g.rotateZ(g.ship.bank)
     const burn = g.ship.state === 'parked' ? 0 : 0.6 + g.ship.speed / 70
-    for (const f of this.ship.flames) { f.visible = burn > 0; f.scale.set(1, Math.min(6, burn) * (0.85 + Math.random() * 0.3), 1); f.position.z = 3.25 + f.scale.y / 2 }
+    for (const f of this.ship.flames) { f.visible = burn > 0; f.scale.set(1, Math.min(6, burn) * (0.85 + Math.random() * 0.3), 1); f.position.z = ENGINES[0][2] - 0.9 + f.scale.y / 2 }
+    { const s = this.ship, away = at.ship.distanceToSquared(cam.position) > 50 ** 2; s.body.visible = !away; s.far.visible = away; s.up = Math.max(0, Math.min(1, s.up + (g.ship.state === 'flying' ? dt : -dt) / 0.9)); const k = smooth(0, 1, s.up); LEGS.forEach((l, i) => { s.legs[i].rotation.set(l.fold[0] * k, l.fold[1] * k, l.fold[2] * k); s.legs[i].position.y = l.at[1] + k * 0.2 }) }
 
     this.scenery(burn, dt, alt)
     for (const [t, v] of this.stand) if (!g.things.includes(t)) { this.scene.remove(v.root); this.stand.delete(t) }

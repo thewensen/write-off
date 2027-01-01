@@ -14,6 +14,8 @@ type P2 = [number, number]
 export interface Mark { kind: string; m: THREE.Matrix4 }
 /** Changes a colour from place to place. */
 export type Tint = (at: V3, n: V3, c: THREE.Color) => void
+/** A point on a surface at u and v, `h` metres above it. */
+export type Surf = (u: number, v: number, h: number) => V3
 /** Four-sided faces as triangles, cut along the short way. */
 export function whole({ pos, nor, light, quads: q }: Skinned): Carved {
   const tris = new Uint32Array((q.length / 4) * 6), d = (a: number, b: number) => (pos[a * 3] - pos[b * 3]) ** 2 + (pos[a * 3 + 1] - pos[b * 3 + 1]) ** 2 + (pos[a * 3 + 2] - pos[b * 3 + 2]) ** 2
@@ -110,7 +112,7 @@ export class Kit {
   }
 
   /** A shape turned on a lathe round y: pairs of radius and height, from the bottom up the outside, and back down the inside if it is hollow. */
-  lathe(rings: P2[], seg = 10, p: Place & { arc?: number } = {}) {
+  lathe(rings: P2[], seg = 10, p: Place & { arc?: number; /** No lids on the ends. */ open?: boolean } = {}) {
     seg = sides(seg)
     const pt = (r: number, y: number, i: number) => { const a = (i / seg) * (p.arc ?? 1) * Math.PI * 2, q = v3(Math.cos(a) * r, y, Math.sin(a) * r); p.bend?.(q); return q }
     const faces: V3[][] = []
@@ -119,7 +121,7 @@ export class Kit {
       faces.push([pt(r1, y1, i), pt(r1, y1, i + 1), pt(r0, y0, i + 1), pt(r0, y0, i)].filter((q, j, all) => j === 0 || q.distanceToSquared(all[j - 1]) > 1e-10))
     }
     const end = (r: number, y: number, up: boolean) => { if (r > 0.001) for (let i = 1; i < seg - 1; i++) faces.push(up ? [pt(r, y, 0), pt(r, y, i + 1), pt(r, y, i)] : [pt(r, y, 0), pt(r, y, i), pt(r, y, i + 1)]) }
-    end(...rings[0], false); end(...rings[rings.length - 1], true)
+    if (!p.open) end(...rings[0], false); if (!p.open) end(...rings[rings.length - 1], true)
     return this.put(faces.filter((f) => f.length > 2), p, null)
   }
   cyl(r0: number, r1: number, h: number, seg = 10, p: Place & { cut?: number } = {}) {
@@ -174,6 +176,30 @@ export class Kit {
     for (let i = 0; i < 3; i++) { const j = (i + 1) % 3; if (Kit.far) faces.push([a[i], a[j], t]); else faces.push([a[i], a[j], b[j], b[i]], [b[i], b[j], t]) }
     // Lit like the ground it grows from: a blade lit on its own side would be black half the time.
     return this.put(faces, p, v3(0, h * 0.4, lean * 0.2), (q) => v3(q.x * 2, 1, q.z * 0.5).normalize(), (i) => (Kit.far ? 1 : i % 2 ? 1.2 : 0.8))
+  }
+  /**
+   * A metal sheet bent over a surface. `on` gives the point at u, v and a height above the surface; `cells` is how finely it is bent.
+   * `gap` metres are left free all round, so the sheets of a hull show their seams. Worn edges are cut at a slant and lighter.
+   */
+  sheet(on: Surf, [u0, u1]: P2, [v0, v1]: P2, cells: P2, p: { thick?: number; gap?: number; cut?: number } = {}) {
+    const thick = p.thick ?? 0.025, gap = p.gap ?? 0.012, cut = p.cut ?? 0.014, [nu, nv] = Kit.far ? cells.map((c) => Math.max(1, Math.ceil(c / 2))) : cells, um = (u0 + u1) / 2, vm = (v0 + v1) / 2
+    const lu = on(u0, vm, 0).distanceTo(on(um, vm, 0)) + on(um, vm, 0).distanceTo(on(u1, vm, 0)) || 1, lv = on(um, v0, 0).distanceTo(on(um, vm, 0)) + on(um, vm, 0).distanceTo(on(um, v1, 0)) || 1
+    const grid = (m: number, h: number) => { const a = Math.min(0.4, m / lu), b = Math.min(0.4, m / lv); return Array.from({ length: nu + 1 }, (_, i) => Array.from({ length: nv + 1 }, (_, j) => on(u0 + (u1 - u0) * (a + (1 - 2 * a) * (i / nu)), v0 + (v1 - v0) * (b + (1 - 2 * b) * (j / nv)), h))) }
+    const T = grid(Kit.far ? 0 : gap + cut, thick), faces: V3[][] = [], mids: V3[] = [], light: number[] = []
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { faces.push([T[i][j], T[i][j + 1], T[i + 1][j + 1], T[i + 1][j]]); mids.push(on(u0 + (u1 - u0) * ((i + 0.5) / nu), v0 + (v1 - v0) * ((j + 0.5) / nv), thick - 0.2)); light.push(1) }
+    if (!Kit.far) {
+      const B = grid(gap, -0.01), I = grid(gap + cut + 0.05, -0.01), edge = (a: P2, b: P2) => { faces.push([T[a[0]][a[1]], T[b[0]][b[1]], B[b[0]][b[1]], B[a[0]][a[1]]]); mids.push(I[a[0]][a[1]].clone().lerp(I[b[0]][b[1]], 0.5)); light.push(1.45) }
+      for (let i = 0; i < nu; i++) for (const j of [0, nv]) edge([i, j], [i + 1, j])
+      for (let j = 0; j < nv; j++) for (const i of [0, nu]) edge([i, j], [i, j + 1])
+    }
+    const inside = new Map(faces.map((f, i) => [f, mids[i]]))
+    return this.put(faces, {}, (f) => inside.get(f)!, 'weld', (i) => light[i])
+  }
+  /** Dirt, soot and fading over everything that `make` adds: `tint` changes the colour from place to place, in the model's own metres. */
+  weather(make: () => void, tint: Tint) {
+    const from = this.pos.length, at = v3(), n = v3(), c = new THREE.Color(); make()
+    for (let i = from; i < this.pos.length; i += 3) { if (this.fin[(i / 3) * 4 + 3] > 0) continue; c.setRGB(this.col[i], this.col[i + 1], this.col[i + 2]); tint(at.fromArray(this.pos, i), n.fromArray(this.nor, i), c); this.col[i] = Math.min(1, c.r); this.col[i + 1] = Math.min(1, c.g); this.col[i + 2] = Math.min(1, c.b) }
+    return this
   }
   /** A strip that lies on the ground: rows of points, left to right. `shade` is how light each lane is. */
   strip(rows: V3[][], under: V3, shade: number[]) {

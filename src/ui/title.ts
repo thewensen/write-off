@@ -9,7 +9,7 @@ export class Title {
   constructor(private g: Game) {
     this.at = g.ship.pos.clone(); this.up = this.at.clone().sub(g.center).normalize()
     const f = g.ship.ahead(); this.ahead = f.addScaledVector(this.up, -f.dot(this.up)).normalize(); this.right = v3().crossVectors(this.ahead, this.up)
-    for (const [who, x, z] of [['od', 2.5, 4.9], ['dez', -1, 4.4]] as const) {
+    for (const [who, x, z] of [['od', 2.5, 4.9], ['dez', -1.7, 4.4]] as const) {
       const spot = this.point(x, 0, z).sub(g.center).normalize(); spot.multiplyScalar(g.phys.planet.ground(spot)); this.high = this.at.distanceTo(g.center) - spot.length()
       const t = g.thing('title-' + who, 'person:' + who, () => spot.clone(), {})
       t.facing.copy(this.ahead)

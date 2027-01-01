@@ -647,7 +647,7 @@ export class Game {
     const ahead = flatten(this.ship.ahead(), up).normalize()
     let best = v3(), clear = -1
     for (const a of [1.57, -1.57, 2.4, -2.4, 0.6, -0.6, 3.14, 0]) {
-      const d = local.clone().addScaledVector(ahead.clone().applyAxisAngle(up, a), 5).normalize()
+      const d = local.clone().addScaledVector(ahead.clone().applyAxisAngle(up, a), 5.6).normalize()
       const at = d.clone().multiplyScalar(planet.ground(d)), room = Math.min(3, this.phys.nearest(at.clone().addScaledVector(d, 1.4)))
       if (room > clear + 0.5) { clear = room; best = at }
     }

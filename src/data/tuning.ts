@@ -114,12 +114,12 @@ export const SHIP = {
  * metal does, so that a wall and never an edge meets a person's head, which would push them under it.
  */
 export const HULL: [number, number, number, number, number, number][] = [
-  [0, -0.2, 0.3, 1.15, 1.1, 2.75], // body, down to the legs
-  [0, -0.35, -3.6, 0.6, 0.75, 1.25], // nose
-  [0, 0.95, 0.1, 0.62, 0.35, 2.3], // glass and luggage
-  [1.62, 0.1, 2.1, 0.56, 0.75, 1.8], [-1.62, 0.1, 2.1, 0.56, 0.75, 1.8], // engines
-  [2.4, -0.2, 1.1, 1.3, 0.33, 1.25], [-2.4, -0.2, 1.1, 1.3, 0.33, 1.25], // wings
-  [0, 1.45, 2.95, 0.1, 0.8, 0.5], // tail fin
+  [0, -0.1, 0.6, 1.2, 1.15, 3.0], // body, down to the legs
+  [0, -0.35, -3.8, 0.85, 0.8, 1.6], // nose
+  [0, 1.1, -0.1, 0.75, 0.48, 2.9], // glass and luggage
+  [1.98, 0.3, 1.95, 0.8, 1.0, 2.25], [-1.98, 0.3, 1.95, 0.8, 1.0, 2.25], // engines
+  [3.5, -0.2, 1.3, 1.0, 0.5, 1.2], [-3.55, -0.2, 1.3, 1.05, 0.5, 1.2], // wings
+  [2.25, 1.85, 3.2, 0.25, 0.65, 0.75], [-2.3, 1.95, 3.2, 0.3, 0.8, 0.75], // fins
 ]
 /** Help for thumbs only: shots within `cone` radians of an enemy bend to it, and looking slows down there. */
 export const ASSIST = { cone: 0.06, bend: 0.85, slow: 0.5, range: 60 }
