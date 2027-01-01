@@ -23,6 +23,7 @@ import { build, built, dress, hearth } from '../art/camp'
 import { buildTrim, lay, rubble, TRIM, trim } from '../art/trim'
 import { buildGun, buildHands, type GunParts } from '../art/gun'
 import { Kit, type Mark } from '../art/kit'
+import { TINY, tinies } from '../art/tiny'
 import { buildStack, buildTrees } from '../art/nature'
 import { buildArch, buildBones, buildBoulders, buildDead, buildHulk, buildJunk, buildLog, buildMesa, buildPlants, buildPole, PLANTS, WIRES, type Plant } from '../art/wild'
 import { green, Near, step } from '../world/wilds'
@@ -392,7 +393,7 @@ class ThingView {
     if (t.look === 'memory') return new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 1), new THREE.MeshBasicMaterial({ color: 0x9fd8ff }))
     if (t.gun) { // lies on its side in the light of its own importance
       const g = new THREE.Group(), p = buildGun(fit(t.gun).look!), tilt = new THREE.Group(), c = RARITIES[t.gun.rarity].color, high = 0.9 + t.gun.rarity * 0.9
-      for (const [geo, at] of [[p.frame, [0, 0, 0]], [p.slide, p.slideAt], [p.mag, p.magAt]] as const) { const m = ink(new THREE.Mesh(geo, stuff)); m.position.set(at[0], at[1], at[2]); tilt.add(m) }
+      for (const [geo, at, i] of [[p.frame, [0, 0, 0], 0], [p.slide, p.slideAt, 1], [p.mag, p.magAt, 2], [p.stock, [0, 0, 0], 3]] as const) { if (!geo) continue; const m = ink(new THREE.Mesh(geo, stuff)); fitOut(m, p.marks[i]); m.position.set(at[0], at[1], at[2]); tilt.add(m) }
       tilt.scale.setScalar(p.long ? 1.7 : 2.4); tilt.rotation.z = 0.5; tilt.position.y = 0.55; tilt.position.z = p.long ? 0.3 : 0.1
       const beam = new THREE.Mesh(BEAM, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); beam.scale.set(0.05 + t.gun.rarity * 0.015, high, 0.05 + t.gun.rarity * 0.015); beam.position.y = high / 2
       g.add(tilt, beam); return g
@@ -421,6 +422,13 @@ class ThingView {
 const POOL = (() => { const s = new THREE.Shape(); for (let i = 0; i <= 28; i++) { const a = (i / 28) * Math.PI * 2, r = 1 + Math.sin(a * 3 + 1) * 0.09 + Math.sin(a * 5) * 0.06; if (i) s.lineTo(Math.cos(a) * r, Math.sin(a) * r); else s.moveTo(Math.cos(a) * r, Math.sin(a) * r) } return new THREE.ShapeGeometry(s, 1).rotateX(-Math.PI / 2) })()
 const BEAM = new THREE.CylinderGeometry(1, 1.5, 1, 10, 1, true)
 
+/** Puts the small parts of a gun on it: one draw for all the screws, one for all the slots, and so on. */
+export function fitOut(on: THREE.Object3D, marks: Mark[]) {
+  TINY.forEach((t, i) => {
+    const mine = marks.filter((o) => o.kind === t); if (!mine.length) return
+    const o = new THREE.InstancedMesh(tinies()[i], stuff, mine.length); mine.forEach((q, j) => o.setMatrixAt(j, q.m)); o.computeBoundingSphere(); o.receiveShadow = true; o.name = 'tiny'; on.add(o)
+  })
+}
 function shipModel() {
   const g = new THREE.Group(), marks: Mark[] = [], skin = inked({}, {}, true), body = ink(new THREE.Mesh(buildShip(marks), skin), true, outlineWhole), signs = new Signs(), bolts = new THREE.InstancedMesh(buildTrim(0)[0], skin, marks.length)
   marks.forEach((o, i) => bolts.setMatrixAt(i, o.m)); bolts.computeBoundingSphere(); bolts.layers.set(1); bolts.receiveShadow = true
@@ -451,7 +459,7 @@ export class View {
   private sun = new THREE.DirectionalLight(0xffe2b8, 3.4)
   private stars: THREE.Points
   private gun = new THREE.Group()
-  private arms: Record<string, { g: THREE.Group; parts: GunParts | null; slide?: THREE.Mesh; mag?: THREE.Mesh }> = {}
+  private arms: Record<string, { g: THREE.Group; parts: GunParts | null; slide?: THREE.Mesh; mag?: THREE.Mesh; stock?: THREE.Mesh }> = {}
   private left: THREE.Mesh
   /** What you took, in your other hand. */
   private off = new THREE.Group(); private offWhat: Loot | null = null
@@ -530,8 +538,9 @@ export class View {
     if (!this.arms[key]) {
       const g = new THREE.Group(), add = (geo: THREE.BufferGeometry, at: readonly number[]) => { const o = ink(new THREE.Mesh(geo, stuff), false); o.receiveShadow = true; o.position.set(at[0], at[1], at[2]); g.add(o); return o }
       if (sort !== undefined) { add(arm(sort, this.game.phys.planet.def.biome), [0, 0.065, -0.1]); this.arms[key] = { g, parts: null } } else {
-        const parts = buildGun(h.def.look!); add(parts.frame, [0, 0, 0])
-        this.arms[key] = { g, parts, slide: add(parts.slide, parts.slideAt), mag: add(parts.mag, parts.magAt) }
+        const parts = buildGun(h.def.look!), frame = add(parts.frame, [0, 0, 0]), slide = add(parts.slide, parts.slideAt), mag = add(parts.mag, parts.magAt), stock = parts.stock && add(parts.stock, [0, 0, 0])
+        for (const [i, o] of [frame, slide, mag, stock].entries()) if (o) fitOut(o, parts.marks[i])
+        this.arms[key] = { g, parts, slide, mag, stock }
       }
       g.traverse((o) => o.layers.set(1)); this.gun.add(g)
     }
@@ -811,6 +820,8 @@ export class View {
     if (a.parts) {
       const [sx, sy, sz] = a.parts.slideAt, [mx, my, mz] = a.parts.magAt, shot = d.look?.type === 'shotgun', cycle = shot ? Math.sin(clamp((1 / d.rate - Math.max(0, p.cooldown)) * d.rate * 1.6 - 0.35, 0, 1) * Math.PI) * 0.075 : k * 0.04
       a.slide!.position.set(sx, sy, sz + cycle)
+      // Seen from behind nobody can tell how long a stock is, but at full length it would fill the view.
+      if (a.stock) { const s = 1 - 0.62 * smooth(0, 1, p.sight); a.stock.scale.z = s; a.stock.position.z = 0.048 * (1 - s) }
       a.mag!.position.set(mx - swap * 0.02, my - swap * 0.17, mz + swap * 0.05)
       this.muzzle.position.set(...a.parts.muzzle)
     } else this.muzzle.position.set(0, 0.075, held.id === 'rail' ? -1 : -0.55)
