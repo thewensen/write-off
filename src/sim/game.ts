@@ -280,7 +280,7 @@ export class Game {
     this.enemies(dt)
     this.moveBullets(dt)
     if (this.edge && !this.aboard && this.body === this.job && (this.bite -= dt) < 0 && p.pos.distanceTo(this.edge.at) > this.edge.r) { this.bite = 0.4; this.hurtPlayer(9, p.pos.clone().add(p.pos).sub(this.edge.at).add(this.center)) }
-    if (this.edge) for (const g of this.foes) if (!(g instanceof Assessor) && g.pos.distanceTo(this.edge.at) > this.edge.r + 1) { g.health = 0; g.waits = 0; g.gone = 1.2 }
+    if (this.edge) for (const g of this.foes) if (!(g instanceof Assessor) && g.pos.distanceTo(this.edge.at) > this.edge.r + 1) { g.health = 0; g.waits = 0; g.gone = 9 }
     this.moveThrown(dt)
     this.guns.tick(dt)
     this.rules.tick(dt)

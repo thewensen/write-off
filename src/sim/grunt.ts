@@ -8,6 +8,10 @@ export interface Target { pos: V3; eye: V3; vel: V3; alive: boolean; down: boole
 export interface Shot { dir: V3; speed: number; damage: number; /** Not a bullet: hits everything this near. */ melee?: number; /** Where, if not at its feet. */ at?: V3; /** Misses anybody in the air. */ jumpable?: boolean; /** What it does to other enemies. */ mauls?: number }
 export interface Ball { c: V3; r: number; crit: boolean }
 
+/** A jump over something, or at somebody. `t` is below 0 while it gathers itself, then runs to `time`. */
+export interface Leap { t: number; time: number; from: V3; to: V3; high: number; dir: V3; /** Where a hand goes on the way over. */ hand: V3 | null }
+const GATHER = 0.17
+
 /** Turn a wanted direction into one that goes round props. Shared with the test bot. */
 export function steer(phys: PlanetPhysics, pos: V3, up: V3, want: V3, side: { v: number; t: number }, look = 2.6): V3 {
   const from = v3().copy(pos).addScaledVector(up, 0.7)
@@ -78,6 +82,9 @@ export class Grunt implements Walker {
   protected look = 0
   private strafe = 1
   private stuck = 0
+  jump: Leap | null = null; private leapRest = 1.5
+  /** How hard it came down, 1 at the moment it lands. */
+  landed = 0
 
   constructor(readonly id: number, readonly kind: FoeId, pos: V3, readonly covers: V3[], protected rng: Rng) {
     this.def = FOES[kind]; this.team = this.def.team; this.health = this.most = this.def.health; this.door = kind === 'doorman'
@@ -118,7 +125,7 @@ export class Grunt implements Walker {
 
   hurt(n: number) {
     this.health -= n; this.flinch = 1; this.awake = true
-    if (!this.alive) { this.laser = null; return }
+    if (!this.alive) { this.laser = null; this.jump = null; return }
     if (this.kind === 'longshot' && this.mood === 'shoot' && !this.locked && this.rng() < 0.5) this.set('toCover') // a hit spoils the aim
   }
   /** What could be taken from it, best first. */
@@ -156,9 +163,32 @@ export class Grunt implements Walker {
     return best
   }
 
+  /**
+   * Looks for something low in the way and plans a jump over it: takes off here, puts a hand on the top edge, comes down on clear
+   * ground behind. Everything is measured first, so the jump fits the thing it goes over.
+   */
+  private vault(phys: PlanetPhysics, dir: V3): Leap | null {
+    const at = (f: number, h: number) => v3().copy(this.pos).addScaledVector(dir, f).addScaledVector(this.up, h), down = this.up.clone().negate(), near = phys.rayProps(at(0, 0.4), dir, 1.5)
+    if (near === Infinity || phys.rayProps(at(0, 2.15), dir, near + 3) !== Infinity) return null
+    const top = 2.15 - phys.rayProps(at(near + 0.12, 2.15), down, 2.15); if (!(top > 0.45 && top < 2.06)) return null
+    for (let f = near + 0.75; f < near + 2.7; f += 0.35) { const to = this.spotAt(phys, at(f, 0)); if (to) return { t: -GATHER, time: 0.36 + f * 0.1 + Math.max(0, top - 0.9) * 0.14, from: this.pos.clone(), to, high: Math.max(0.5, top - 0.12), dir: dir.clone(), hand: at(near + 0.14, top) } }
+    return null
+  }
+  /** Clear ground to land on, or nothing. */
+  private spotAt(phys: PlanetPhysics, q: V3) { const u = q.clone().normalize(), to = u.clone().multiplyScalar(phys.planet.ground(u)); return Math.abs(to.length() - this.pos.length()) < 0.9 && phys.nearest(to.clone().addScaledVector(u, 0.5)) > 0.42 && phys.nearest(to.clone().addScaledVector(u, 1.3)) > 0.4 ? to : null }
+  /** In the air: along the line that was planned, staying up a little longer at the top. */
+  private fly(l: Leap, dt: number) {
+    l.t += dt; const k = clamp(l.t / l.time, 0, 1), was = this.pos.clone(), high = l.high * (1 - Math.abs(2 * k - 1) ** (l.hand && k < 0.5 ? 1.8 : 2.5))
+    this.facing.lerp(l.dir, damp(16, dt)); this.grounded = l.t < 0
+    if (l.t >= 0) { this.pos.lerpVectors(l.from, l.to, k); const r = l.from.length() + (l.to.length() - l.from.length()) * k; this.up.copy(this.pos).normalize(); this.pos.copy(this.up).multiplyScalar(r + high); this.vel.subVectors(this.pos, was).divideScalar(dt) } else this.vel.multiplyScalar(1 - damp(9, dt))
+    flatten(this.facing, this.up).normalize()
+    if (k >= 1) { this.jump = null; this.grounded = true; this.landed = 1; this.leapRest = 3; this.vel.copy(l.dir).multiplyScalar(2); flatten(this.vel, this.up) }
+  }
+
   think(phys: PlanetPhysics, gravity: number, target: Target, others: Grunt[], dt: number): Shot[] {
     const k = this.def, g = this.armed ? k : { ...k, ...SIDEARM, near: 3, far: 11 }, sniper = this.kind === 'longshot' && this.armed
-    this.t -= dt; this.side.t -= dt; this.flinch = Math.max(0, this.flinch - dt * 5)
+    this.t -= dt; this.side.t -= dt; this.flinch = Math.max(0, this.flinch - dt * 5); this.landed = Math.max(0, this.landed - dt * 2.6); this.leapRest -= dt
+    if (this.jump) { this.fly(this.jump, dt); return [] }
     const to = v3().subVectors(target.pos, this.pos), dist = to.length()
     flatten(to, this.up).normalize()
     if ((this.look -= dt) <= 0) {
@@ -243,8 +273,17 @@ export class Grunt implements Walker {
     this.crouch += (low - this.crouch) * damp(12, dt)
 
     const vel = v3()
+    if (go && go.lengthSq() > 0.01 && this.grounded && this.leapRest < 0 && !this.door && this.mood !== 'shoot' && this.mood !== 'idle') {
+      this.leapRest = 0.22; const dir = flatten(go.clone(), this.up).normalize()
+      this.jump = this.vault(phys, dir)
+      // A rusher covers the last stretch in a bound. You see it crouch first.
+      if (!this.jump && this.kind === 'rusher' && this.mood === 'advance' && this.seen && dist > g.far + 2 && dist < g.far + 12 && Math.sin(this.lost + this.t * 1.7 + this.id) > 0.2 && phys.rayProps(v3().copy(this.pos).addScaledVector(this.up, 0.7), dir, 4.6) === Infinity) {
+        const to = this.spotAt(phys, v3().copy(this.pos).addScaledVector(dir, 3.5)); this.leapRest = 2.6; if (to) this.jump = { t: -GATHER, time: 0.62, from: this.pos.clone(), to, high: 0.75, dir, hand: null }
+      }
+      if (this.jump) return shots
+    }
     if (go && go.lengthSq() > 0.01) {
-      vel.copy(steer(phys, this.pos, this.up, go.normalize(), this.side)).multiplyScalar(pace * (1 - this.flinch * 0.6))
+      vel.copy(steer(phys, this.pos, this.up, go.normalize(), this.side)).multiplyScalar(pace * (1 - this.flinch * 0.6) * (1 - this.landed * 0.5))
       const moving = flatten(this.vel.clone(), this.up).length()
       this.stuck = moving < 0.6 ? this.stuck + dt : 0
       if (this.stuck > 0.7) { this.side.v = -(this.side.v || 1); this.side.t = 0.8; this.stuck = 0; this.strafe = -this.strafe }

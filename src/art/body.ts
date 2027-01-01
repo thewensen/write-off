@@ -6,29 +6,47 @@ import { Kit } from './kit'
 /** What everybody is built from, standing with their feet at 0 and looking along -z: faces, hands, trousers and boots. */
 export type P3 = [number, number, number]
 /** Bones, by number. */
-export const B = { torso: 0, head: 1, jaw: 2, lids: 3, left: 4, right: 5, legs: [[6, 7, 8], [9, 10, 11]], gun: 12, plate: 13 } as const
-export const PARENTS = [-1, 0, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, 0, 0]
+export const B = { torso: 0, head: 1, jaw: 2, lids: 3, left: 4, right: 5, legs: [[6, 7, 8], [9, 10, 11]], gun: 12, plate: 13, hips: 14, arms: [[15, 16, 17], [18, 19, 20]], pack: 21, hang: 22, tail: 23 } as const
+export const PARENTS = [-1, 0, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 14, 14]
 /** Which two bones a corner follows, and how much of it goes with the second. */
 export type Weigh = (x: number, y: number, z: number) => [number, number, number]
-export interface Body { parts: [THREE.BufferGeometry, number | Weigh][]; /** Height of the neck joint. */ neck: number }
+export interface Body { parts: [THREE.BufferGeometry, number | Weigh][]; /** Height of the neck joint. */ neck: number; /** Shoulder, elbow, wrist and fingertips, left and right, as the body was built. */ arms: [P3[], P3[]] }
 
 /** Knee and ankle are lengths: hip to knee, knee to ankle. */
 export const JOINTS = { hip: 0.93, knee: 0.44, ankle: 0.41, waist: 1.0, neck: 0.468, side: 0.095 }
 /** Where the moving parts of a face hang, measured from the neck joint, and how far an eyelid goes up. */
 export const FACE = { jaw: [0, 0.16, -0.01], eye: [0, 0.207, -0.0885], brow: [0.033, 0.2285, -0.0985], lift: 0.0085 } as const
 /** Where each bone sits when somebody just stands there. */
-export const rest = (neck: number): V3[] => { const { hip, knee, ankle, side, waist } = JOINTS, h = (f: readonly [number, number, number]) => v3(f[0], neck + f[1], f[2]), leg = (s: number) => [v3(s * side, hip, 0), v3(s * side, hip - knee, 0), v3(s * side, hip - knee - ankle, 0)]
-  return [v3(0, waist, 0), v3(0, neck, 0), h(FACE.jaw), h(FACE.eye), v3(-FACE.brow[0], neck + FACE.brow[1], FACE.brow[2]), h(FACE.brow), ...leg(-1), ...leg(1), v3(0, waist, 0), v3(0, waist, 0)] }
+export const rest = (neck: number, arms: [P3[], P3[]]): V3[] => { const { hip, knee, ankle, side, waist } = JOINTS, h = (f: readonly [number, number, number]) => v3(f[0], neck + f[1], f[2]), leg = (s: number) => [v3(s * side, hip, 0), v3(s * side, hip - knee, 0), v3(s * side, hip - knee - ankle, 0)]
+  return [v3(0, waist, 0), v3(0, neck, 0), h(FACE.jaw), h(FACE.eye), v3(-FACE.brow[0], neck + FACE.brow[1], FACE.brow[2]), h(FACE.brow), ...leg(-1), ...leg(1), v3(0, waist, 0), v3(0, waist, 0), v3(0, hip, 0), ...arms.flatMap((a) => a.slice(0, 3).map((q) => v3(...q))), v3(0, waist + 0.38, 0.1), v3(0, waist - 0.05, 0), v3(0, waist, 0.02)] }
 
 /** Trousers bend at the hip and the knee, boots at the ankle. */
 export const legWeigh: Weigh = (x, y) => {
   const [t, s, f] = B.legs[x < 0 ? 0 : 1], { hip, knee, ankle } = JOINTS
-  if (y > hip - 0.2) return [t, B.torso, Math.max(smooth(hip - 0.1, hip + 0.05, y), 0.5 * smooth(0.03, 0, Math.abs(x)) * smooth(hip - 0.2, hip - 0.08, y))]
+  if (y > hip - 0.2) return [t, B.hips, Math.max(smooth(hip - 0.1, hip + 0.05, y), 0.5 * smooth(0.03, 0, Math.abs(x)) * smooth(hip - 0.2, hip - 0.08, y))]
   if (y > hip - knee - 0.15) return [s, t, smooth(hip - knee - 0.055, hip - knee + 0.055, y)]
   return [f, s, smooth(hip - knee - ankle - 0.02, hip - knee - ankle + 0.06, y)]
 }
-/** A long coat swings half with the legs. */
-export const coatWeigh: Weigh = (x, y) => [B.torso, B.legs[x < 0 ? 0 : 1][0], 0.62 * smooth(1.0, 0.72, y) * smooth(0.0, 0.07, Math.abs(x))]
+/** A long coat swings with the legs in front; behind, it flies on its own. */
+export const coatWeigh: Weigh = (x, y, z) => { const low = smooth(1.0, 0.72, y); return z > 0.03 ? [B.hips, B.tail, 0.95 * low * smooth(0.03, 0.09, z)] : [B.hips, B.legs[x < 0 ? 0 : 1][0], 0.62 * low * smooth(0.0, 0.07, Math.abs(x)) * smooth(0.03, -0.04, z)] }
+/** The waist twists between chest and hips. */
+export const trunkWeigh: Weigh = (_x, y) => [B.torso, B.hips, smooth(JOINTS.waist + 0.09, JOINTS.waist - 0.05, y)]
+/** What dangles from a belt. */
+export const hangWeigh: Weigh = (_x, y) => [B.hips, B.hang, smooth(JOINTS.waist - 0.06, JOINTS.waist - 0.15, y)]
+const AB = v3(), AP = v3()
+const along = (q: V3, a: V3, b: V3): [number, number] => { AB.subVectors(b, a); const l = AB.length(); AP.subVectors(q, a); const t = AP.dot(AB) / l; return [AP.addScaledVector(AB, -Math.max(0, Math.min(l, t)) / l).length(), t] }
+/** Sleeves and gloves: whichever arm bone is nearest, shared at the shoulder, the elbow and the wrist. Sleeves are their own piece of clay: carved in one with the chest, a raised arm would drag a web of cloth along. `right` tells the two apart where the hands are close together. */
+export const armWeigh = (arms: [P3[], P3[]], thick = 1, right = (x: number, _z: number) => x > 0): Weigh => {
+  const J = arms.map((a) => a.map((q) => v3(...q)))
+  return (x, y, z) => {
+    const q = v3(x, y, z); let best = 1e9, side = 0, part = 0, t = 0
+    const i = right(x, z) ? 1 : 0; for (const k of [0, 1, 2]) { const [d, u] = along(q, J[i][k], J[i][k + 1]); if (d < best - 1e-6) { best = d; side = i; part = k; t = u } }
+    const b = B.arms[side], j = J[side], near = 1 - smooth(0.13 * thick, 0.2 * thick, best)
+    if (part === 0) { const left = j[0].distanceTo(j[1]) - t; if (left < 0.06) return [b[0], b[1], 0.5 * smooth(0.06, 0, left)]; return [B.torso, b[0], Math.min(near, smooth(-0.045, 0.085, t))] }
+    if (part === 1) { const left = j[1].distanceTo(j[2]) - t; return left < 0.03 ? [b[1], b[2], 0.5 * smooth(0.03, 0, left)] : [b[0], b[1], 0.5 + 0.5 * smooth(0, 0.06, t)] }
+    return [b[1], b[2], 0.5 + 0.5 * smooth(-0.01, 0.03, t)]
+  }
+}
 const faceWeigh: Weigh = (_x, y, z) => [B.head, B.jaw, smooth(0.1385, 0.1335, y) * smooth(0.035, -0.035, z) * smooth(0.055, 0.085, y)]
 /** The same, for a body whose neck joint is at `neck`. */
 const up = (w: Weigh, neck: number): Weigh => (x, y, z) => w(x, y - neck, z)

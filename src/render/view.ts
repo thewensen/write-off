@@ -28,6 +28,7 @@ import { buildThing } from '../art/things'
 import { arm, bodyOf, chores, near, door, GruntView, PersonView, plate, shape, SORT } from './people'
 import type { Ground } from './rig'
 import { BossView } from './boss'
+import { Spring } from './rig'
 import { Assessor } from '../sim/boss'
 import { buildSpace } from '../art/space'
 import { ELEMENTS, RARITIES } from '../data/guns'
@@ -431,6 +432,7 @@ export class View {
   private bulletPool: THREE.Mesh[] = []
   private bulletMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a })
   private up = v3(0, 1, 0)
+  private weight = { yaw: new Spring(150, 15), pitch: new Spring(150, 15), rise: new Spring(95, 11), side: new Spring(70, 11) }; private faced = v3(0, 0, -1); private pitched = 0; private slope = 0
   private shake = 0; private kick = 0; private flash = 0; private dip = 0; private bob = 0; private blend = 1
   private from = { pos: v3(), quat: new THREE.Quaternion() }
   private scale = 1; private slow = 0; private quick = 0
@@ -613,7 +615,7 @@ export class View {
       case 'enemyShot': { if (!e.first) break; let who: FoeView | null = null, near = 9; for (const v of this.grunts.values()) { const d = v.root.position.distanceTo(e.at); if (d < near) { near = d; who = v } } if (who) who.kick = 1 } this.dust.add(e.at, v3(), { color: 0xffa030, size: e.kind === 'longshot' && e.armed ? 2.6 : 1.3, to: 0.4, life: 0.12, glow: 1, power: 3 }); break
       case 'spark': this.burst(e.at, 0xff9a3a, 6, 5, 0.06); this.cloud(e.at, 2, 1.5, 0.25, 0xcdb89a, 0.6); break
       case 'hurt': this.shake += e.shield ? 0.35 : 0.65; break
-      case 'land': this.dip = Math.min(1, e.speed / 14); this.cloud(this.feet(), Math.min(10, 2 + e.speed * 0.6), 2.2, 0.35); break
+      case 'land': this.dip = Math.min(1, e.speed / 14); this.weight.rise.v -= Math.min(0.9, e.speed * 0.07); this.cloud(this.feet(), Math.min(10, 2 + e.speed * 0.6), 2.2, 0.35); break
       case 'step': if (this.game.player.vel.length() > 7) this.cloud(this.feet(), 2, 0.8, 0.22, undefined, 0.8, 0.35); break
       case 'bump': this.shake += 1; break
       case 'used': this.burst(e.at, 0xffe9a0, 8, 3, 0.05); break
@@ -674,7 +676,7 @@ export class View {
     }
     const me = g.player, foot = !g.aboard
     this.rush *= Math.exp(-5 * dt); this.lean += ((foot && me.down > 0 ? 0.24 : foot && me.sliding ? -0.055 : 0) - this.lean) * damp(9, dt)
-    cam.rotateZ(this.lean)
+    cam.rotateZ(this.lean - this.slope * 0.35)
     const s = this.shake * this.shakeScale * 0.022
     cam.rotateX((Math.random() - 0.5) * s); cam.rotateY((Math.random() - 0.5) * s); cam.rotateZ((Math.random() - 0.5) * s * 1.6)
     const boost = g.aboard ? smooth(80, SHIP.cruiseHigh * SHIP.boost, g.ship.vel.length()) * 22 : 0
@@ -729,7 +731,7 @@ export class View {
     for (const [k, v] of this.grunts) if (!live.has(k)) { this.scene.remove(v.root); v.dispose?.(); this.grunts.delete(k) }
     for (const e of live) {
       let v = this.grunts.get(e)
-      if (!v) { v = e instanceof Assessor ? new BossView() : SORT[e.kind] === undefined ? new OtherView(e.kind, crew) : new GruntView(e.kind, crew, landOn(g.phys.planet), e.id); this.grunts.set(e, v); this.scene.add(v.root) }
+      if (!v) { v = e instanceof Assessor ? new BossView() : SORT[e.kind] === undefined ? new OtherView(e.kind, crew) : new GruntView(e.kind, crew, landOn(g.phys.planet), e.id, (q, away) => g.phys.nearest(q, away)); this.grunts.set(e, v); this.scene.add(v.root) }
       v.update(e, g.center, at.grunt(e), dt, seen)
     }
     g.bullets.forEach((b, i) => {
@@ -758,6 +760,15 @@ export class View {
     if (long && cam.aspect < 1) { this.gun.position.x += 0.012; this.gun.position.y -= 0.035; this.gun.position.z -= 0.09 }
     if (!a.parts) this.gun.position.z -= 0.1
     this.gun.rotation.set(k * (long ? 0.12 : 0.26) + r * 0.45 - this.raise * 0.7, 0.04 + r * 0.3, r * -0.35 + (p.sliding ? 0.22 : 0))
+    if (dt > 0) { // hands and gun have weight: late into a turn, pressed down on the way up, floating at the top, and down hard on landing
+      const up0 = p.up, yaw = Math.atan2(v3().crossVectors(this.faced, p.facing).dot(up0), this.faced.dot(p.facing)), w = this.weight, on = this.gun.visible && Math.abs(yaw) < 0.6, rise = p.grounded ? 0 : p.vel.dot(up0)
+      w.yaw.tick(dt, on ? clamp(yaw / dt, -5, 5) * 0.014 : 0); w.pitch.tick(dt, on ? clamp((p.pitch - this.pitched) / dt, -4, 4) * 0.014 : 0); w.rise.tick(dt, clamp(rise * -0.0055, -0.045, 0.05)); w.side.tick(dt, clamp(v3().crossVectors(p.facing, up0).dot(p.vel), -9, 9) * (p.grounded ? -0.006 : -0.01))
+      this.faced.copy(p.facing); this.pitched = p.pitch
+      // Sliding, the whole picture tilts with the slope under you.
+      let slope = 0; if (p.sliding) { const n = v3(); g.phys.planet.ground(up0, n); slope = clamp(n.dot(v3().crossVectors(p.facing, up0)), -0.35, 0.35) }
+      this.slope += (slope - this.slope) * damp(8, dt)
+    }
+    { const w = this.weight; this.gun.position.x += w.yaw.x * 0.35; this.gun.position.y += w.rise.x - w.pitch.x * 0.3; this.gun.rotation.x -= w.pitch.x + w.rise.x * 1.1; this.gun.rotation.y -= w.yaw.x; this.gun.rotation.z += w.side.x + w.yaw.x * 0.7 - this.slope * 0.6 }
     const swap = p.reloading > 0 ? smooth(0.1, 0.4, 1 - p.reloading / d.reload) * smooth(0.92, 0.62, 1 - p.reloading / d.reload) : 0
     if (a.parts) {
       const [sx, sy, sz] = a.parts.slideAt, [mx, my, mz] = a.parts.magAt, shot = d.look?.type === 'shotgun', cycle = shot ? Math.sin(clamp((1 / d.rate - Math.max(0, p.cooldown)) * d.rate * 1.6 - 0.35, 0, 1) * Math.PI) * 0.075 : k * 0.04

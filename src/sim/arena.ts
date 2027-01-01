@@ -75,7 +75,7 @@ export class Arena {
     else if (!this.queue.length && !here) {
       this.rest = ARENA.rest
       p.health = Math.min(PLAYER.health, p.health + ARENA.heal)
-      g.grunts[0] = g.grunts[0].filter((e) => e.gone < 1.5)
+      g.grunts[0] = g.grunts[0].filter((e) => e.gone < 5)
       g.events.push({ type: 'settled' })
     }
   }
