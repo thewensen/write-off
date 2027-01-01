@@ -24,7 +24,11 @@ export class Ship {
   up(out = v3()) { return out.set(0, 1, 0).applyQuaternion(this.quat) }
   ahead(out = v3()) { return out.set(0, 0, -1).applyQuaternion(this.quat) }
 
+  /** Solid while parked, on the planet it stands on, and nowhere else. */
+  dock(all: PlanetPhysics[], body: number) { all.forEach((phys, b) => phys.dock(this.state === 'parked' && b === body ? { pos: v3().subVectors(this.pos, phys.planet.center), quat: this.quat } : null)) }
+
   park(phys: PlanetPhysics, pos: V3, facing: V3) {
+    phys.dock(null) // never stand on its own roof
     const up = pos.clone().normalize(), n = v3()
     const local = up.clone().multiplyScalar(phys.planet.ground(up, n) + FEET)
     // On a pad, stand on the pad.
@@ -32,6 +36,7 @@ export class Ship {
     if (drop < 8) local.addScaledVector(up, Math.max(0, 6 + FEET - drop))
     this.pos.copy(local).add(phys.planet.center)
     this.quat.copy(frame(n, facing)); this.vel.set(0, 0, 0); this.speed = 0; this.state = 'parked'
+    phys.dock({ pos: local, quat: this.quat })
   }
 
   look(yaw: number, pitch: number) { this.lookX += yaw; this.lookY += pitch }

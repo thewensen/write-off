@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat'
 import { Quaternion } from 'three'
 import { Y, flatten, v3, type V3 } from '../core/math'
+import { HULL } from '../data/tuning'
 import type { Planet } from './planet'
 
 export const initPhysics = () => RAPIER.init()
@@ -39,6 +40,20 @@ export class PlanetPhysics {
   free() { this.world.free() }
   /** Something built after the planet was printed. */
   addBox(pos: V3, quat: Quaternion, half: V3) { this.world.createCollider(RAPIER.ColliderDesc.cuboid(half.x, half.y, half.z).setTranslation(pos.x, pos.y, pos.z).setRotation(quat)); this.world.step() }
+
+  private hull: RAPIER.Collider[] = []
+  private berth = { pos: v3(), quat: new Quaternion() }
+  /** Make the parked ship solid where it stands (planet-local), or take it away again. Costs nothing while it stays put. */
+  dock(ship: { pos: V3; quat: Quaternion } | null) {
+    if (ship ? this.hull.length && this.berth.pos.distanceToSquared(ship.pos) < 1e-6 && this.berth.quat.angleTo(ship.quat) < 1e-3 : !this.hull.length) return
+    for (const c of this.hull) this.world.removeCollider(c, false)
+    this.hull = []
+    if (ship) {
+      this.berth.pos.copy(ship.pos); this.berth.quat.copy(ship.quat)
+      for (const [x, y, z, a, b, c] of HULL) { const p = v3(x, y, z).applyQuaternion(ship.quat).add(ship.pos); this.hull.push(this.world.createCollider(RAPIER.ColliderDesc.cuboid(a, b, c).setTranslation(p.x, p.y, p.z).setRotation(ship.quat))) }
+    }
+    this.world.step()
+  }
 
   private notBody = (c: RAPIER.Collider) => c.handle !== this.body.handle
 

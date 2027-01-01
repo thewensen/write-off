@@ -88,6 +88,18 @@ export const SHIP = {
   radius: 3.2, board: 7.5, cruiseLow: 62, cruiseHigh: 330, boost: 1.7, accel: 1.5, strafe: 26,
   turn: 1.9, landFrom: 140, hover: 14,
 }
+/**
+ * The solid parts of the parked ship, matched to art/ship.ts: centre, then half sizes, in metres. They reach lower than the
+ * metal does, so that a wall and never an edge meets a person's head, which would push them under it.
+ */
+export const HULL: [number, number, number, number, number, number][] = [
+  [0, -0.2, 0.3, 1.15, 1.1, 2.75], // body, down to the legs
+  [0, -0.35, -3.6, 0.6, 0.75, 1.25], // nose
+  [0, 0.95, 0.1, 0.62, 0.35, 2.3], // glass and luggage
+  [1.62, 0.1, 2.1, 0.56, 0.75, 1.8], [-1.62, 0.1, 2.1, 0.56, 0.75, 1.8], // engines
+  [2.4, -0.2, 1.1, 1.3, 0.33, 1.25], [-2.4, -0.2, 1.1, 1.3, 0.33, 1.25], // wings
+  [0, 1.45, 2.95, 0.1, 0.8, 0.5], // tail fin
+]
 /** Help for thumbs only: shots within `cone` radians of an enemy bend to it, and looking slows down there. */
 export const ASSIST = { cone: 0.06, bend: 0.85, slow: 0.5, range: 60 }
 /** Hit pause in seconds. */

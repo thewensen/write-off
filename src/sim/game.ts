@@ -122,8 +122,12 @@ export class Game {
   private bite = 0
   /** Have the ship brought to flat ground near a spot. */
   bringShip(near: V3) {
-    const phys = this.bodies[this.job], at = this.ship.findSpot(phys, near) ?? near
+    const phys = this.bodies[this.job]; phys.dock(null)
+    const at = this.ship.findSpot(phys, near) ?? near
     this.ship.park(phys, at, v3(near.y, near.z, -near.x))
+    // Whoever stood there is now next to it, not shut inside.
+    const p = this.player
+    if (!this.aboard && this.body === this.job && v3().addVectors(p.pos, this.center).distanceTo(this.ship.pos) < 5.5) { const pitch = p.pitch; p.place(this.beside(), p.facing); p.pitch = pitch }
   }
   /** Put down what you carry. */
   putDown() {
@@ -272,6 +276,7 @@ export class Game {
     if (this.pause > 0) { this.pause -= dt; this.late = inp; return }
     this.late = noInput()
     this.time += dt
+    this.ship.dock(this.bodies, this.nearestBody(this.ship.pos))
     const p = this.player
     if (p.dead > 0) { if (this.arena.on) p.dead = 1; else if ((p.dead -= dt) <= 0) this.respawn() }
     else if (this.aboard) this.fly(inp, dt)
@@ -600,7 +605,8 @@ export class Game {
     if (b !== this.body) { this.body = b; this.bullets = []; this.guns.clear() }
   }
 
-  private exit() {
+  /** Free ground next to the parked ship. */
+  private beside(): V3 {
     const planet = this.phys.planet, local = v3().subVectors(this.ship.pos, planet.center), up = local.clone().normalize()
     const ahead = flatten(this.ship.ahead(), up).normalize()
     let best = v3(), clear = -1
@@ -609,7 +615,11 @@ export class Game {
       const at = d.clone().multiplyScalar(planet.ground(d)), room = Math.min(3, this.phys.nearest(at.clone().addScaledVector(d, 1.4)))
       if (room > clear + 0.5) { clear = room; best = at }
     }
-    this.player.place(best, ahead)
+    return best
+  }
+
+  private exit() {
+    this.player.place(this.beside(), this.ship.ahead())
     this.aboard = false
     this.events.push({ type: 'exit' })
   }
