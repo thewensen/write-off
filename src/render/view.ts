@@ -408,6 +408,7 @@ export class View {
   /** Lower the resolution by itself when frames are slow. */
   adaptive = true
   baseFov = 80
+  private wide = 80
   /** The front page looks through its own lens, with no hands in the picture. Zero in play. */
   posed = 0
   private scene = new THREE.Scene()
@@ -577,7 +578,7 @@ export class View {
         const w = gun.through ? 0.09 : gun.pellets > 1 ? 0.014 : 0.025
         if (t) { t.mesh.scale.set(w, w, len); t.mesh.lookAt(e.to); if (gun.through) t.life = t.full = 0.16 }
         if (e.solid) { this.burst(e.to, 0xffc070, 5, 5, 0.05, 3); this.cloud(e.to, 4, 2, 0.3, 0xcdb89a, 0.7) }
-        if (!e.first) break
+        if (!e.first || this.game.player.glass) break // smoke at the muzzle would fill the glass
         this.dust.add(from, d.multiplyScalar(2 / len), { color: 0xffb040, size: 0.5, to: 0.15, life: 0.07, glow: 1, power: 2.5 })
         this.cloud(from, 1, 0.5, 0.1, 0xd8d4cc, 0.5, 0.18)
         break
@@ -677,15 +678,19 @@ export class View {
     const me = g.player, foot = !g.aboard
     this.rush *= Math.exp(-5 * dt); this.lean += ((foot && me.down > 0 ? 0.24 : foot && me.sliding ? -0.055 : 0) - this.lean) * damp(9, dt)
     cam.rotateZ(this.lean - this.slope * 0.35)
-    const s = this.shake * this.shakeScale * 0.022
+    const zoom = foot && !me.dead && !this.posed ? me.zoom : 1, s = (this.shake * this.shakeScale * 0.022) / zoom
+    near.zoom = zoom
     cam.rotateX((Math.random() - 0.5) * s); cam.rotateY((Math.random() - 0.5) * s); cam.rotateZ((Math.random() - 0.5) * s * 1.6)
     const boost = g.aboard ? smooth(80, SHIP.cruiseHigh * SHIP.boost, g.ship.vel.length()) * 22 : 0
     // Tall screens need a taller view, or you would be looking through a slot.
     const tall = (2 * Math.atan(Math.tan(0.5) / cam.aspect) * 180) / Math.PI
     const fov = Math.min(112, Math.max(this.baseFov, Math.min(98, tall)) + boost * (cam.aspect < 1 ? 0.6 : 1) + (foot ? this.rush * 9 + (me.hook ? 6 : 0) + (me.sliding ? 4 : 0) : 0))
-    if (this.posed) { cam.fov = this.posed; cam.updateProjectionMatrix() } else if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = lerp(cam.fov, fov, damp(foot ? 14 : 6, dt)); cam.updateProjectionMatrix() }
-    const near = g.aboard && this.blend >= 1 ? 0.8 : 0.08
-    if (cam.near !== near) { cam.near = near; cam.updateProjectionMatrix() }
+    if (this.posed) { cam.fov = this.posed; cam.updateProjectionMatrix() } else {
+      this.wide = lerp(this.wide, fov, damp(foot ? 14 : 6, dt)); const lens = (2 * Math.atan(Math.tan((this.wide * Math.PI) / 360) / zoom) * 180) / Math.PI
+      if (Math.abs(cam.fov - lens) > 0.02) { cam.fov = lens; cam.updateProjectionMatrix() }
+    }
+    const clip = g.aboard && this.blend >= 1 ? 0.8 : 0.08
+    if (cam.near !== clip) { cam.near = clip; cam.updateProjectionMatrix() }
 
     // Sky, fog and light follow where you are.
     const local = v3().subVectors(cam.position, g.center), alt = local.length() - g.phys.planet.def.radius, up = local.normalize()
@@ -753,7 +758,7 @@ export class View {
 
     // The gun in your hand.
     const p = g.player, held = p.empty ? this.lastArm : p.held, d = held.def, a = this.arm(held), long = !a.parts || a.parts.long, loot = p.loot && !p.stolen ? p.loot : null
-    this.gun.visible = !this.posed && !g.aboard && !p.dead && !p.empty && this.blend > 0.6
+    this.gun.visible = !this.posed && !g.aboard && !p.dead && !p.empty && this.blend > 0.6 && !p.glass
     this.bob += moving * dt * (p.sliding ? 0 : 1.05); this.raise += ((p.raising > 0 ? 1 : 0) - this.raise) * damp(18, dt)
     const r = p.reloading > 0 ? Math.sin((1 - p.reloading / d.reload) * Math.PI) : 0, sway = p.grounded && !p.sliding ? clamp(moving / 10, 0, 1) : 0.1, k = Math.min(1.8, this.kick)
     this.gun.position.set((long ? 0.12 : 0.135) * clamp(cam.aspect, 0.6, 1) + Math.sin(this.bob) * 0.009 * sway, (long ? -0.15 : -0.135) + Math.abs(Math.cos(this.bob)) * 0.01 * sway - r * 0.05 - this.dip * 0.045 - this.raise * 0.2, (long ? -0.33 : -0.37) + k * 0.055)
@@ -769,6 +774,11 @@ export class View {
       this.slope += (slope - this.slope) * damp(8, dt)
     }
     { const w = this.weight; this.gun.position.x += w.yaw.x * 0.35; this.gun.position.y += w.rise.x - w.pitch.x * 0.3; this.gun.rotation.x -= w.pitch.x + w.rise.x * 1.1; this.gun.rotation.y -= w.yaw.x; this.gun.rotation.z += w.side.x + w.yaw.x * 0.7 - this.slope * 0.6 }
+    if (p.sight > 0) { // up to the eye: the sights meet the middle of the screen, and the hands go quiet
+      const q = p.sight * p.sight * (3 - 2 * p.sight), ring = d.look?.sight === 1, high = !a.parts ? 0.15 : d.look!.type === 'launcher' ? 0.128 : a.parts.long ? (d.scoped ? 0.101 : ring ? 0.095 : 0.0885) : d.scoped ? 0.1 : ring ? 0.0935 : 0.077
+      const to = this.gun.position, turn = this.gun.rotation
+      to.set(lerp(to.x, this.weight.yaw.x * 0.06, q), lerp(to.y, -high - k * 0.004, q), lerp(to.z, (long ? -0.3 : -0.36) - (cam.aspect < 1 ? 0.14 : 0) + k * 0.045, q)); turn.set(lerp(turn.x, k * 0.02, q), lerp(turn.y, 0, q), lerp(turn.z, this.weight.side.x * 0.3, q))
+    }
     const swap = p.reloading > 0 ? smooth(0.1, 0.4, 1 - p.reloading / d.reload) * smooth(0.92, 0.62, 1 - p.reloading / d.reload) : 0
     if (a.parts) {
       const [sx, sy, sz] = a.parts.slideAt, [mx, my, mz] = a.parts.magAt, shot = d.look?.type === 'shotgun', cycle = shot ? Math.sin(clamp((1 / d.rate - Math.max(0, p.cooldown)) * d.rate * 1.6 - 0.35, 0, 1) * Math.PI) * 0.075 : k * 0.04

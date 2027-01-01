@@ -1,6 +1,6 @@
 import { Quaternion } from 'three'
 import { flatten, v3 } from './core/math'
-import { ASSIST } from './data/tuning'
+import { ASSIST, GUNS } from './data/tuning'
 import { TOUCH_WORDS, WORDS } from './data/words'
 import { ACT1 } from './data/missions'
 import { contract } from './sim/jobs'
@@ -41,6 +41,7 @@ async function boot() {
     use(+el.value); fill()
     el.addEventListener('input', () => { fill(); use(+el.value); saved[id] = el.value; store() })
   }
+  let aimSpeed = 1; setting('aimsens', (v) => (aimSpeed = v))
   setting('sens', (v) => (controls.sensitivity = v)); setting('fov', (v) => (view.baseFov = v)); setting('shake', (v) => (view.shakeScale = v)); setting('vol', (v) => sound.setVolume(v))
 
   const subs = $<HTMLInputElement>('subs'); subs.checked = saved.subs !== 'off'; hud.subtitles = subs.checked
@@ -166,7 +167,7 @@ async function boot() {
   const frame = (dt: number, bot?: () => Input) => {
     const look = controls.takeLook(dt)
     if ((controls.playing || bot) && !print()) {
-      const slow = controls.touching && game.assistTarget() ? ASSIST.slow : 1
+      const near = game.aboard ? 1 : game.player.zoom, slow = (controls.touching && game.assistTarget() ? ASSIST.slow : 1) * (near > 1 ? aimSpeed / near : 1)
       if (!bot) game.look(look.yaw * slow, look.pitch * slow)
       left = Math.min(left + dt, 0.1)
       while (left >= TICK) {
@@ -198,10 +199,11 @@ async function boot() {
     }, dt, flatten(game.player.vel.clone(), game.player.up).length())
     view.posed = 0
     hud.draw(dt)
+    if (game.aboard || game.player.dead > 0 || game.player.empty) controls.aimed = false
     if (controls.touching) {
       const p = game.player, wait = (t: number, s: string) => (t > 0 ? Math.ceil(t) : s), over = game.arena.over, thing = game.nearThing()
       controls.touch.show({
-        aboard: game.aboard, war: game.aboard && game.sky.busy, carry: !!p.load, use: over ? 'Again' : thing ? thing.verb : game.aboard ? (game.ship.state === 'parked' ? 'Get out' : game.ship.canLand(game.phys) ? 'Land' : '') : game.nearShip() && !p.dead && !p.down ? 'Board' : '',
+        aim: controls.aimed, aboard: game.aboard, war: game.aboard && game.sky.busy, carry: !!p.load, use: over ? 'Again' : thing ? thing.verb : game.aboard ? (game.ship.state === 'parked' ? 'Get out' : game.ship.canLand(game.phys) ? 'Land' : '') : game.nearShip() && !p.dead && !p.down ? 'Board' : '',
         dash: p.grounded || p.sliding ? 'Slide' : 'Dash', grab: p.load ? 'Drop' : p.loot ? 'Throw' : wait(p.repoRest, 'Steal'), hook: wait(p.hookRest, 'Hook'), target: !!p.loot || (p.repoRest <= 0 && !game.aboard && !!game.grabTarget()),
       })
     }
@@ -223,7 +225,7 @@ async function boot() {
   requestAnimationFrame(loop)
 
   // For automated runs: drive the real page frame by frame.
-  Object.assign(window, { writeOff: { game, view, controls, ACT1, find, roll, stats, bot: new Bot(game), frame, manual: () => { manual = true }, v3 } })
+  Object.assign(window, { writeOff: { GUNS, game, view, controls, ACT1, find, roll, stats, bot: new Bot(game), frame, manual: () => { manual = true }, v3 } })
 }
 /** For automated runs: a contract by rule and job, such as echo-raid. */
 function find(name: string) { const [rule, job] = name.split('-'); for (let i = 0; i < 500; i++) { const h = deal('c' + i); if (h.rule === rule && (!job || h.job === job)) return contract(h) } return null }

@@ -1,6 +1,6 @@
 import { Quaternion } from 'three'
 import { anyTangent, clamp, damp, flatten, frame, v3, type V3 } from '../core/math'
-import { DASH, GUNS, HANDS, HOOK, PLAYER, REPO, SLIDE, SLOTS, type GunDef, type GunId } from '../data/tuning'
+import { AIM, DASH, GUNS, HANDS, HOOK, PLAYER, REPO, SLIDE, SLOTS, type GunDef, type GunId } from '../data/tuning'
 import { walk, type PlanetPhysics, type Walker } from '../world/physics'
 import type { Input } from './input'
 import { build, starter, type Recipe } from './loot'
@@ -30,6 +30,8 @@ export class Player implements Walker {
   /** Counts down while a gun is being raised. */
   raising = 0
   recoil = 0
+  /** How far the gun is up to your eye, 0 to 1. */
+  sight = 0
   landed = 0
   loot: Loot | null = null
   repoRest = 0
@@ -49,6 +51,17 @@ export class Player implements Walker {
   get held(): Held { return this.loot?.gun && !this.loot.spent ? this.loot.gun : this.guns[this.slot] ?? NOTHING }
   get empty() { return this.held === NOTHING }
   get gun(): GunDef { return this.held.def }
+  /** How many times closer things look right now. Glass only zooms once your eye is at it. */
+  get zoom() { const d = this.gun, k = d.scoped ? clamp(this.sight * 2 - 1, 0, 1) : this.sight; return 1 + ((d.zoom ?? AIM.zoom) - 1) * k * k * (3 - 2 * k) }
+  /** Looking through a scope, not just raising it. */
+  get glass() { return !!this.gun.scoped && this.sight > 0.5 }
+  /** Bring the gun up, or let it down. */
+  raiseSight(want: boolean, dt: number) {
+    const on = want && !this.empty && !this.dead && this.reloading <= 0 && this.raising <= 0
+    this.sight = clamp(this.sight + (on ? dt : -dt) / (this.gun.scoped ? AIM.glassTime : AIM.time), 0, 1)
+  }
+  /** How wide shots go: steadier when aimed. */
+  get spread() { const d = this.gun, k = this.sight; return d.spread * (1 - k * (1 - (d.pellets > 1 ? AIM.pellets : d.scoped ? AIM.glassSpread : AIM.spread))) + this.bloom * (1 - k * (1 - AIM.bloom)) }
   get stolen() { return this.held === this.loot?.gun }
 
   place(pos: V3, facing?: V3) {
@@ -133,7 +146,7 @@ export class Player implements Walker {
       s = flat.length(); flat.multiplyScalar(Math.max(0, s - SLIDE.drag * dt) / (s || 1))
       if (s < SLIDE.end || (!this.grounded && this.coyote < 0)) { this.sliding = false; this.slideRest = SLIDE.rest }
     } else {
-      const top = crawl ? PLAYER.downWalk : this.load ? PLAYER.loadWalk : inp.sprint && inp.z > 0 && !inp.fire ? PLAYER.sprint : PLAYER.walk, s = flat.length()
+      const top = crawl ? PLAYER.downWalk : this.load ? PLAYER.loadWalk : inp.sprint && inp.z > 0 && !inp.fire && !inp.aim ? PLAYER.sprint : PLAYER.walk * (this.grounded ? 1 - this.sight * (1 - AIM.walk) : 1), s = flat.length()
       if (!this.grounded && s > top) {
         // Fast in the air: keep the speed you earned, and only turn it.
         if (going) { flat.addScaledVector(wish, PLAYER.airAccel * dt); const l = flat.length(); if (l > s) flat.multiplyScalar(s / l) }
@@ -172,7 +185,7 @@ export class Player implements Walker {
     return this.health <= 0
   }
   heal() {
-    this.health = PLAYER.health; this.shield = PLAYER.shield; this.dead = this.down = 0; this.reloading = 0; this.raising = 0; this.loot = null; this.load = ''; this.repoRest = this.hookRest = 0
+    this.health = PLAYER.health; this.shield = PLAYER.shield; this.dead = this.down = 0; this.reloading = 0; this.raising = 0; this.loot = null; this.load = ''; this.sight = 0; this.repoRest = this.hookRest = 0
     for (const g of this.guns) g.ammo = g.def.mag
     this.eyeH = PLAYER.eye
   }

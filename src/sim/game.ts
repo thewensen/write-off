@@ -3,7 +3,7 @@ import { flatten, v3, type V3 } from '../core/math'
 import { makeRng, range } from '../core/rng'
 import { PLANETS, SLOTS_AT, type PlanetDef } from '../data/planets'
 import { BARKS } from '../data/barks'
-import { ASSIST, FOE, PAUSE, PLAYER, REPO, SHIP, SQUAD, type FoeId } from '../data/tuning'
+import { AIM, ASSIST, FOE, PAUSE, PLAYER, REPO, SHIP, SQUAD, type FoeId } from '../data/tuning'
 import type { Style } from '../data/arena'
 import { PlanetPhysics } from '../world/physics'
 import { Planet } from '../world/planet'
@@ -316,8 +316,9 @@ export class Game {
     const p = this.player, live = p.loot && !p.loot.spent
     p.timers(dt)
     if (live && p.loot?.spent) this.events.push({ type: 'spent' })
-    if (p.down > 0 && (p.down -= dt) <= 0) { this.putDown(); p.down = 0; p.dead = PLAYER.respawn; p.loot = null; this.events.push({ type: 'died' }); return }
-    if (this.autoFire && !inp.fire && this.onCrosshair()) inp.fire = this.guns.auto()
+    if (p.down > 0 && (p.down -= dt) <= 0) { this.putDown(); p.down = 0; p.sight = 0; p.dead = PLAYER.respawn; p.loot = null; this.events.push({ type: 'died' }); return }
+    p.raiseSight(inp.aim, dt)
+    if (this.autoFire && !inp.fire && this.settled(dt)) inp.fire = this.guns.auto()
     for (const how of p.move(inp, this.phys, this.phys.planet.def.gravity, dt)) this.events.push({ type: 'moved', how })
     if (p.landed > 3) this.events.push({ type: 'land', speed: p.landed })
     if (p.grounded && !p.sliding && !p.down) {
@@ -328,7 +329,7 @@ export class Game {
     const thing = inp.interact ? this.nearThing() : null
     if (thing) this.useThing(thing)
     else if (inp.interact && this.nearShip() && !p.down) {
-      this.aboard = true; p.reloading = 0; p.loot = null
+      this.aboard = true; p.reloading = 0; p.sight = 0; p.loot = null
       this.events.push({ type: 'board' })
       return
     }
@@ -341,14 +342,14 @@ export class Game {
   }
 
   /** How far a gun is worth firing without being told to. */
-  private get reach() { return Math.min(ASSIST.range, this.player.gun.fade[1] * 1.05) }
+  private get reach() { return Math.min(this.player.glass ? AIM.reach : ASSIST.range, this.player.gun.fade[1] * 1.05) }
   get foes() { return this.grunts[this.body].filter((g) => g.real) }
 
   /** The enemy nearest the crosshair, if it is close to it and in view. */
   assistTarget(): V3 | null {
     if (!this.assist || this.aboard || this.player.dead > 0) return null
     const eye = this.player.eye(), aim = this.player.aim(), far = this.reach
-    let best: V3 | null = null, off = ASSIST.cone
+    let best: V3 | null = null, off = ASSIST.cone / this.player.zoom
     for (const g of this.foes) {
       const to = g.chest().sub(eye), d = to.length()
       if (d > far || g.blocks(to.clone().divideScalar(d))) continue
@@ -507,6 +508,19 @@ export class Game {
       t.pos.addScaledVector(dir, len); t.vel.addScaledVector(this.player.up, -9 * dt)
       return (t.life -= dt) > 0
     })
+  }
+
+  private steady = 0
+  /** When to shoot for you. Through a scope: only what the crosshair really touches, a head at once, a body after a moment. */
+  private settled(dt: number) {
+    const p = this.player
+    if (!p.gun.scoped || p.sight <= 0) { this.steady = 0; return this.onCrosshair() }
+    if (p.sight < 1) return false
+    const eye = p.eye(), aim = p.aim()
+    if (!this.onFoe(eye, aim) || !this.onCrosshair()) { this.steady = 0; return false }
+    this.steady += dt
+    if (p.gun.charge) return true // the charge is wait enough
+    return this.steady >= AIM.settle || this.foes.some((g) => this.meets(eye, aim, g).crit)
   }
 
   /** An enemy is under the crosshair, or near enough for aim help to land the shot, with nothing in the way. */

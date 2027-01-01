@@ -19,11 +19,15 @@ export class Controls {
   private keys = new Set<string>()
   private pressed = new Set<string>()
   private fire = false
+  /** Held with the right button, or switched on with a key or a tap. */
+  private aiming = false
+  aimed = false
   private wheel = 0
   private at = { x: 0.5, y: 0.5 }
 
   constructor(private el: HTMLElement, layer: HTMLElement) {
     this.touch = new Touch(layer, () => this.pause())
+    this.touch.onAim = () => { this.aimed = !this.aimed }
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.playing) this.pause() })
     addEventListener('keydown', (e) => {
       if (!this.playing || e.metaKey || (e.target as HTMLElement).tagName === 'INPUT') return
@@ -45,9 +49,10 @@ export class Controls {
       this.yaw -= e.movementX * k; this.pitch -= e.movementY * k
     })
     addEventListener('wheel', (e) => { if (this.playing && !this.touching && Math.abs(e.deltaY) > 2) this.wheel = -1 }, { passive: true })
-    addEventListener('mousedown', (e) => { if (this.playing && !this.touching && e.button === 2) this.pressed.add('KeyF')
+    addEventListener('mousedown', (e) => { if (this.playing && !this.touching && e.button === 2) { this.aiming = true; this.aimed = false }
+      if (this.playing && !this.touching && e.button === 1) { e.preventDefault(); this.pressed.add('KeyF') }
       if (this.playing && !this.touching && e.button === 0) { this.fire = true; if (!this.locked && this.capture !== 'no') this.lock() } })
-    addEventListener('mouseup', (e) => { if (e.button === 0) this.fire = false })
+    addEventListener('mouseup', (e) => { if (e.button === 0) this.fire = false; if (e.button === 2) this.aiming = false })
     addEventListener('contextmenu', (e) => { if (this.playing) e.preventDefault() })
     document.addEventListener('pointerlockchange', () => {
       const was = this.locked
@@ -69,7 +74,7 @@ export class Controls {
   /** Call from a click. */
   play() { this.clear(); this.playing = true; if (!this.touching) this.lock() }
   pause() { this.playing = false; this.clear(); if (document.pointerLockElement) document.exitPointerLock(); this.onPause() }
-  private clear() { this.keys.clear(); this.pressed.clear(); this.fire = false; this.yaw = this.pitch = 0; this.touch.clear() }
+  private clear() { this.keys.clear(); this.pressed.clear(); this.fire = this.aiming = this.aimed = false; this.yaw = this.pitch = 0; this.touch.clear() }
 
   /** Mouse travel since the last call, in radians. */
   takeLook(dt: number) {
@@ -89,8 +94,9 @@ export class Controls {
   take(): Input {
     if (!this.playing) return noInput()
     const k = this.keys, p = this.pressed, d = (a: string, b: string) => (k.has(a) ? 1 : 0) - (k.has(b) ? 1 : 0)
+    if (p.has('KeyV')) this.aimed = !this.aimed
     const i: Input = {
-      x: d('KeyD', 'KeyA'), z: d('KeyW', 'KeyS'), sprint: k.has('ShiftLeft') || k.has('ShiftRight'), fire: this.fire,
+      x: d('KeyD', 'KeyA'), z: d('KeyW', 'KeyS'), sprint: k.has('ShiftLeft') || k.has('ShiftRight'), fire: this.fire, aim: false,
       up: k.has('Space'), down: k.has('KeyC'), brake: k.has('KeyS'),
       jump: p.has('Space'), reload: p.has('KeyR'), interact: p.has('KeyE'),
       dash: p.has('KeyC'), grab: p.has('KeyQ'), hook: p.has('KeyF'), swap: p.has('Digit1') ? 1 : p.has('Digit2') ? 2 : p.has('Digit3') ? 3 : this.wheel,
@@ -98,6 +104,8 @@ export class Controls {
     this.wheel = 0
     p.clear()
     if (this.touching) this.touch.fill(i)
+    if (i.swap) this.aimed = false
+    i.aim = this.aiming || this.aimed
     return i
   }
 }

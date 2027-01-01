@@ -1,5 +1,5 @@
 import type * as THREE from 'three'
-import type { GunLook } from '../data/tuning'
+import { scoped, type GunLook } from '../data/tuning'
 import { Kit } from './kit'
 
 const YELLOW = 0xe0a02c, PAPER = 0xf5ecd2, GLOVE = 0x6a5a4a, PAD = 0x3d322c, SLEEVE = 0x4a6676
@@ -100,8 +100,8 @@ function buildLong(L: GunLook): GunParts {
     m.paint(hot, { rough: 0.4 }).cyl(0.018, 0.018, 0.06, 10, {}).paint(0xc89a40, metal).ball(0.018, 0.016, 0.018, { at: [0, 0.03, 0], detail: 1 })
   }
   f.paint(PAPER, { rough: 0.95 }).box(0.0015, 0.024, 0.05, { at: [-0.0225 * fat, 0.044, -0.02], cut: 0.0004 }).paint(0x241c20).repeat(3, (i) => f.box(0.001, 0.0022, 0.038 - i * 0.008, { at: [-0.0234 * fat, 0.05 - i * 0.006, -0.02], cut: 0.0002 }))
-  if (!L.sight) f.paint(dark, metal).box(0.02, 0.012, 0.012, { at: [0, 0.078, 0.03], cut: 0.002 }).box(0.005, 0.014, 0.012, { at: [0, 0.079, -0.17], cut: 0.001 })
-  sight(f, L, 0.071, -0.06); badge(f, L, 0.022 * fat, 0.05, -0.12)
+  if (!L.sight && !scoped(L)) f.paint(dark, metal).box(0.02, 0.012, 0.012, { at: [0, 0.078, 0.03], cut: 0.002 }).box(0.005, 0.014, 0.012, { at: [0, 0.079, -0.17], cut: 0.001 })
+  sight(f, scoped(L) ? { ...L, sight: 2 } : L, 0.071, -0.06); badge(f, L, 0.022 * fat, 0.05, -0.12)
   const slideAt: P3 = kind === 'shotgun' ? [0, 0.028, -0.36] : kind === 'rifle' ? [0, 0.056, -0.07] : [0, 0.05, -0.13], magAt: P3 = kind === 'shotgun' ? [0.034, 0.05, -0.02] : kind === 'rifle' ? [0, -0.02, -0.135] : [0, -0.02, -0.13]
   return { frame: f.done(), slide: s.done(), mag: m.done(), slideAt, magAt, left: [0.004, 0.012, front + 0.002], muzzle: [0, 0.052, end - 0.02], long: true }
 }

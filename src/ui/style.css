@@ -42,6 +42,12 @@ kbd{display:inline-block;min-width:24px;text-align:center;font:800 15px/1 var(--
 #cross{left:50%;top:50%;width:0;height:0}
 #cross i{position:absolute;background:#fff;box-shadow:0 0 0 1.5px var(--ink)}
 #cross i:nth-child(1),#cross i:nth-child(2){width:9px;height:3px;top:-1.5px}#cross i:nth-child(3),#cross i:nth-child(4){width:3px;height:9px;left:-1.5px}
+#cross u{display:none}#cross.dot i{display:none}#cross.dot u{display:block;position:absolute;width:6px;height:6px;margin:-3px;background:var(--gold);outline:2px solid var(--ink);transform:rotate(45deg)}
+/* Looking through glass: ink all round, a thick cut edge, a fine line to put on a head */
+#scope{--s:min(47vw,47vh);position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 50%,#0000 calc(var(--s) - 26px),#17101a59 calc(var(--s) - 5px),var(--ink) calc(var(--s) - 4px) calc(var(--s) + 3px),var(--gold) calc(var(--s) + 4px) calc(var(--s) + 9px),var(--ink) calc(var(--s) + 10px))}
+#scope i,#scope b{position:absolute;left:50%;top:50%;width:calc(var(--s)*2 - 8px);height:calc(var(--s)*2 - 8px);transform:translate(-50%,-50%);--k:var(--ink);background:linear-gradient(var(--k),var(--k)) 0 50%/36% 5px,linear-gradient(var(--k),var(--k)) 100% 50%/36% 5px,linear-gradient(var(--k),var(--k)) 50% 100%/5px 36%,linear-gradient(var(--k),var(--k)) 50% 50%/1.5px 40%,linear-gradient(var(--k),var(--k)) 50% 50%/40% 1.5px;background-repeat:no-repeat}
+#scope b{width:8px;height:8px;background:var(--gold);outline:2px solid var(--ink);transform:translate(-50%,-50%) rotate(45deg)}#scope.on b{background:var(--red)}#scope.on i{--k:var(--red)}
+#scope span{position:absolute;top:calc(50% + var(--s)*.42);font:400 clamp(13px,2.6vmin,18px)/1 var(--type);color:var(--ink);background:var(--paper);padding:4px 7px 3px}#scopeZoom{right:calc(50% + 14px)}#scopeFar{left:calc(50% + 14px)}#scope.on #scopeFar{background:var(--red);color:#fff}
 #mark{left:50%;top:50%;opacity:0}
 #mark b{position:absolute;width:15px;height:4px;background:#fff;left:-7.5px;top:-2px;box-shadow:0 0 0 1.5px var(--ink)}
 #mark b:nth-child(1){transform:rotate(45deg) translateX(-14px)}#mark b:nth-child(2){transform:rotate(45deg) translateX(14px)}#mark b:nth-child(3){transform:rotate(-45deg) translateX(-14px)}#mark b:nth-child(4){transform:rotate(-45deg) translateX(14px)}
@@ -126,7 +132,7 @@ select{-webkit-appearance:none;appearance:none;font:800 18px/1 var(--ui);color:v
 .how>div{display:grid;grid-template-columns:112px 1fr;gap:12px;align-items:center;padding:8px 0;min-height:50px;border-bottom:2px solid #17101a26;line-height:1.15}
 .how dt{display:flex;flex-wrap:wrap;gap:3px;align-items:center;font:800 18px/1 var(--ui)}.how dt svg{width:38px;height:38px;padding:6px;background:var(--gold);border:3px solid var(--ink);border-radius:50%}
 /* A menu covers what is under it */
-body:has(#menu:not([hidden])) :is(#hud,#touch),body:has(#guns:not([hidden])) :is(#hud,#touch){visibility:hidden}
+body:has(#menu:not([hidden])) :is(#hud,#touch,#scope),body:has(#guns:not([hidden])) :is(#hud,#touch,#scope){visibility:hidden}
 /* The front page, and the same page when paused */
 #menu{position:fixed;inset:0;overflow:auto;z-index:8}
 #menu .page{min-height:100%;padding:calc(18px + var(--t)) calc(18px + var(--r)) calc(18px + var(--b)) calc(18px + var(--l))}
@@ -167,6 +173,7 @@ body:has(#menu:not([hidden])) :is(#hud,#touch),body:has(#guns:not([hidden])) :is
 #touch [data-b=fire]{--face:linear-gradient(165deg,#f2604a 0 30%,var(--red) 30.5%);width:92px;height:92px;right:calc(14px + var(--r));bottom:44px;font-size:16px}#touch [data-b=fire] svg{font-size:31px}
 #touch [data-b=jump]{right:calc(114px + var(--r));bottom:18px}#touch [data-b=dash]{right:calc(114px + var(--r));bottom:92px}
 #touch [data-b=grab]{right:calc(20px + var(--r));bottom:144px;width:76px;height:76px;font-size:15px}#touch [data-b=grab] svg{font-size:24px}#touch [data-b=hook]{right:calc(106px + var(--r));bottom:168px;width:60px;height:60px}
+#touch [data-b=aim]{right:calc(178px + var(--r));bottom:144px;width:64px;height:64px}
 #touch [data-b=swap]{right:calc(190px + var(--r));bottom:18px;width:54px;height:54px}#touch [data-b=reload]{right:calc(188px + var(--r));bottom:80px;width:54px;height:54px;font-size:12px}#touch [data-b=swap] svg,#touch [data-b=reload] svg{font-size:16px}
 #touch .wait{--face:#17101a99;color:#ffffffb0;font:400 25px/1 var(--loud)!important}#touch .wait svg{display:none}#touch .ready{--face:linear-gradient(165deg,var(--sun) 0 30%,var(--gold) 30.5%);color:var(--ink);opacity:1}
 #touch [data-b=use]{--face:linear-gradient(172deg,var(--sun) 0 26%,var(--gold) 26.5%);--cut:polygon(0 7px,100% 0,calc(100% - 7px) 100%,6px calc(100% - 4px));right:calc(16px + var(--r));bottom:230px;width:auto;min-width:92px;max-width:170px;padding:0 16px;height:56px;color:var(--ink);font:400 20px/1 var(--loud);opacity:1}

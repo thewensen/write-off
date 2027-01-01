@@ -4,6 +4,8 @@ import { GUNS, HOOK, type FoeId, type GunId } from '../src/data/tuning'
 import { Bot } from '../src/sim/bot'
 import { Game } from '../src/sim/game'
 import { Grunt } from '../src/sim/grunt'
+import { carry } from '../src/sim/player'
+import { starter } from '../src/sim/loot'
 import { noInput, type Input } from '../src/sim/input'
 import { makeRng } from '../src/core/rng'
 import { initPhysics } from '../src/world/physics'
@@ -129,3 +131,22 @@ test('in the arena, standing still loses and moving wins', () => {
   expect(full.score).toBeGreaterThan(still.score * 3)
   expect(full.score).toBeGreaterThan(walk.score)
 }, 180000)
+
+test('aiming: comes up, walks slower, never sprints, kinder spread, drops for a reload', () => {
+  const { g } = ring(), p = g.player, wide = p.spread
+  run(g, 40, { z: 1, sprint: true }); expect(speed(g)).toBeGreaterThan(9)
+  run(g, 40, { z: 1, sprint: true, aim: true }); expect(p.sight).toBe(1); expect(speed(g)).toBeLessThan(4.5); expect(p.zoom).toBeCloseTo(1.35); expect(p.spread).toBeLessThan(wide * 0.6)
+  run(g, 1, { fire: true, aim: true }); run(g, 20, { aim: true, reload: true }); expect(p.reloading).toBeGreaterThan(0); expect(p.sight).toBe(0)
+  run(g, 120, { aim: true }); expect(p.sight).toBe(1); run(g, 30); expect(p.sight).toBe(0); expect(p.zoom).toBe(1)
+})
+test('a long rifle always has a scope, and with auto shoot it takes a head at once and a body after a moment', () => {
+  const { g, list: [e], at } = ring(['rusher'], 22), p = g.player; e.think = () => []
+  p.guns[p.slot] = carry({ ...starter('rifle'), barrel: 2 }); expect(p.gun.scoped).toBe(true); expect(p.gun.zoom).toBe(5)
+  const point = (up: number) => { at(e); const to = e.head().addScaledVector(e.up, up).sub(p.eye()).normalize(); p.facing.copy(to).addScaledVector(p.up, -to.dot(p.up)).normalize(); p.pitch = Math.asin(to.dot(p.up)) }
+  g.assist = g.autoFire = true; p.look(1, 0); run(g, 30, { aim: true }); expect(p.zoom).toBeCloseTo(5)
+  const ticks = (aim: () => void) => { const was = p.held.ammo; for (let i = 0; i < 90; i++) { aim(); e.health = e.most; run(g, 1, { aim: true }); if (p.held.ammo < was) return i } return 99 }
+  const body = ticks(() => at(e)); expect(body).toBeGreaterThan(20); expect(body).toBeLessThan(40)
+  p.look(1, 0); run(g, 60, { aim: true }); expect(ticks(() => point(0))).toBeLessThan(3)
+  // Beside him the crosshair touches nobody, so it stays quiet.
+  p.look(1, 0); run(g, 60, { aim: true }); expect(ticks(() => { at(e); p.look(0.045, 0) })).toBe(99)
+})

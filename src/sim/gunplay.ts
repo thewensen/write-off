@@ -87,7 +87,7 @@ export class Gunplay {
     const aim = p.aim(), eye = p.eye(), help = g.assistTarget()
     // A shot already on target is left alone, so heads can still be aimed for.
     if (help && !g.onFoe(eye, aim)) aim.lerp(help, g.rules.magnets.length ? 1 : ASSIST.bend).normalize()
-    const right = v3().crossVectors(p.facing, p.up), s = d.spread + p.bloom
+    const right = v3().crossVectors(p.facing, p.up), s = p.spread
     g.shotBy.clear(); g.paid.clear()
     if (d.shell) {
       const vel = aim.clone().multiplyScalar(d.shell.speed).addScaledVector(p.up, 2.2 * Math.min(1, 40 / d.shell.speed))
@@ -98,8 +98,9 @@ export class Gunplay {
       this.line(eye, aim.clone().addScaledVector(right, Math.cos(a) * r).addScaledVector(p.up, Math.sin(a) * r).normalize(), d, i === 0, part, sure)
     }
     p.bloom = Math.min(d.bloomMax, p.bloom + d.bloom)
-    p.pitch = Math.min(1.5, p.pitch + d.kick); p.recoil += d.kick
-    p.look(range(this.rng, -0.3, 0.3) * d.kick, 0)
+    const kick = d.kick / Math.sqrt(p.zoom) // the same kick looks bigger through glass
+    p.pitch = Math.min(1.5, p.pitch + kick); p.recoil += kick
+    p.look(range(this.rng, -0.3, 0.3) * kick, 0)
     for (const e of g.grunts[g.body]) if (e.pos.distanceTo(p.pos) < FOE.hear * 0.6) e.awake = true
   }
 
