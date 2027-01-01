@@ -24,6 +24,11 @@ export class Talk {
   private scene = false
   constructor(private g: Game, private barks: Bark[]) {}
 
+  /** How many seconds the recording of a line takes, or 0 when nobody will be heard. */
+  lasts: (l: Line) => number = () => 0
+  /** What is about to be said, so that its recording can be fetched in time: the next lines, or what each answer leads to. */
+  get coming(): Line[] { return [...(this.now?.pick ?? []).flatMap((c) => c.then?.slice(0, 1) ?? []), ...this.queue.slice(0, 2)] }
+
   get busy() { return this.scene && (!!this.now || this.queue.length > 0) }
   /** True while a scene has more to say or is waiting for an answer. */
   get asking() { return this.now?.pick ?? null }
@@ -67,7 +72,7 @@ export class Talk {
     if (!this.now) {
       const l = this.queue.shift()
       if (l) {
-        this.now = l; this.t = 0; this.long = 1.1 + l.text.length * 0.052; this.quiet = 9
+        this.now = l; this.t = 0; this.long = Math.max(1.1 + l.text.length * 0.052, this.lasts(l) + 0.5); this.quiet = 9
         this.g.events.push({ type: 'line', who: l.who, text: l.text }); l.act?.(this.g)
       } else { this.scene = false; this.quiet -= dt }
     }

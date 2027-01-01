@@ -1,0 +1,34 @@
+{
+ "od": {
+  "asked_for": "Female, 61 years old, tough frontier ship mechanic. Low, gravelly, smoke-worn voice with a rough edge. Dry deadpan humour, unhurried, blunt, with warmth she tries to hide. Natural acting, like a character in a gritty video game.",
+  "says": "...You have got oil on your face. No. My mistake. It is just your face. This is Odalys Crane. I have a wrench, half a ship, and visitors. Somebody bring a gun! I lined it twice. It gets cold, waiting for things. Up, love. Please. Get up!"
+ },
+ "gang-woman": {
+  "asked_for": "Woman in her sixties, big, loud, no-nonsense working-class engineer. Deep, husky, weathered voice, lilting British accent. Sardonic and bossy, then suddenly tender. Expressive video game voice acting.",
+  "says": "...You have got oil on your face. No. My mistake. It is just your face. This is Odalys Crane. I have a wrench, half a ship, and visitors. Somebody bring a gun! I lined it twice. It gets cold, waiting for things. Up, love. Please. Get up!"
+ },
+ "dez": {
+  "asked_for": "Male, 19 years old, cocky scrappy thief and pilot. Bright, slightly raspy tenor voice, fast and breathless, cracking with excitement. Boastful, then briefly unsure and vulnerable. Expressive video game voice acting.",
+  "says": "Did you SEE that? I got eleven of them! I have flown four ships. Two of them landed. I can fly anything! ...I think! Nobody wrote me down. So, officially, you were robbed by nobody. The hill is gone. The hill is GONE! Run!"
+ },
+ "pell": {
+  "asked_for": "Male, in his late fifties, senior official. Warm, cultured, quiet baritone with a refined British accent. Gentle, polite, fatherly and sincerely sad underneath, unsettlingly calm. Slow, intimate, close to the microphone. Video game villain voice acting.",
+  "says": "Good evening. This is Lucian Pell, Adjuster General. I believe you are sitting in one of my clerical errors. Please do not worry. These things are always put right. I do it myself. Each of them had a desk, you know. I shall write to the families."
+ },
+ "fp": {
+  "asked_for": "Artificial intelligence claims assistant, androgynous male-leaning voice. Precise, crisp, polite, dry and perfectly level, with very subtle hints of worry and fondness. Clear diction, clipped clerical rhythm, deadpan comedy.",
+  "says": "Good morning. I regret to inform you that you are dead. It says so here. Form 88-D, stapled to your jacket. Please do not remove the staple. I am in the control panel. It is the one on fire. Take your time."
+ },
+ "gang": {
+  "asked_for": "Male, forty, hardened frontier outlaw. Rough, hoarse, gritty low voice, threatening and amused, with a scrappy swagger. Video game bandit voice acting.",
+  "says": "Told you somebody would come. Somebody always comes. I am not sorry about any of it. You will have read about me. I hope they spelled it properly."
+ },
+ "tape": {
+  "asked_for": "Ordinary middle-aged woman recorded on an old answering machine. Plain, tired, soft and honest voice, holding back tears, pausing between thoughts. Natural, unpolished, intimate.",
+  "says": "I lost a lake. My father taught me to row on it. The dog came too. You ask for a description. It was a lake. It was the size of a summer."
+ },
+ "tape-man": {
+  "asked_for": "Ordinary elderly man recorded on an old answering machine. Plain, gentle, slightly hoarse and honest voice, fond and sad, pausing between thoughts. Natural, unpolished, intimate.",
+  "says": "It was only ever a small piano. It had one bad key. My wife played it badly every night. I would like to hear it badly again."
+ }
+}

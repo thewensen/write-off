@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 import { expect, test } from 'vitest'
 import { BARKS } from '../src/data/barks'
+import { lineId } from '../src/data/voices'
+import seconds from '../src/data/voices.json'
 
 const files = import.meta.glob('../src/data/**/*.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 const all = Object.values(files).join('\n')
@@ -28,3 +30,10 @@ const CLUES: Record<string, { seen: string; heard: string; played: string }> = {
   'somebody asked for you': { seen: 'There is a receipt instead', heard: 'You were requested', played: 'your number on it' },
 }
 test('every clue can be seen, heard and played', () => { for (const [k, c] of Object.entries(CLUES)) for (const [how, text] of Object.entries(c)) expect(all.includes(text), `${k}: ${how}`).toBe(true) })
+test('every recording is there, and lines without one are only few', () => {
+  const there = new Set(Object.keys(import.meta.glob('../public/voices/*.mp3')).map((f) => f.match(/(\w+)\.mp3$/)![1]))
+  expect([...there].sort()).toEqual(Object.keys(seconds).sort())
+  const mute = spoken.filter((l) => !(lineId(l.who, l.text) in seconds)).map((l) => l.text)
+  if (mute.length) console.warn('No recording yet, see tools/voices/README.md:', mute)
+  expect(mute.length).toBeLessThan(spoken.length * 0.1)
+})

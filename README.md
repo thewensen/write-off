@@ -18,6 +18,7 @@ Milestone 1 of 6: two round planets, one gun, one enemy and a ship, with no load
 - `src/art` holds every model, built by code when the game starts: `kit.ts` is the modelling workshop, `skins.ts` the hand-drawn surfaces, `signs.ts` anything with words on it, and one file each for enemies, gun, ship, camps and nature. To look at a model alone, run `npx vite` and open `/tools/art.html#grunts`.
 - `src/render` draws the 3D world: `view.ts` puts it together, `surface.ts` the ink and comic shading everything uses, `sky.ts` the sky and its light, `mirror.ts` lakes, `particles.ts` dust and smoke, `post.ts` what happens to the finished picture, `fx.ts` the graphics levels. The effects were taken off in Build 29 and come back one at a time (so far: noise); the earlier look is on the branch `full-look`. `src/ui` controls, heads-up display, sound.
 - `src/assets/sounds.mp3` holds every sound effect, cut from free CC0 recordings by `tools/sounds/build.py`. `tools/sounds/SOURCES.md` lists where they come from. `node scripts/sound.mjs` renders each game event and prints how loud it is.
+- `public/voices` holds one small recording per spoken line, fetched only when the line is about to be said. `tools/voices/README.md` says who speaks and how to record new lines. `node scripts/voices.mjs` checks them in a real browser.
 
 ## The look
 

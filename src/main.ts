@@ -17,6 +17,8 @@ import { Controls } from './ui/controls'
 import { GunScreen } from './ui/guns'
 import { Hud, $ } from './ui/hud'
 import { Sound } from './ui/sound'
+import { Voices } from './ui/voices'
+import { voice } from './render/rig'
 import { Title } from './ui/title'
 import { initPhysics } from './world/physics'
 
@@ -27,7 +29,7 @@ async function boot() {
   await document.fonts.load('40px Strike').catch(() => {}) // the signs in the world are painted with it
   await initPhysics()
   const game = new Game(), canvas = $<HTMLCanvasElement>('view')
-  const view = new View(game, canvas), hud = new Hud(game, view), sound = new Sound(), controls = new Controls(canvas, $('touch'))
+  const view = new View(game, canvas), hud = new Hud(game, view), sound = new Sound(), voices = new Voices(sound, game.talk), controls = new Controls(canvas, $('touch'))
   view.resize(); addEventListener('resize', () => view.resize())
 
   // Settings, remembered in this browser.
@@ -41,7 +43,7 @@ async function boot() {
     el.addEventListener('input', () => { fill(); use(+el.value); saved[id] = el.value; store() })
   }
   let aimSpeed = 1; setting('aimsens', (v) => (aimSpeed = v))
-  setting('sens', (v) => (controls.sensitivity = v)); setting('fov', (v) => (view.baseFov = v)); setting('shake', (v) => (view.shakeScale = v)); setting('vol', (v) => sound.setVolume(v))
+  setting('sens', (v) => (controls.sensitivity = v)); setting('fov', (v) => (view.baseFov = v)); setting('shake', (v) => (view.shakeScale = v)); setting('vol', (v) => sound.setVolume(v)); setting('voices', (v) => voices.setVolume(v))
 
   const subs = $<HTMLInputElement>('subs'); subs.checked = saved.subs !== 'off'; hud.subtitles = subs.checked
   subs.addEventListener('change', () => { hud.subtitles = subs.checked; saved.subs = subs.checked ? 'on' : 'off'; store() })
@@ -199,6 +201,7 @@ async function boot() {
         dash: p.grounded || p.sliding ? 'Slide' : 'Dash', grab: p.load ? 'Drop' : p.loot ? 'Throw' : wait(p.repoRest, 'Steal'), hook: wait(p.hookRest, 'Hook'), target: !!p.loot || (p.repoRest <= 0 && !game.aboard && !!game.grabTarget()),
       })
     }
+    voices.update(controls.playing || !!bot, (who) => game.things.some((t) => t.id === who && !t.gone && t.body === game.body && !game.aboard && t.pos.distanceTo(game.player.pos) < 14))
     sound.hum(controls.playing && game.aboard && game.ship.state !== 'parked' ? 0.15 + Math.min(0.85, game.ship.vel.length() / 420) : 0)
     if (controls.playing && controls.capture === 'no' && !stats.warned) { stats.warned = true; hud.say('Mouse capture is blocked here. Hold the mouse near an edge to keep turning.', 7) }
     return pos
@@ -217,7 +220,7 @@ async function boot() {
   requestAnimationFrame(loop)
 
   // For automated runs: drive the real page frame by frame.
-  Object.assign(window, { writeOff: { GUNS, game, view, controls, ACT1, find, roll, stats, bot: new Bot(game), frame, manual: () => { manual = true }, v3 } })
+  Object.assign(window, { writeOff: { GUNS, game, voice, view, controls, ACT1, find, roll, stats, bot: new Bot(game), frame, manual: () => { manual = true }, v3 } })
 }
 /** For automated runs: a contract by rule and job, such as echo-raid. */
 function find(name: string) { const [rule, job] = name.split('-'); for (let i = 0; i < 500; i++) { const h = deal('c' + i); if (h.rule === rule && (!job || h.job === job)) return contract(h) } return null }
