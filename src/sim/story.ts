@@ -27,10 +27,12 @@ export interface Step {
   /** Runs all the while. */
   tick?: (g: Game, dt: number) => void
   end?: (g: Game) => void
+  /** From here on the next mission's planet is there, so you can land on it while people are still talking. */
+  prints?: boolean
   /** Progress is saved here, and this is where you come back if you have no ship. */
   check?: Spot
 }
-export interface Mission { id: string; name: string; planet: PlanetDef; /** Which slot it must be printed in. Normally: the one you are not at. */ home?: number; intro?: Line[]; steps: Step[]; /** Built once, whenever the mission starts or is loaded again. */ setup?: (g: Game, from: number) => void; end?: (g: Game) => void }
+export interface Mission { id: string; name: string; planet: PlanetDef; /** Which slot it must be printed in. Normally: the one you are not at. */ home?: number; intro?: Line[]; steps: Step[]; /** Built once, whenever the mission starts or is loaded again. */ setup?: (g: Game, from: number) => void; end?: (g: Game) => void; /** The mission this one leads to. */ then?: Mission }
 
 /** Runs one mission: what to do now, when it is done, and what happens then. */
 export class Story {
@@ -62,6 +64,7 @@ export class Story {
     if (!s) return
     if (s.use) this.used.delete(s.use) // talking to somebody once does not count for the next time
     this.g.mercy = 0; s.start?.(this.g)
+    if (s.prints && this.mission?.then) this.g.soon = this.mission.then.planet
     if (s.check) { this.safe = this.place(s.check); this.onSave() }
   }
   place(s: Spot | undefined): V3 | null {

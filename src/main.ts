@@ -116,10 +116,13 @@ async function boot() {
   /** Printing a planet takes a moment, so say so before the page stops to think. */
   let printing = 0
   const print = () => {
-    if (!game.next) { printing = 0; return false }
-    if (!printing) { $('printing').hidden = false; $('printName').textContent = game.next.mission.planet.name }
+    if (game.printed) { game.begin(); return false }
+    const early = game.next ? null : game.soon
+    if (!game.next && !early) { printing = 0; return false }
+    if (!printing) { $('printing').hidden = false; $('printName').textContent = (early ?? game.next!.mission.planet).name }
     if (++printing < 4) return true
-    game.begin(); view.sync(); read(); mark(); $('printing').hidden = true; printing = 0; left = 0
+    if (early) game.prepare(); else game.begin()
+    view.sync(); read(); mark(); $('printing').hidden = true; printing = 0; left = 0
     return true
   }
   hud.onAnswer = (i) => { answer = i + 1 }

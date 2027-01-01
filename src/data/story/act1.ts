@@ -31,6 +31,7 @@ const world = ({ look, ...d }: Def): PlanetDef => ({ center: [0, 0, 0], radius: 
 function settle(g: Game, m: Mission, from: number, landed: number, ship: Spot = at('pad')) {
   g.shipOpen = true
   if (from < landed) { // on the way there
+    if (g.carried) return // wherever you are, in the air or already down, you stay there
     if (!g.aboard) { g.aboard = true; const pad = g.phys.planet.sites[0].dir, up = pad.clone().addScaledVector(v3(pad.y, pad.z, -pad.x), 0.35).normalize(); g.ship.pos.copy(up).multiplyScalar(g.phys.planet.def.radius + 420).add(g.center); g.ship.state = 'flying'; g.ship.speed = 60 }
     return
   }
@@ -119,7 +120,7 @@ export const totalLoss: Mission = {
     { text: () => `${WORDS.board[0].toUpperCase()}${WORDS.board.slice(1)} the Act of God`, at: 'ship', ship: 'board', start(g) { g.shipOpen = true }, end(g) { find(g, 'od')!.gone = true; g.level++ } },
     { text: () => WORDS.takeOff, ship: 'fly', end(g) { say(g, L('pell', 'Good evening. This is Lucian Pell, Adjuster General. I believe you are sitting in one of my clerical errors.'), L('pell', 'Please do not worry. These things are always put right. I do it myself.'), L('od', 'Turn him off.'), L('fp', 'I am unable to hang up on a superior. I can turn the volume down. I have done so.')) } },
     { text: 'Get above the clouds', done: (g) => g.aboard && g.phys.planet.altitude(local2(g)) > 150 },
-    { text: 'Listen', hear: true },
+    { text: 'Listen', hear: true, prints: true },
   ],
 }
 
@@ -197,7 +198,7 @@ export const noPaperwork: Mission = {
     { text: () => `Go to the ship and ${WORDS.board}`, at: 'ship', ship: 'board', check: at('store', 0, -20), start(g) { g.shipOpen = true }, end(g) { for (const id of ['od', 'dez']) { const t = find(g, id); if (t) t.gone = true } g.level++ } },
     { text: () => WORDS.takeOff, ship: 'fly' },
     { text: 'Get above the clouds', done: (g) => g.aboard && g.phys.planet.altitude(local2(g)) > 150, end(g) { say(g, L('od', 'We have a ship. We have a pilot. I would like to ask for one stop.'), L('od', 'The Engine printed my town. I saw it on the list.'), L('od', 'I just want to see if they got the kitchen right.'), pick({ say: 'Of course.', then: [L('od', 'It will take ten minutes. I only want to look.')], mood: { od: 1 } }, { say: 'Are you sure?', then: [L('od', 'No. Set the course.')], mood: { od: 1 } })) } },
-    { text: 'Listen', hear: true },
+    { text: 'Listen', hear: true, prints: true },
   ],
 }
 
@@ -265,7 +266,7 @@ export const dinnerForSix: Mission = {
     { text: 'Get clear', done: (g) => g.aboard && g.phys.planet.altitude(local2(g)) > 130, end(g) { g.edge!.r = 0; g.level++ } },
     { text: 'Stay with them', last: 3.5 },
     {
-      text: 'Listen', hear: true,
+      text: 'Listen', hear: true, prints: true,
       start(g) { say(g, L('od', '...'), L('dez', 'I did not get a souvenir. I am sorry. I did not think of it.'), L('od', 'I have the mug. Put it on your shelf. Put it at the front.'),
         pick({ say: 'We will stop him.', then: [L('od', 'You will eat something first. Then we will stop him.')], mood: { od: 1 } }, { say: 'I am sorry, Odalys.', then: [L('od', 'I know you are. I can hear it. You sound just...'), L('od', 'Never mind what you sound like.')], mood: { od: 2 } }),
         L('fp', 'I approved that form. The first time, I mean. Eleven pages. I stamped the top one.'), L('fp', 'I only process. I have always said that. I notice I have not said it for a while.')) },
