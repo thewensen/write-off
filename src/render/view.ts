@@ -18,7 +18,7 @@ import { sunlight } from './air'
 import { Sight, sunk } from './cull'
 import { Fauna } from './fauna'
 import { OtherView, type FoeView } from './foes'
-import { ground, ink, inked, outline, cutWorld, surf } from './surface'
+import { ground, ink, inked, outline, outlineWhole, cutWorld, surf } from './surface'
 import { build, built, dress, hearth } from '../art/camp'
 import { buildGun, buildHands, type GunParts } from '../art/gun'
 import { Kit } from '../art/kit'
@@ -393,7 +393,7 @@ const POOL = (() => { const s = new THREE.Shape(); for (let i = 0; i <= 28; i++)
 const BEAM = new THREE.CylinderGeometry(1, 1.5, 1, 10, 1, true)
 
 function shipModel() {
-  const g = new THREE.Group(), body = ink(new THREE.Mesh(buildShip(), stuff)), signs = new Signs()
+  const g = new THREE.Group(), body = ink(new THREE.Mesh(buildShip(), inked({}, {}, true)), true, outlineWhole), signs = new Signs()
   signs.put('ship', [0, 0.27, 3.075], 1.1).put('total', [0, -0.13, 3.15], 0.42)
   body.add(signs.done()); g.add(body)
   const flames = ENGINES.map(([x, y]) => { const f = new THREE.Mesh(new THREE.ConeGeometry(0.33, 1, 8), new THREE.MeshBasicMaterial({ color: 0x8fe9ff, fog: false })); f.rotation.x = Math.PI / 2; f.position.set(x, y, 4); g.add(f); return f })
@@ -532,7 +532,7 @@ export class View {
 
   setFx(change: Partial<Fx>) {
     const fx = Object.assign(this.fx, change)
-    surf.uNoise.value = fx.noise; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough; surf.uThin.value = fx.sss; surf.uToon.value = fx.toon; outline.visible = fx.ink > 0
+    surf.uNoise.value = fx.noise; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough; surf.uThin.value = fx.sss; surf.uToon.value = fx.toon; outline.visible = outlineWhole.visible = fx.ink > 0
     near.at = [6, 9, 16][fx.particles]
     for (const p of this.planets) p.detail = [0.4, 0.65, 1][fx.particles], p.lush = [0.35, 0.7, 1][fx.particles]
     this.sky.clouds = fx.sky
@@ -903,7 +903,7 @@ export class View {
     // The edge moves in camera space, because that is where the pictures are drawn.
     const e = g.edge, u = surf.uEdge.value; cutWorld(!!e)
     if (!e) { u.set(0, 0, 0, 1e9); return }
-    this.camera.updateMatrixWorld(); const c = e.at.clone().add(g.bodies[g.job].planet.center).applyMatrix4(this.camera.matrixWorldInverse); u.set(c.x, c.y, c.z, e.r)
+    this.camera.updateMatrixWorld(); const { center, def } = g.bodies[g.job].planet, see = this.camera.matrixWorldInverse, c = e.at.clone().add(center).applyMatrix4(see), m = center.clone().applyMatrix4(see); u.set(c.x, c.y, c.z, e.r); surf.uDoomed.value.set(m.x, m.y, m.z, def.radius + 150)
     if (tick && !g.aboard) for (let i = 0; i < 4; i++) { const me = v3().subVectors(eye, g.center), d = me.clone().sub(e.at); d.addScaledVector(up, -d.dot(up)).normalize().applyAxisAngle(up, (Math.random() - 0.5) * 1.6); const q = e.at.clone().addScaledVector(d, e.r - 0.5).normalize(); q.multiplyScalar(g.phys.planet.ground(q)); this.dust.add(q.add(g.center), up.clone().multiplyScalar(2 + Math.random() * 5), { color: 0xff8a2a, size: 0.5, to: 0.05, life: 1.2, glow: 1, power: 1.8 }) }
   }
   private birds = new Map<object, THREE.Object3D>(); private streaks: THREE.Mesh[] = []
