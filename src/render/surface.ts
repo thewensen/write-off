@@ -145,7 +145,8 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
       diffuseColor.rgb *= mix(1.0, 0.45 + sheet.r, uNoise);
       if (uGrain > 0.0) { // each material in its own way: broad fading, blotches, and a fine tooth you only see up close
         float what = floor(vFin.x + 0.5); vec3 p = vSpot;
-        vec2 a = lumps(p / 15.0), b = lumps(p / 2.9 + a.rgr * 0.12), c = lumps(p / 0.5), d = lumps(p / 0.13 + c.grg * 0.1);
+        vec2 a = lumps(p / 15.0), b = lumps(p / 2.9 + a.rgr * 0.12), c = lumps(p / 0.5), d = vec2(0.0); { // the finest tooth is smaller than a pixel from far off: not worth a look there
+          vec3 q = p / 0.13 + c.grg * 0.1, qx = dFdx(q), qy = dFdy(q); float off = length(vViewPosition); if (off < 26.0) d = (textureGrad(uBlock, q, qx, qy).rg - 0.5) * 2.2 * smoothstep(26.0, 18.0, off); }
         float soft = a.r * 0.5 + a.g * 0.3 + b.r * 0.45, spot = b.r * 0.6 + b.g * 0.5, fine = c.r * 0.7 + c.g * 0.45 + d.r * 0.55 + d.g * 0.4, tone = 0.0, warm = a.g + b.r * 0.5;
         if (what == 1.0) { tone = soft * 0.55 + spot * 0.5 + fine * 0.3; warm *= 0.22; } // rock
         else if (what == 2.0 || what == 7.0) { float vein = lumps(vec3(vAt * vec2(3.2, 0.3), 0.3 + what)).r; tone = soft * 0.4 + spot * 0.3 + vein * 0.55 + fine * 0.15; warm *= 0.16; } // wood and bark run along their length

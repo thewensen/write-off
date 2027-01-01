@@ -213,23 +213,27 @@ export class Kit {
   repeat(n: number, make: (i: number) => void) { for (let i = 0; i < n; i++) make(i); return this }
 
   get size() { return this.pos.length / 9 }
-  done(): THREE.BufferGeometry {
+  done(): THREE.BufferGeometry { const w = this.slowly(); for (;;) { const r = w.next(); if (r.done) return r.value } }
+  /** The same, but it stops for breath now and then, so that big things can be made while you walk. */
+  *slowly(): Generator<void, THREE.BufferGeometry> {
     // One shared outward direction per corner, so the ink outline does not tear open at sharp edges.
     const sum = new Map<string, V3>(), key = (i: number) => `${this.pos[i].toFixed(4)},${this.pos[i + 1].toFixed(4)},${this.pos[i + 2].toFixed(4)}`
-    for (let i = 0; i < this.pos.length; i += 3) { const k = key(i), s = sum.get(k) ?? v3(); s.add(v3(this.nor[i], this.nor[i + 1], this.nor[i + 2])); sum.set(k, s) }
+    for (let i = 0; i < this.pos.length; i += 3) { const k = key(i), s = sum.get(k) ?? v3(); s.add(v3(this.nor[i], this.nor[i + 1], this.nor[i + 2])); sum.set(k, s); if (i % 3072 === 0) yield }
     for (const s of sum.values()) s.normalize()
-    return pack(this.pos.length / 3, this.pos, this.nor, this.col, this.uv, this.fin, (i) => sum.get(key(i * 3))!)
+    yield
+    return yield* pack(this.pos.length / 3, this.pos, this.nor, this.col, this.uv, this.fin, (i) => sum.get(key(i * 3))!)
   }
 }
 /**
  * Small on the graphics card: directions and colours in whole bytes, and corners that are the same in every way kept once.
  * 36 bytes a corner instead of 72, and about half the corners. Colours are stored as square roots, so dark paint keeps its shades (undone in render/surface.ts).
  */
-function pack(n: number, pos: number[], nor: number[], col: number[], uv: number[], fin: number[], out: (i: number) => V3) {
+function* pack(n: number, pos: number[], nor: number[], col: number[], uv: number[], fin: number[], out: (i: number) => V3): Generator<void, THREE.BufferGeometry> {
   const W = 9, words = new Uint32Array(n * W), f = new Float32Array(words.buffer), b = new Int8Array(words.buffer), u = new Uint8Array(words.buffer), index = new Uint32Array(n), unit = (x: number) => Math.round(Math.max(-1, Math.min(1, x)) * 127), full = (x: number) => Math.round(Math.max(0, Math.min(255, x)))
   let size = 16; while (size < n * 2) size *= 2
   const table = new Int32Array(size).fill(-1); let used = 0
   for (let i = 0; i < n; i++) {
+    if (i % 1024 === 1023) yield
     const w = used * W, at = w * 4, o = out(i)
     for (let k = 0; k < 3; k++) { f[w + k] = pos[i * 3 + k]; b[at + 12 + k] = unit(nor[i * 3 + k]); u[at + 16 + k] = full(Math.sqrt(col[i * 3 + k]) * 255); b[at + 32 + k] = unit([o.x, o.y, o.z][k]) }
     b[at + 15] = b[at + 35] = 0; u[at + 19] = 255; f[w + 5] = uv[i * 2]; f[w + 6] = uv[i * 2 + 1]

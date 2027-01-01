@@ -175,6 +175,31 @@ class PlanetView {
   }
 
   private camps: THREE.Mesh[] = []
+  /** Camps are light from far off. The full model is made while you walk towards it, a little every frame, and thrown away when you are far gone. */
+  private houses: { mesh: THREE.Mesh; far: THREE.BufferGeometry; near: THREE.BufferGeometry | null; trims: { kind: number; m: THREE.Matrix4; at: V3 }[]; make: () => ReturnType<PlanetView['quarter']>; work: ReturnType<PlanetView['quarter']> | null }[] = []
+  private *quarter(site: Site, i: number, mine: Prop[], mid: V3) {
+    const k = new Kit(this.planet.def.seed + site.id + i), signs = new Signs(), at = (p: Prop) => new THREE.Matrix4().compose(p.pos.clone().sub(mid), p.quat, v3(1, 1, 1)); k.marks = []
+    for (const p of mine) { const m = at(p); k.frame(m, () => build(k, p, signs.frame(m))); yield }
+    for (const p of mine) { const m = at(p); k.frame(m, () => dress(k, p)); k.frame(m, () => trim(k, p)); yield }
+    const geo = yield* k.slowly(), off = new THREE.Matrix4().makeTranslation(mid)
+    return { geo, signs, trims: k.marks.map((o) => { const at = lay(o, off); return { kind: TRIM.indexOf(o.kind as 'bolt'), m: o.m, at } }) }
+  }
+  private settle(l: V3) {
+    const until = performance.now() + 2.5
+    for (const h of this.houses) {
+      const b = h.far.boundingSphere!, d = (v3().addVectors(h.mesh.position, b.center).distanceTo(l) - b.radius) / near.zoom, full = FULL * (0.5 + 0.5 * this.detail)
+      if (d < full * 2.2 && !h.near) {
+        h.work ??= h.make()
+        // Right in front of you there is no time to lose: then all of it is made at once.
+        while (h.work && (d < full * 0.6 || performance.now() < until)) { const r = h.work.next(); if (r.done) { h.near = letGo(r.value.geo); h.trims = r.value.trims; h.work = null; this.bolted = false } }
+      } else if (d > full * 3.2) { h.work = null; if (h.near) { h.near.dispose(); h.near = null; h.trims = [] } }
+      const geo = h.near && d < full * (h.mesh.geometry === h.near ? 1.12 : 1) ? h.near : h.far
+      if (h.mesh.geometry !== geo) { h.mesh.geometry = geo; (h.mesh.children[0] as THREE.Mesh).geometry = geo }
+    }
+  }
+  /** Forget the full models, here or all at once. */
+  private leave() { for (const h of this.houses) { h.work = null; if (!h.near) continue; h.mesh.geometry = (h.mesh.children[0] as THREE.Mesh).geometry = h.far; h.near.dispose(); h.near = null; h.trims = [] } }
+  private bolted = true
   /** Every place people built is a few meshes, each with one for its signs. */
   private camp(site: Site) {
     const { planet } = this; {
@@ -183,17 +208,15 @@ class PlanetView {
       // In quarters, so the part behind you is left out.
       for (let i = 0; i < 4; i++) {
         const mine = props.filter((p) => part(p) === i); if (!mine.length) continue
-        const k = new Kit(planet.def.seed + site.id + i), signs = new Signs(); k.marks = []
-        for (const p of mine) { const m = new THREE.Matrix4().compose(p.pos.clone().sub(mid), p.quat, v3(1, 1, 1)); k.frame(m, () => build(k, p, signs.frame(m))) }
-        for (const p of mine) { const m = new THREE.Matrix4().compose(p.pos.clone().sub(mid), p.quat, v3(1, 1, 1)); k.frame(m, () => dress(k, p)); k.frame(m, () => trim(k, p)) }
-        const off = new THREE.Matrix4().makeTranslation(mid); for (const o of k.marks) { const at = lay(o, off); this.trims.push({ kind: TRIM.indexOf(o.kind as 'bolt'), m: o.m, at }) }
-        const mesh = ink(new THREE.Mesh(k.done(), stuff)); mesh.add(signs.done()); mesh.position.copy(mid); this.near.add(mesh); this.camps.push(mesh)
+        const make = () => this.quarter(site, i, mine, mid), all = (w: ReturnType<typeof make>) => { for (;;) { const r = w.next(); if (r.done) return r.value } }
+        Kit.far = true; let far!: ReturnType<typeof all>; try { far = all(make()) } finally { Kit.far = false }
+        const mesh = ink(new THREE.Mesh(far.geo, stuff)); mesh.add(far.signs.done()); mesh.position.copy(mid); this.houses.push({ mesh, far: far.geo, near: null, trims: [], make, work: null }); this.near.add(mesh); this.camps.push(mesh)
       }
     }
   }
 
   /** Small parts on everything people built, and broken stone round the rocks: one shape each, drawn many times. */
-  private trims: { kind: number; m: THREE.Matrix4; at: V3 }[] = []; private bits: Flock[] = []; private scree = new Map<Prop, { kind: number; m: THREE.Matrix4; at: V3 }[]>()
+  private bits: Flock[] = []; private scree = new Map<Prop, { kind: number; m: THREE.Matrix4; at: V3 }[]>()
   private chips(p: Prop) {
     const old = this.scree.get(p); if (old) return old
     const { planet } = this, out: { kind: number; m: THREE.Matrix4; at: V3 }[] = [], [many, wide] = rubble(p), r = makeRng('chips' + Math.round(p.pos.x * 10) + Math.round(p.pos.y * 10)), up = p.pos.clone().normalize(), e = anyTangent(up), n = v3()
@@ -207,7 +230,7 @@ class PlanetView {
   private bolt(l: V3) {
     const lists: Copy[][] = TRIM.map(() => []), far = TRIM.map((t) => this.fine * (t === 'bolt' ? 15 : t === 'shell' ? 9 : t === 'block' || t === 'chip' || t === 'shingle' ? 38 : 30)), s = v3()
     const see = (o: { kind: number; m: THREE.Matrix4; at: V3 }) => { const d = o.at.distanceTo(l), edge = far[o.kind]; if (d < edge) lists[o.kind].push({ m: d > edge - 4 ? o.m.clone().scale(s.setScalar(Math.max(0.05, smooth(edge, edge - 4, d)))) : o.m, d }) }
-    for (const o of this.trims) see(o)
+    for (const h of this.houses) for (const o of h.trims) see(o)
     for (const p of this.planet.props) if (rubble(p)[0] && p.pos.distanceTo(l) < 34 * this.fine + Math.max(p.half.x, p.half.z)) for (const o of this.chips(p)) see(o)
     this.bits.forEach((b, i) => b.show(lists[i].sort((x, y) => x.d - y.d), TRIM[i] === 'bolt' || TRIM[i] === 'shell' ? 0 : 14))
   }
@@ -356,12 +379,12 @@ class PlanetView {
   private dim(sight: Sight) { if (this.turn === sight.turn) return; this.turn = sight.turn; for (const m of this.camps) { m.userData.casts ??= m.castShadow; if (m.userData.casts) { const b = m.geometry.boundingSphere!; BALL.set(b.center, b.radius); BALL.center.add(m.position); m.castShadow = sight.shades(BALL) } } }
 
   /** Free everything that was made for this planet alone. */
-  dispose() { this.fauna?.dispose(); this.root.removeFromParent(); this.root.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.InstancedMesh) { o.geometry.dispose(); if (o instanceof THREE.InstancedMesh) o.dispose() } }) }
+  dispose() { this.leave(); this.fauna?.dispose(); this.root.removeFromParent(); this.root.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.InstancedMesh) { o.geometry.dispose(); if (o instanceof THREE.InstancedMesh) o.dispose() } }) }
 
   update(cam: V3) {
     const l = v3().subVectors(cam, this.root.position), r = l.length(), close = r < this.planet.def.radius + 900
     const haze = smooth(260, 600, r - this.planet.def.radius); this.halo.visible = haze > 0; (this.halo.material as THREE.MeshBasicMaterial).opacity = 0.22 * haze // takes over from the glow of the sky
-    if (!close) { this.near.visible = false; this.far.visible = true; return }
+    if (!close) { this.near.visible = false; this.far.visible = true; this.leave(); return }
     if (!this.built) { this.built = true; this.todo = [...this.planet.sites.map((s) => () => { this.camp(s); this.life(s) }), () => this.wilds()] }
     do this.todo.shift()?.(); while (this.todo.length && r < this.planet.def.radius + 90)
     // Hide ground beyond the horizon.
@@ -377,6 +400,7 @@ class PlanetView {
       for (const w of this.wild) { const near: Copy[] = [], far: Copy[] = []; for (const o of w.all) { o.d = o.at.distanceTo(l); if (o.d < w.full * this.detail) near.push(o); else if (o.d < w.reach * (w.reach < SMALL ? this.small : 1) + more + 10) far.push(o) } w.near.show(sort(near), w.lined); w.far?.show(sort(far), w.lined * this.detail + 10) }
     }
     surf.uFar.value.set(Math.max(0, r - R) * 3, this.detail, LINED * near.zoom, this.small)
+    this.settle(l); if (!this.bolted) { this.bolted = true; if (this.bits.length) this.bolt(l) }
     for (const m of this.camps) { const b = m.geometry.boundingSphere!; const at = v3().addVectors(m.position, b.center); m.visible = !sunk(l, at, b.radius, R + this.planet.def.sea); const pen = m.children.find((x) => x.name === 'line'); if (pen) pen.visible = at.distanceTo(l) - b.radius < LINED * near.zoom }
     const low = r - R < 70 && this.lush > 0
     for (const { near, far } of this.litter) { near.mesh.visible = low && near.size > 0; far.mesh.visible = low && far.size > 0 }
@@ -386,6 +410,8 @@ class PlanetView {
 }
 
 const BALL = new THREE.Sphere()
+/** Within this distance camps are shown in full. */
+const FULL = 60
 const STOLEN: Partial<Record<GunId, number>> = { carbine: 0, scatter: 1, rail: 2 }
 /** Where the ground is under a point, and which way it faces. */
 const landOn = (p: Planet): Ground => (at, n) => { at.normalize(); at.multiplyScalar(p.ground(at, n)) }
@@ -814,6 +840,7 @@ export class View {
       if (!v) { v = e instanceof Assessor ? new BossView() : SORT[e.kind] === undefined ? new OtherView(e.kind, crew) : new GruntView(e.kind, crew, landOn(g.phys.planet), e.id, (q, away) => g.phys.nearest(q, away)); this.grunts.set(e, v); this.scene.add(v.root) }
       const p = at.grunt(e), wait = e.alive && !this.sight.sees(BALL.set(p, v instanceof GruntView ? 3 : 12)); v.owed = (v.owed ?? 0) + dt
       if (wait && v.owed < 0.1) { v.root.visible = false; continue }
+      if (e.alive && v.root.visible && v.owed < 0.03 && p.distanceTo(seen) > 60 * near.zoom) continue // a figure that small moves thirty times a second at most
       v.update(e, g.center, p, v.owed, seen); v.owed = 0; if (wait) v.root.visible = false
     }
     g.bullets.forEach((b, i) => {
