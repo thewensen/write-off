@@ -744,7 +744,7 @@ export class View {
     }
     { // light thrown back by the ground
       const el = Math.max(0, sd.dot(up)), b = surf.uBounce.value, here = this.planets.find((p) => p.planet === g.phys.planet)!
-      b.copy(here.underfoot(v3().subVectors(cam.position, g.center))).multiply(this.sun.color).multiplyScalar(this.fx.bounce * (this.sun.intensity / Math.PI) * Math.max(0.3, el) * 2.6 * smooth(260, 30, alt)); surf.uUp.value.copy(up); surf.uBand.value = Math.min(0.2, el * 0.62)
+      b.copy(here.underfoot(v3().subVectors(cam.position, g.center))).multiply(this.sun.color).multiplyScalar(this.fx.bounce * (this.sun.intensity / Math.PI) * Math.max(0.3, el) * 2.6 * smooth(260, 30, alt)); surf.uUp.value.copy(up); { const c = here.planet.def.colors; surf.uSkyLow.value.set(c.sky); surf.uSkyUp.value.set(c.deep ?? c.sky); if (!c.deep) surf.uSkyUp.value.multiplyScalar(0.6) } surf.uBand.value = Math.min(0.2, el * 0.62)
     }
     this.fog.color.copy(this.sky.haze)
     this.stars.position.copy(cam.position); (this.stars.material as THREE.PointsMaterial).opacity = Math.max(out, g.rules.dark) * 0.95

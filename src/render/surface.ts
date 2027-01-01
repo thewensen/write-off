@@ -13,7 +13,10 @@ export const surf = {
   uGrain: { value: 1 }, uBlock: { value: grain },
   /** Bumps and relief. 1 leaves out the wide swells of the ground, 2 has everything. */
   uNormal: { value: 1 },
+  /** How shiny each material is, where it is worn or dusty, and what it mirrors. */
   uRough: { value: 1 },
+  /** The sky as shiny things mirror it: straight up, and along the horizon. */
+  uSkyUp: { value: new THREE.Color(0.1, 0.15, 0.18) }, uSkyLow: { value: new THREE.Color(0.4, 0.36, 0.28) },
   uThin: { value: 1 },
   /** Flat bands of light and shade, instead of a smooth fade. */
   uToon: { value: 1 },
@@ -41,12 +44,14 @@ export function cutWorld(on: boolean) { if (on === cutting) return; cutting = on
 const only = (code: string) => (cutting ? code : '')
 
 const HEAD = /* glsl */ `
-  uniform highp sampler2DArray uSkins; uniform highp sampler3D uBlock; uniform float uGrain, uNoise, uNormal, uRough, uThin, uToon, uTime, uBand; uniform vec4 uEdge, uDoomed; uniform vec3 uBounce, uUp;
+  uniform highp sampler2DArray uSkins; uniform highp sampler3D uBlock; uniform float uGrain, uNoise, uNormal, uRough, uThin, uToon, uTime, uBand; uniform vec4 uEdge, uDoomed; uniform vec3 uBounce, uUp, uSkyUp, uSkyLow;
   vec2 lumps(vec3 p) { return (texture(uBlock, p).rg - 0.5) * 2.2; }
-  float inkHere = 0.0, thin = 0.0, rim = 0.0; vec3 smoothly = vec3(0.0); // the normal before the bumps
+  float inkHere = 0.0, thin = 0.0, rim = 0.0, grime = 0.0, bare = 0.0, shine1 = 1.0; vec3 smoothly = vec3(0.0); // the normal before the bumps
   // Beyond the edge there is nothing. Just inside it, the paper is burning.
   void cut(vec3 eye, vec3 grain) { if (length(eye - uDoomed.xyz) > uDoomed.w) return; float d = uEdge.w - length(eye - uEdge.xyz) + sin(grain.x * 1.9) * sin(grain.y * 2.3 + 1.0) * sin(grain.z * 2.1 + uTime * 2.0) * 1.1; if (d < 0.0) discard; rim = uEdge.w > 1e6 ? 0.0 : 1.0 - smoothstep(0.0, 3.2, d); }
 `
+/** Where bumps are smaller than a pixel, shine is spread out instead of glittering. */
+const CALM = 'if (uRough > 0.0) { vec3 nx = dFdx(normal), ny = dFdy(normal); roughnessFactor = sqrt(sqrt(min(1.0, pow(roughnessFactor, 4.0) + min(0.3, 0.5 * (dot(nx, nx) + dot(ny, ny)))))); }'
 /** After the lights: turn smooth shading into a comic page. Flat bands only: shade is a colour here, never rows of lines. `dark` and `light` are where the bands change. */
 const toon = (dark: number, light: number | string) => /* glsl */ `#include <lights_fragment_end>
   #if NUM_DIR_LIGHTS > 0
@@ -65,6 +70,16 @@ const toon = (dark: number, light: number | string) => /* glsl */ `#include <lig
     reflectedLight.indirectDiffuse *= (1.0 + uToon * 0.35) * mix(vec3(1.0), vec3(0.94, 0.9, 1.12), uToon * (1.0 - half2));
     // Out of the sun there is no light from one side to show a bump, so the sky does it: what leans up and sunward is lighter.
     if (uNormal > 0.0) reflectedLight.indirectDiffuse *= clamp(1.0 + 0.85 * dot(normal - smoothly, normalize(mat3(viewMatrix) * uUp * 0.8 + sunward)), 0.45, 1.6);
+    #if NUM_HEMI_LIGHTS > 0
+    if (uRough > 0.0) { // What a shiny surface mirrors: pale sky above, ground below and a bright horizon between, blurred by how rough it is.
+      vec3 eye = normalize(vViewPosition), base = mix(vec3(0.04), diffuseColor.rgb, metalnessFactor);
+      float h = dot(reflect(-eye, normal), mat3(viewMatrix) * uUp), soft1 = roughnessFactor * 0.9 + 0.06, gloss = 1.0 - roughnessFactor;
+      vec3 above = mix(uSkyLow, uSkyUp, smoothstep(0.0, 0.7, h)) * hemisphereLights[0].skyColor * 0.37, seen = mix(vec3(0.3, 0.27, 0.23) * above.g * 1.6, above, smoothstep(-soft1, soft1, h));
+      vec3 back = base + (max(vec3(gloss), base) - base) * pow(1.0 - clamp(dot(normal, eye), 0.0, 1.0), 5.0);
+      reflectedLight.indirectSpecular += seen * shine1 * back * (0.4 + gloss * 0.9);
+      reflectedLight.directSpecular = min(reflectedLight.directSpecular * min(shine1, 1.0), vec3(1.6));
+    }
+    #endif
     { // Sunlit ground lights what faces down towards it, most of all on the sunny side. In two steps, like everything else.
       vec3 out1 = inverseTransformDirection(normal, viewMatrix), sun1 = inverseTransformDirection(sunward, viewMatrix);
       float down = 0.5 - 0.5 * dot(out1, uUp), flat1 = smoothstep(0.26, 0.36, down) * 0.34 + smoothstep(0.52, 0.6, down) * 0.3;
@@ -102,6 +117,7 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
         else if (what == 5.0) { tone = soft * 0.5 + spot * 0.45; warm *= 0.4; } // leaves: some yellow, some deep green
         else if (what == 6.0) { tone = spot * 0.16 + fine * 0.1; warm = (b.g + c.r * 0.5) * 0.12; } // skin: barely there
         else { float worn = smoothstep(0.1, 0.5, spot * 0.6 + a.r * 0.35 + c.r * 0.6 + d.r * 0.3); tone = soft * 0.42 + spot * 0.2 + fine * 0.26 - worn * 0.24; warm = warm * 0.08 + worn * 0.1; } // paint and metal: faded, with soft grime
+        grime = soft; if (what < 0.5) bare = smoothstep(0.3, 0.62, c.r * 0.5 + b.g * 0.55 + d.r * 0.2 + (sheet.r - 0.5) * 0.5) * smoothstep(0.05, 0.2, vFin.y) * uRough;
         float calm = uGrain * (1.0 - clamp(vFin.w * 3.0, 0.0, 1.0)); // lamps stay clean
         diffuseColor.rgb *= max(vec3(0.0), (1.0 + tone * calm) * (1.0 + vec3(0.9, 0.1, -1.0) * warm * calm));
       }
@@ -114,8 +130,15 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
       }
       inkHere = sheet.a * uNoise;
       diffuseColor.rgb *= 1.0 - inkHere * 0.92;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = uRough == 0.0 ? 1.0 : clamp(vFin.z + (0.55 - sheet.r) * 0.5 * uRough + inkHere * 0.3, 0.1, 1.0);')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFin.y * (1.0 - inkHere) * uRough; // bare metal needs a sky to mirror')
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = 1.0;
+      if (uRough > 0.0) { // hollows are dusty and dull, high spots rubbed smooth, each material by its own measure
+        float what = floor(vFin.x + 0.5), uneven = what == 1.0 ? 0.5 : what == 2.0 || what == 7.0 ? 0.6 : what == 3.0 ? 0.3 : what == 5.0 ? 0.4 : what == 6.0 ? 0.35 : 0.45;
+        float base = what == 2.0 ? vFin.z - 0.12 : what == 5.0 ? vFin.z - 0.06 : what == 6.0 ? vFin.z - 0.1 : what < 0.5 ? vFin.z - 0.1 : vFin.z;
+        shine1 = what == 5.0 ? 0.25 : what == 3.0 ? 0.5 : what < 0.5 ? 1.7 : 1.0; // dry leaves and cloth hardly shine, metal and paint do
+        roughnessFactor = clamp(mix(base + (0.5 - sheet.r) * uneven + grime * 0.45, 0.3, bare * 0.8), 0.2, 1.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.48, 0.45) * (0.4 + dot(diffuseColor.rgb, vec3(0.6))), bare * 0.5); // paint rubbed down to steel
+      }`)
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = max(vFin.y, bare * 0.75) * uRough;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       smoothly = normal;
       { // bumps, from the slope kept in the sheet
@@ -124,7 +147,8 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
         float big = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
         vec2 rise = (sheet.gb * 2.0 - 1.0) * min(uNormal, 1.0);
         normal = normalize(normal - (T * rise.x + B * rise.y) * big);
-      }`)
+      }
+      ${CALM}`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * max(0.0, vFin.w) * 2.2 + vec3(1.0, 0.95, 0.85) * uFlash + vec3(3.0, 0.9, 0.2) * rim;')
       .replace('#include <lights_fragment_end>', toon(0.05, 0.36) + '\nreflectedLight.indirectDiffuse *= uFill;')
   }
@@ -225,10 +249,13 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
         float foam = smoothstep(0.62, 0.66, w1.x * 0.5 + w2.x * 0.5) * 0.35 * close * uNoise;
         diffuseColor.rgb = mix(diffuseColor.rgb, uWater * (1.0 + ripple * 0.55) + foam, wet); inkHere *= 1.0 - wet;
       }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(1.0 - 0.05 * uRough, 0.18, wet * uRough);')
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = 1.0;
+      if (uRough > 0.0) roughnessFactor = mix(clamp(0.96 - steep * 0.14 + (0.5 - sheet.r) * 0.25 * close - 0.42 * (1.0 - smoothstep(0.05, 0.6, dry)), 0.3, 1.0), close > 0.0 || length(vViewPosition) < 400.0 ? 0.2 : 0.5, wet); // dust is dull, stone less so, damp sand shines
+`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       smoothly = normal; vec3 tilt = vTurn * rise * min(uNormal, 1.0);
-      normal = normalize(normal - (tilt - normal * dot(tilt, normal)));`)
+      normal = normalize(normal - (tilt - normal * dot(tilt, normal)));
+      ${CALM}`)
       .replace('#include <lights_fragment_end>', toon(0.05, 'uBand'))
       .replace('#include <opaque_fragment>', `
       if (wet * uMirror > 0.0) {

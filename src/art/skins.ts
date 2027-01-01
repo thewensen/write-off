@@ -6,7 +6,7 @@ import { fbm } from '../render/noise'
 
 /**
  * Hand-inked surfaces, drawn stroke by stroke when the game starts. Every sheet repeats without a seam.
- * Red is paint (light and dark), alpha is black ink. Green and blue are slope: a normal map, worked out from the clean heights in `RELIEF`
+ * Red is height, low to high: hollows gather dust and stay dull, high spots are rubbed smooth, so it is also the roughness map. Alpha is black ink. Green and blue are slope: a normal map, worked out from the clean heights in `RELIEF`
  * and never from the pen strokes, so a bump is always something in the material and not a scratch.
  */
 const N = 512
@@ -45,12 +45,14 @@ class Sheet {
   pack(out: Uint8Array, layer: number, relief: Relief) {
     const h = new Float32Array(N * N), byte = (v: number) => Math.min(255, Math.max(0, v * 255))
     this.each((x, y, i) => { h[i] = relief.height ? relief.height(x, y) : this.high[i] })
+    let mid = 0, wide = 0; for (const v of h) mid += v / h.length; for (const v of h) wide += (v - mid) ** 2 / h.length
+    wide = Math.sqrt(wide) || 1
     let sum = 0; for (let i = 0; i < N * N; i++) { const e = h[(i & ~(N - 1)) | ((i + 1) & (N - 1))] - h[i], n = h[(i + N) % (N * N)] - h[i]; sum += e * e + n * n }
     const bump = relief.steep / (4 * Math.sqrt(sum / N / N)) // every material is scaled to its own average slope
     let o = layer * N * N * 4
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const i = y * N + x, l = y * N + ((x + N - 1) & (N - 1)), r = y * N + ((x + 1) & (N - 1)), d = ((y + N - 1) & (N - 1)) * N + x, u = ((y + 1) & (N - 1)) * N + x
-      out[o++] = byte(this.tone[i]); out[o++] = byte(0.5 + (h[r] - h[l]) * bump); out[o++] = byte(0.5 + (h[u] - h[d]) * bump); out[o++] = byte(this.ink[i])
+      out[o++] = byte(0.5 + (h[i] - mid) / wide * 0.2); out[o++] = byte(0.5 + (h[r] - h[l]) * bump); out[o++] = byte(0.5 + (h[u] - h[d]) * bump); out[o++] = byte(this.ink[i])
     }
   }
 }
