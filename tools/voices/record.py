@@ -6,7 +6,7 @@ from pathlib import Path
 import soundfile as sf, torch
 from qwen_tts import Qwen3TTSModel
 
-NEW = '--new' in sys.argv and (sys.argv.remove('--new') or True)  # skip what public/voices already has
+NEW = '--new' in sys.argv and (sys.argv.remove('--new') or True)  # skip what lines/ already has
 HERE, OUT = Path(__file__).parent, Path(sys.argv[2]); OUT.mkdir(exist_ok=True)
 AT_ONCE = int(sys.argv[3]) if len(sys.argv) > 3 else 10
 cast = json.load(open(HERE / 'cast.json')); lines = json.load(open(HERE / 'lines.json'))
@@ -19,7 +19,7 @@ torch.set_num_threads(4)
 model = Qwen3TTSModel.from_pretrained(sys.argv[1], device_map='cpu', dtype=torch.bfloat16)
 start = time.time()
 for voice, c in cast.items():
-    todo = sorted((l for l in lines if l['voice'] == voice and not (OUT / f"{l['id']}.wav").exists() and not (NEW and (HERE.parents[1] / 'public/voices' / f"{l['id']}.mp3").exists())), key=lambda l: len(l['text']))
+    todo = sorted((l for l in lines if l['voice'] == voice and not (OUT / f"{l['id']}.wav").exists() and not (NEW and (HERE / 'lines' / f"{l['id']}.mp3").exists())), key=lambda l: len(l['text']))
     if not todo: continue
     ref = model.create_voice_clone_prompt(str(HERE / 'ref' / f'{voice}.mp3'), c['says'])
     for i in range(0, len(todo), AT_ONCE):
