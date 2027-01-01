@@ -171,12 +171,14 @@ body:has(#menu:not([hidden])) :is(#hud,#touch,#scope),body:has(#guns:not([hidden
 #touch button svg{font-size:20px}
 #touch button.on{--face:#fff;color:var(--ink);opacity:1}
 #touch [data-b=fire]{--face:linear-gradient(165deg,#f2604a 0 30%,var(--red) 30.5%);width:92px;height:92px;right:calc(14px + var(--r));bottom:44px;font-size:16px}#touch [data-b=fire] svg{font-size:31px}
-#touch [data-b=jump]{right:calc(114px + var(--r));bottom:18px}#touch [data-b=dash]{right:calc(114px + var(--r));bottom:92px}
-#touch [data-b=grab]{right:calc(20px + var(--r));bottom:144px;width:76px;height:76px;font-size:15px}#touch [data-b=grab] svg{font-size:24px}#touch [data-b=hook]{right:calc(106px + var(--r));bottom:168px;width:60px;height:60px}
-#touch [data-b=aim]{right:calc(178px + var(--r));bottom:144px;width:64px;height:64px}
-#touch [data-b=swap]{right:calc(190px + var(--r));bottom:18px;width:54px;height:54px}#touch [data-b=reload]{right:calc(188px + var(--r));bottom:80px;width:54px;height:54px;font-size:12px}#touch [data-b=swap] svg,#touch [data-b=reload] svg{font-size:16px}
+/* The whole lower right belongs to the looking thumb. What it presses is one row above that; what can wait is with the other thumb, above the stick. */
+#touch{--row:calc(min(250px,36vh) + var(--b));--s:54px;--g:5px}
+#touch :is([data-b=grab],[data-b=jump],[data-b=dash],[data-b=hook],.boost){width:var(--s);height:var(--s);bottom:var(--row);font-size:12px}#touch :is([data-b=grab],[data-b=jump],[data-b=dash],[data-b=hook],.boost) svg{font-size:20px}
+#touch [data-b=grab],#touch .boost{right:calc(10px + var(--r))}#touch [data-b=jump]{right:calc(10px + var(--s) + var(--g) + var(--r))}#touch [data-b=dash]{right:calc(10px + 2*(var(--s) + var(--g)) + var(--r))}#touch [data-b=hook]:not(.boost){right:calc(10px + 3*(var(--s) + var(--g)) + var(--r))}
+#touch :is([data-b=aim],[data-b=reload],[data-b=swap]){width:46px;height:46px;font-size:11px;bottom:var(--row);left:calc(10px + var(--l))}#touch :is([data-b=aim],[data-b=reload],[data-b=swap]) svg{font-size:16px}
+#touch [data-b=swap]{left:calc(61px + var(--l))}#touch [data-b=aim]{bottom:calc(var(--row) + 51px)}
 #touch .wait{--face:#17101a99;color:#ffffffb0;font:400 25px/1 var(--loud)!important}#touch .wait svg{display:none}#touch .ready{--face:linear-gradient(165deg,var(--sun) 0 30%,var(--gold) 30.5%);color:var(--ink);opacity:1}
-#touch [data-b=use]{--face:linear-gradient(172deg,var(--sun) 0 26%,var(--gold) 26.5%);--cut:polygon(0 7px,100% 0,calc(100% - 7px) 100%,6px calc(100% - 4px));right:calc(16px + var(--r));bottom:230px;width:auto;min-width:92px;max-width:170px;padding:0 16px;height:56px;color:var(--ink);font:400 20px/1 var(--loud);opacity:1}
+#touch [data-b=use]{--face:linear-gradient(172deg,var(--sun) 0 26%,var(--gold) 26.5%);--cut:polygon(0 7px,100% 0,calc(100% - 7px) 100%,6px calc(100% - 4px));right:calc(10px + var(--r));bottom:calc(var(--row) + 64px);width:auto;min-width:92px;max-width:170px;padding:0 16px;height:56px;color:var(--ink);font:400 20px/1 var(--loud);opacity:1}
 #touch [data-b=pause],#touch [data-b=bag]{width:46px;height:46px;right:calc(12px + var(--r));top:calc(12px + var(--t))}#touch [data-b=pause] span,#touch [data-b=bag] span{display:none}#touch [data-b=bag]{top:calc(66px + var(--t))}
 #stick{position:absolute;left:calc(88px + var(--l));bottom:-24px;width:0;height:0;pointer-events:none}
 #stick::before{content:"";position:absolute;width:120px;height:120px;left:-60px;top:-60px;border-radius:50%;background:#2a203066;border:4px solid var(--ink);box-shadow:inset 0 0 0 3px #fff6}
@@ -199,10 +201,14 @@ body:has(#menu:not([hidden])) :is(#hud,#touch,#scope),body:has(#guns:not([hidden
 .touch #card{right:12px;left:12px;top:calc(150px + var(--t));width:auto;max-width:420px;margin:auto;font-size:16px}.touch .card .name{font-size:22px}.touch .card .big{font-size:17px}
 .touch .keys,body:not(.touch) .thumbs{display:none!important}
 @media(orientation:landscape){
-  .touch #side{max-width:26vw}.touch #goal.none{display:none}.touch #tip{max-width:45vw;top:auto;bottom:calc(10px + var(--b));left:43%}.touch #goal{font-size:16px}.touch #goal small{display:none}.touch #life{width:150px}
+  .touch #side{max-width:26vw}.touch #goal.none{display:none}.touch #tip{max-width:45vw;top:auto;bottom:calc(68px + var(--b));left:43%}.touch #goal{font-size:16px}.touch #goal small{display:none}.touch #life{width:150px}
   .touch #talk{top:8px;left:calc(50% - 9px);width:min(42vw,calc(100vw - 2*(190px + var(--r))));font-size:16px;min-height:66px;padding:9px 14px 9px 76px}.touch #face{width:64px}
   .touch #boss{top:8px;width:34vw}.touch #card{left:30vw;right:auto;top:8px;width:36vw;font-size:14px;margin:0}.touch .card .big{font-size:15px}.touch #card .past{display:none}.touch #card td{padding:2px 0 1px}
-  #touch [data-b=pause],#touch [data-b=bag]{width:42px;height:42px;top:calc(10px + var(--t))}#touch [data-b=bag]{top:calc(56px + var(--t))}}
+  #touch [data-b=pause],#touch [data-b=bag]{width:42px;height:42px;top:calc(10px + var(--t))}#touch [data-b=bag]{top:calc(56px + var(--t))}
+  #touch{--row:calc(8px + var(--b));--s:56px;--g:8px}
+  #touch [data-b=reload]{left:calc(174px + var(--l))}#touch [data-b=swap]{left:calc(226px + var(--l))}#touch [data-b=aim]{left:calc(278px + var(--l));bottom:var(--row)}
+  #touch [data-b=fire]:not(.boost){bottom:calc(var(--row) + 66px)}#touch [data-b=use]{bottom:calc(var(--row) + 66px);right:calc(116px + var(--r));height:48px}}
+@media(orientation:landscape) and (min-width:740px){#touch [data-b=use]{right:calc(270px + var(--r));bottom:calc(var(--row) + 4px)}}
 @media(max-width:700px){#guns section{grid-template-columns:1fr;gap:12px}#gunsCash{font-size:18px}}
 @media(max-width:600px) and (orientation:portrait){
   #home{justify-content:flex-end;padding-left:calc(18px + var(--l))!important;background:linear-gradient(#17101a66,#17101a00 30% 48%,#17101acc 78%)}

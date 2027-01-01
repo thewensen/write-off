@@ -16,6 +16,8 @@ async function run(name, width, height) {
   const page = await ctx.newPage(), errors = []
   // iOS WebKit says pointerType "mouse" on the click that follows a tap. Imitate that.
   await page.addInitScript(() => { const d = Object.getOwnPropertyDescriptor(PointerEvent.prototype, 'pointerType'); Object.defineProperty(PointerEvent.prototype, 'pointerType', { get() { return this.type === 'click' ? 'mouse' : d.get.call(this) } }) })
+  // This checks thumbs, and the cloud machine draws in software: with BLIND=1 the world is not drawn, only the buttons and words.
+  if (process.env.BLIND) await page.addInitScript(() => { for (const f of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[f] = () => {}; localStorage.setItem('write-off/settings', JSON.stringify({ gfx: '1' })) })
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto('http://localhost:4189/')
   await page.waitForFunction(() => window.writeOff && !document.getElementById('play').disabled, null, { timeout: 60000 })

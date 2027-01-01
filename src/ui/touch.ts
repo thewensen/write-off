@@ -10,7 +10,7 @@ const STICK = 52
 
 /**
  * Thumbs. Left side: a stick that appears where you touch. Right side: drag to look.
- * Dragging from any button looks too. With auto shoot on, the fire button is gone and its corner is for looking.
+ * Dragging from any button looks too. With auto shoot on, the fire button is gone and the whole lower right is for looking.
  */
 export class Touch {
   yaw = 0; pitch = 0
@@ -85,7 +85,7 @@ export class Touch {
     this.last = key
     for (const [b, s] of Object.entries(text)) {
       const el = this.root.querySelector<HTMLElement>(`[data-b=${b}]`)!
-      const word = document.createElement('span'); word.textContent = String(s); el.innerHTML = PICTURE[s] ? icon(PICTURE[s]) : ''; el.append(word); el.hidden = s === ''; el.classList.toggle('wait', typeof s === 'number'); el.classList.toggle('ready', (b === 'grab' && m.target) || (b === 'aim' && m.aim))
+      const word = document.createElement('span'); word.textContent = String(s); el.innerHTML = PICTURE[s] ? icon(PICTURE[s]) : ''; el.append(word); el.hidden = s === ''; el.classList.toggle('boost', s === 'Boost'); el.classList.toggle('wait', typeof s === 'number'); el.classList.toggle('ready', (b === 'grab' && m.target) || (b === 'aim' && m.aim))
     }
   }
 
