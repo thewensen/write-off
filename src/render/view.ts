@@ -11,6 +11,7 @@ import { GRID, type Planet, type Prop, type Site } from '../world/planet'
 import { LEVELS, PRESETS, type Fx } from './fx'
 import { letGo } from './memory'
 import { Scraps } from './scraps'
+import { StandIns } from './standins'
 import { Mirror } from './mirror'
 import { Particles } from './particles'
 import { Post } from './post'
@@ -67,11 +68,13 @@ class Flock {
   /** How many are on screen, and how many when those only seen in the water are counted too, and then those that only throw a shadow into it. */
   private shown = 0; private wet = 0; private all = 0
   constructor(geo: THREE.BufferGeometry, private most: number, shadow = true) {
-    const { wood } = geo.userData as { wood?: number }, alive = wood !== undefined // see Kit.done
-    this.mesh = ink(new THREE.InstancedMesh(geo, alive ? plants : bulk, most), shadow, alive ? outlineGrown : undefined)
+    const { wood, flat } = geo.userData as { wood?: number; flat?: THREE.Material }, alive = wood !== undefined // see Kit.done
+    if (flat) this.bare = true
+    this.mesh = ink(new THREE.InstancedMesh(geo, flat ?? (alive ? plants : bulk), most), shadow, alive ? outlineGrown : undefined)
     if (alive) { this.mesh.customDepthMaterial = grownShade; this.mesh.renderOrder = 1; const f = (this.first = new THREE.InstancedMesh(geo, grownFirst, 0)); f.instanceMatrix = this.mesh.instanceMatrix; f.renderOrder = 0.5; f.frustumCulled = false; this.mesh.add(f) }
     if (alive) { // leaves get no outline, only what they grow on
        const l = this.mesh.children[0] as THREE.InstancedMesh, g = (l.geometry = new THREE.BufferGeometry()); for (const [n, a] of Object.entries(geo.attributes)) g.setAttribute(n, a); g.setIndex(geo.getIndex()); g.boundingSphere = geo.boundingSphere; g.setDrawRange(0, wood); this.bare = !wood }
+    if (flat) { this.mesh.renderOrder = 1; this.mesh.castShadow = false }
     this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.count = 0
     this.line = this.mesh.children[0] as THREE.InstancedMesh
     // One list serves every picture: those on screen come first, so each picture only needs to know where to stop.
@@ -276,28 +279,34 @@ class PlanetView {
     const mesh = ink(new THREE.Mesh(k.done(), stuff)); mesh.position.copy(mid); this.near.add(mesh); this.camps.push(mesh)
   }
 
-  private wild: { near: Flock; far: Flock | null; all: { m: THREE.Matrix4; at: V3; d: number }[]; /** Seen this far off, drawn in full this near, and inked this near. */ reach: number; full: number; lined: number }[] = []
+  private wild: { near: Flock; far: Flock | null; /** Flat pictures, for further off still. */ flat: Flock | null; all: { m: THREE.Matrix4; at: V3; d: number }[]; /** Seen this far off, drawn in full this near, and inked this near. */ reach: number; full: number; lined: number }[] = []
   private litter: { near: Flock; far: Flock }[] = []
   private seen = v3(1e9, 0, 0); private trod = v3(1e9, 0, 0)
   /** Every shape twice: in full, and light for further off. */
   private pair(make: () => THREE.BufferGeometry[]): [THREE.BufferGeometry, THREE.BufferGeometry][] { const a = make(); Kit.far = true; try { const b = make(); return a.map((g, i) => [g, b[i]]) } finally { Kit.far = false } }
   /** Everything the planet put between the places people built. */
+  private pictures: StandIns | null = null
   private wilds() {
     const { planet, index } = this, c = planet.def.colors
-    const add = (geos: [THREE.BufferGeometry, THREE.BufferGeometry], list: Prop[], place: (p: Prop) => [V3, V3], reach: number, full: number, lined: number) => {
+    const add = (geos: [THREE.BufferGeometry, THREE.BufferGeometry], list: Prop[], place: (p: Prop) => [V3, V3], reach: number, full: number, lined: number, row = -1) => {
       if (!list.length) return
       for (const g of geos) fades(g, reach, lined)
       const all = list.map((p) => { const [at, size] = place(p); return { m: new THREE.Matrix4().compose(at, p.quat, size), at, d: 0 } }), most = Math.min(all.length, 150), near = new Flock(geos[0], most), far = new Flock(geos[1], most)
-      this.wild.push({ near, far, all, reach, full, lined }); this.near.add(near.mesh, far.mesh)
+      let flat: Flock | null = null
+      if (row >= 0 && painter) {
+        this.pictures ??= new StandIns(3); flat = new Flock(this.pictures.take(painter, geos[1], row, reach), Math.min(all.length, 300), false); this.near.add(flat.mesh)
+        for (const g of geos) g.setAttribute('aSwaps', new THREE.InstancedBufferAttribute(new Float32Array([1]), 1, false, 1e6))
+      }
+      this.wild.push({ near, far, flat, all, reach, full, lined }); this.near.add(near.mesh, far.mesh)
     }
     const some = (kind: Prop['kind'], n = 1, i = 0) => planet.props.filter((p) => p.kind === kind && Math.floor(p.tint * 997) % n === i), low = (p: Prop, y: number) => p.pos.clone().addScaledVector(v3(0, 1, 0).applyQuaternion(p.quat), y), one = v3(1, 1, 1)
-    const sets = (make: () => THREE.BufferGeometry[], kind: Prop['kind'], place: (p: Prop) => [V3, V3], reach: number, full: number, lined = reach) => this.pair(make).forEach((g, i, l) => add(g, some(kind, l.length, i), place, reach, full, lined))
+    const sets = (make: () => THREE.BufferGeometry[], kind: Prop['kind'], place: (p: Prop) => [V3, V3], reach: number, full: number, lined = reach, row = -1) => this.pair(make).forEach((g, i, l) => add(g, some(kind, l.length, i), place, reach, full, lined, row < 0 ? row : row + i))
     sets(() => [buildMesa(c, 0), buildMesa(c, 1)], 'mesa', (p) => [p.pos, p.half], 420, 75)
     sets(() => [buildArch(c)], 'arch', (p) => [p.pos, v3(p.half.x, p.half.y, p.half.z * 2)], 420, 70)
     sets(() => buildBoulders(c), 'rock', (p) => [p.pos, v3(p.half.x, p.half.x, p.half.x)], 170, 24, 110)
-    sets(() => buildTrees(c, index), 'tree', (p) => { const h = p.half.y * 2; return [low(p, -p.half.y + 0.2), v3(h * 1.05, h, h * 1.05)] }, 230, 30, 16)
+    sets(() => buildTrees(c, index), 'tree', (p) => { const h = p.half.y * 2; return [low(p, -p.half.y + 0.2), v3(h * 1.05, h, h * 1.05)] }, 300, 30, 16, 0)
     sets(() => [buildStack(c, index)], 'stack', (p) => [p.pos, p.half], 300, 60)
-    sets(() => [buildDead(index)], 'dead', (p) => { const h = p.half.y * 1.7; return [low(p, -p.half.y + 0.2), v3(h, h, h)] }, 180, 30, 16)
+    sets(() => [buildDead(index)], 'dead', (p) => { const h = p.half.y * 1.7; return [low(p, -p.half.y + 0.2), v3(h, h, h)] }, 180, 30, 16, 2)
     sets(() => [buildLog(c, index)], 'log', (p) => [p.pos, v3(p.half.x, 1, 1)], 70, 22)
     sets(() => [buildPole()], 'pole', (p) => [p.pos, one], 220, 25)
     sets(() => [buildHulk(c)], 'hulk', (p) => [p.pos, one], 150, 35)
@@ -339,12 +348,13 @@ class PlanetView {
   lush = 1
   /** How far off things are still drawn in full and inked, 1 is as far as it goes. */
   detail = 1
+  private swap = 80; private swapped = 0
   /** How far off small things are drawn, 1 is as far as it goes. */
   small = 1
   /** How far off small parts are still drawn, 1 is as far as it goes. */
   fine = 1
   /** How much there is to see, by graphics level: 0 low, 1 medium, 2 high. Takes effect at once. */
-  rich(level: number) { this.small = [0.75, 0.9, 1][level]; this.detail = [0.4, 0.65, 1][level]; this.lush = [0.35, 0.7, 1][level]; this.fine = [0.35, 0.65, 1][level]; this.seen.set(1e9, 0, 0); this.trod.set(1e9, 0, 0) }
+  rich(level: number) { this.small = [0.75, 0.9, 1][level]; this.swap = [68, 74, 82][level]; this.detail = [0.4, 0.65, 1][level]; this.lush = [0.35, 0.7, 1][level]; this.fine = [0.35, 0.65, 1][level]; this.seen.set(1e9, 0, 0); this.trod.set(1e9, 0, 0) }
   private shade = new Near<number>(10)
   private beds = new Map<number, { q: THREE.Quaternion; at: V3; size: number; kind: number; need: number }[]>()
   /**
@@ -392,13 +402,13 @@ class PlanetView {
     this.bolt(l)
   }
 
-  cull(sight: Sight) { if (this.near.visible) { for (const w of this.wild) { w.near.cull(sight); w.far?.cull(sight) } for (const l of this.litter) { l.near.cull(sight); l.far.cull(sight) } for (const b of this.bits) b.cull(sight); this.dim(sight) } }
+  cull(sight: Sight) { if (this.near.visible) { for (const w of this.wild) { w.near.cull(sight); w.far?.cull(sight); w.flat?.cull(sight) } for (const l of this.litter) { l.near.cull(sight); l.far.cull(sight) } for (const b of this.bits) b.cull(sight); this.dim(sight) } }
   private turn = -1
   /** Camps whose shadow falls out of sight are left out of the shadow picture. */
   private dim(sight: Sight) { if (this.turn === sight.turn) return; this.turn = sight.turn; for (const m of this.camps) { m.userData.casts ??= m.castShadow; if (m.userData.casts) { const b = m.geometry.boundingSphere!; BALL.set(b.center, b.radius); BALL.center.add(m.position); m.castShadow = sight.shades(BALL) } } }
 
   /** Free everything that was made for this planet alone. */
-  dispose() { this.leave(); this.fauna?.dispose(); this.root.removeFromParent(); this.root.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.InstancedMesh) { o.geometry.dispose(); if (o instanceof THREE.InstancedMesh) o.dispose() } }) }
+  dispose() { this.leave(); this.pictures?.dispose(); this.fauna?.dispose(); this.root.removeFromParent(); this.root.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.InstancedMesh) { o.geometry.dispose(); if (o instanceof THREE.InstancedMesh) o.dispose() } }) }
 
   update(cam: V3) {
     const l = v3().subVectors(cam, this.root.position), r = l.length(), close = r < this.planet.def.radius + 900
@@ -413,10 +423,13 @@ class PlanetView {
     const ready = this.printGround(v3().copy(l).multiplyScalar(r), l, Math.cos(Math.min(Math.PI, edge)), r < R + 90) && !this.todo.length
     if (ready) { this.near.visible = true; this.far.visible = false }
     l.multiplyScalar(r)
-    if (l.distanceTo(this.seen) > 10) {
+    // From high up a flat tree would show that it is flat, so the real ones reach further the higher you are. A scope brings them closer.
+    const swap = this.swap * near.zoom + Math.max(0, r - R - 25) * 8; surf.uSwap.value.set(swap, swap * 1.15)
+    if (l.distanceTo(this.seen) > 10 || Math.abs(swap - this.swapped) > 10) {
+      this.swapped = swap
       this.seen.copy(l)
       const more = Math.max(0, r - R) * 3, sort = (a: Copy[]) => a.sort((x, y) => x.d - y.d)
-      for (const w of this.wild) { const near: Copy[] = [], far: Copy[] = []; for (const o of w.all) { o.d = o.at.distanceTo(l); if (o.d < w.full * this.detail) near.push(o); else if (o.d < w.reach * (w.reach < SMALL ? this.small : 1) + more + 10) far.push(o) } w.near.show(sort(near), w.lined); w.far?.show(sort(far), w.lined * this.detail + 10) }
+      for (const w of this.wild) { const near: Copy[] = [], far: Copy[] = [], flat: Copy[] = []; for (const o of w.all) { o.d = o.at.distanceTo(l); if (w.flat && o.d > swap - 11 && o.d < w.reach * (w.reach < SMALL ? this.small : 1) + more + 10) flat.push(o); if (w.flat && o.d > swap * 1.15 + 11) continue; if (o.d < w.full * this.detail) near.push(o); else if (o.d < w.reach * (w.reach < SMALL ? this.small : 1) + more + 10) far.push(o) } w.near.show(sort(near), w.lined); w.far?.show(sort(far), w.lined * this.detail + 10); w.flat?.show(sort(flat), 0) }
     }
     surf.uFar.value.set(Math.max(0, r - R) * 3, this.detail, LINED * near.zoom, this.small)
     this.settle(l); if (!this.bolted) { this.bolted = true; if (this.bits.length) this.bolt(l) }
@@ -429,6 +442,8 @@ class PlanetView {
 }
 
 const BALL = new THREE.Sphere()
+/** Takes the pictures of far trees. Without one (in tests) trees stay whole. */
+let painter: THREE.WebGLRenderer | null = null
 /** The people of one planet as seen from far off. Those of the next planet are only made once you are on your way there. */
 const crowd = (biome: number) => [0, 1, 2].flatMap((k) => [0, 1, 2].map((w) => () => void bodyOf(k, biome, w)))
 /** Within this distance camps are shown in full. */
@@ -545,7 +560,7 @@ export class View {
 
   constructor(private game: Game, canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, powerPreference: 'high-performance' })
-    this.renderer.shadowMap.enabled = true
+    painter = this.renderer; this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.planets = game.bodies.map((b) => new PlanetView(b.planet)); crowd(this.planets[game.body].planet.def.biome).forEach((f) => f())
     this.scene.fog = this.fog

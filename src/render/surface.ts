@@ -10,6 +10,8 @@ import { earth, grain } from './noise'
 export const surf = {
   /** Draw distance: added for height, times what is inked, where single things lose their line, times what is small. */
   uFar: { value: new THREE.Vector4(0, 1, 170, 1) },
+  /** Between these distances a tree melts into the flat picture of it (see standins.ts). */
+  uSwap: { value: new THREE.Vector2(80, 92) },
   uSkins: { value: skins },
   /** The hand-drawn sheets, with their pen marks and wear. */
   uNoise: { value: 1 },
@@ -200,7 +202,7 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
  * The wind, for everything that grows. The whole plant leans, more the higher up, in gusts that travel over the land; on top of that every leaf
  * flutters by itself. The same few lines move the plant, its shadow and its outline, so they stay together. (After "Vegetation in Crysis", GPU Gems 3.)
  */
-const WIND = /* glsl */ `
+export const WIND = /* glsl */ `
   uniform vec3 uWind; uniform float uTime;
   vec3 sway(vec3 p, vec3 leaf) { // leaf: how freely it moves, and when
     #ifdef USE_INSTANCING
@@ -215,7 +217,8 @@ const WIND = /* glsl */ `
     w += (vec3(sin(uTime * 4.1 + f), sin(uTime * 5.3 + f * 1.7), sin(uTime * 3.7 + f * 2.3)) + uWind * 0.6 * sin(uTime * 7.9 + f * 3.0)) * max(0.0, leaf.x) * (0.3 + gust) * (0.006 + 0.0045 * big);
     return p + (w * mat3(M)) / vec3(dot(M[0].xyz, M[0].xyz), dot(M[1].xyz, M[1].xyz), dot(M[2].xyz, M[2].xyz));
   }`
-const MOVE = '#include <begin_vertex>\n      transformed = sway(transformed, aFin.x > 7.5 ? aOut.xyz : vec3(0.0));', CARD = /* glsl */ `
+const MOVE = '#include <begin_vertex>\n      transformed = sway(transformed, aFin.x > 7.5 ? aOut.xyz : vec3(0.0));'
+export const CARD = /* glsl */ `
   uniform mediump sampler2DArray uLeaves;
   // Far off a picture of leaves averages out to nothing much anywhere, and a crown would go bald: what is left counts for more there.
   vec4 card(vec2 at, float n, out float there) { vec2 x = dFdx(at * 256.0), y = dFdy(at * 256.0); vec4 c = texture(uLeaves, vec3(at, max(0.0, n - 8.0))); there = c.a * (1.0 + 0.17 * max(0.0, 0.5 * log2(max(max(dot(x, x), dot(y, y)), 1e-6)))); return c; }`
@@ -246,14 +249,14 @@ export function grown() {
   }
   const key = m.customProgramCacheKey; m.customProgramCacheKey = () => 'grown' + key(); return m
 }
-const DEEP_V = `#include <common>\n attribute vec4 aFin; attribute vec3 aOut; varying vec3 vCard; invariant gl_Position;${WIND}${FADES}`
+const DEEP_V = `#include <common>\n attribute vec4 aFin; attribute vec3 aOut; attribute float aSwaps; varying float vOff; varying vec3 vCard; invariant gl_Position;${WIND}${FADES}`
 /** The shape of plants and nothing else, with soft edges where there are several samples to a pixel. Comes before `grown`, which must land on exactly the same depth. */
 export const grownFirst = (() => {
   const m = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false, alphaToCoverage: true, fog: false })
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uTime: surf.uTime, uWind: surf.uWind, uFar: surf.uFar, uLeaves: { value: leaves } })
-    s.vertexShader = s.vertexShader.replace('#include <common>', DEEP_V).replace('#include <begin_vertex>', `${MOVE}${GROW}\n vCard = vec3(uv, aFin.x);`)
-    s.fragmentShader = `varying vec3 vCard;${CARD}\n void main() { float there; card(vCard.xy, floor(vCard.z + 0.5), there); float a = vCard.z > 7.5 ? clamp((there - 0.5) / max(fwidth(there), 0.06) + 0.5, 0.0, 1.0) : 1.0; if (a < 0.12) discard; gl_FragColor = vec4(a); }`
+    Object.assign(s.uniforms, { uTime: surf.uTime, uWind: surf.uWind, uFar: surf.uFar, uSwap: surf.uSwap, uLeaves: { value: leaves } })
+    s.vertexShader = s.vertexShader.replace('#include <common>', DEEP_V).replace('#include <begin_vertex>', `${MOVE}${GROW}\n vCard = vec3(uv, aFin.x); vOff = 0.0;\n #ifdef USE_INSTANCING\n if (aSwaps > 0.0) vOff = length(cameraPosition - modelMatrix[3].xyz - instanceMatrix[3].xyz);\n #endif`)
+    s.fragmentShader = `varying vec3 vCard; varying float vOff; uniform vec2 uSwap;${CARD}\n void main() { if (vOff > uSwap.x && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < smoothstep(uSwap.x, uSwap.y, vOff)) discard; float there; card(vCard.xy, floor(vCard.z + 0.5), there); float a = vCard.z > 7.5 ? clamp((there - 0.5) / max(fwidth(there), 0.06) + 0.5, 0.0, 1.0) : 1.0; if (a < 0.12) discard; gl_FragColor = vec4(a); }`
   }
   m.customProgramCacheKey = () => 'grownFirst'; return m
 })()
