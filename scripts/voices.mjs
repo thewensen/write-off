@@ -23,7 +23,7 @@ try {
     return seen
   }, [secs, lines])
   const L = [{ who: 'od', text: 'That one had it coming since breakfast.' }, { who: 'od', text: 'That was a perfectly good barrel!' }]
-  let s = await run(9, L)
+  let s = await run(phone ? 16 : 9, L)
   for (const l of L) { const m = s.filter((x) => x[1] === l.text), loud = m.filter((x) => x[2] > 0.05); ok('heard: ' + l.text, loud.length > 2, `loud ${loud.length}/${m.length} frames, first after ${(loud[0]?.[0] - m[0]?.[0]).toFixed(2)} s, top ${Math.max(...m.map((x) => x[2])).toFixed(2)}`) }
   ok('mouth is free again after', s.at(-1)[1] === '' ? s.at(-1)[2] === -1 : true)
   ok('only what is said is fetched', new Set(asked).size <= 12, `${new Set(asked).size} files`)
