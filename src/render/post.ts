@@ -124,15 +124,16 @@ export class Post {
         vec2 px = 1.0 / uSize;
         vec3 l = place(vUv - vec2(px.x, 0.0)), r = place(vUv + vec2(px.x, 0.0)), d = place(vUv - vec2(0.0, px.y)), u = place(vUv + vec2(0.0, px.y));
         vec3 n = normalize(cross(abs(l.z - p.z) < abs(r.z - p.z) ? p - l : r - p, abs(d.z - p.z) < abs(u.z - p.z) ? p - d : u - p));
-        float reach = min(uReach / -p.z, 0.14), cell = mod(floor(gl_FragCoord.x), 4.0) * 4.0 + mod(floor(gl_FragCoord.y), 4.0), spin = cell * 6.283 / 16.0, sum = 0.0;
+        float reach = min(uReach / -p.z, 0.16), cell = mod(floor(gl_FragCoord.x), 4.0) * 4.0 + mod(floor(gl_FragCoord.y), 4.0), spin = cell * 6.283 / 16.0, sum = 0.0, open = 0.0;
         for (int i = 0; i < TAPS; i++) {
           float k = (float(i) + fract(cell * 0.44) * 0.8 + 0.2) / float(TAPS), a = float(i) * 2.4 + spin;
           vec3 v = place(vUv + vec2(cos(a) * uSize.y / uSize.x, sin(a)) * reach * k) - p;
-          float vv = dot(v, v);
-          sum += max(0.0, dot(v, n) - 0.012 * -p.z * 0.25 - 0.02) / (vv + 0.03) * (1.0 - smoothstep(0.6, 2.6, vv));
+          float vv = dot(v, v); open += step(dot(v, n), -0.12);
+          sum += max(0.0, dot(v, n) - 0.012 * -p.z * 0.25 - 0.02) / (vv + 0.03) * (1.0 - smoothstep(1.0, 4.5, vv));
         }
-        gl_FragColor = vec4(mix(clamp(1.0 - 2.4 * sum / float(TAPS), 0.0, 1.0), 1.0, smoothstep(45.0, 90.0, -p.z)));
-      }`, { ...share(), uReach: { value: 1 } }, { TAPS: 10 }), 0.5)
+        sum *= 1.0 - 0.85 * smoothstep(0.15, 0.5, open / float(TAPS)); // a blade of grass with air behind it gets light from all round
+        gl_FragColor = vec4(mix(clamp(1.0 - 3.0 * sum / float(TAPS), 0.0, 1.0), 1.0, smoothstep(45.0, 90.0, -p.z)));
+      }`, { ...share(), uReach: { value: 1.5 } }, { TAPS: 10 }), 0.5)
     this.soften = new QuadPass(quad(/* glsl */ `
       uniform sampler2D uShade;
       void main() {

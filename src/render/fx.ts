@@ -2,13 +2,13 @@
  * Picture settings, chosen only by the graphics level. 0 is off, 1 is the lighter version, 2 is the full one.
  *
  * The effects were all taken off on purpose, to build the look back up one instruction at a time. Always on: the ink outlines, one plain
- * shadow and smooth edges. Put back so far, in the order asked for: 1. noise, 2. normal maps, 3. roughness. `parts` is how much small detail the models carry. The look before this is on the branch `full-look`.
+ * shadow and smooth edges. Put back so far, in the order asked for: 1. noise, 2. normal maps, 3. roughness, 4. ambient occlusion. `parts` is how much small detail the models carry. The look before this is on the branch `full-look`.
  */
-export interface Fx { ink: number; toon: number; /** Soft noise in the colours. */ noise: number; /** The old hand-drawn sheets with pen marks. */ drawn: number; /** Bumps and relief in every surface. */ normals: number; /** Shine, wear and dust of each material. */ rough: number; ao: number; sky: number; shadows: number; mirror: number; sss: number; particles: number; rays: number; blur: number; grade: number; bounce: number; haze: number; edges: number; parts: number }
-const PLAIN = { ink: 1, toon: 0, noise: 1, drawn: 0, normals: 2, rough: 1, ao: 0, sky: 0, mirror: 0, sss: 0, particles: 0, rays: 0, blur: 0, grade: 0, bounce: 0, haze: 0 }
+export interface Fx { ink: number; toon: number; /** Soft noise in the colours. */ noise: number; /** The old hand-drawn sheets with pen marks. */ drawn: number; /** Bumps and relief in every surface. */ normals: number; /** Shine, wear and dust of each material. */ rough: number; /** Darkness in corners, under things and in the hollows of a surface. */ ao: number; sky: number; shadows: number; mirror: number; sss: number; particles: number; rays: number; blur: number; grade: number; bounce: number; haze: number; edges: number; parts: number }
+const PLAIN = { ink: 1, toon: 0, noise: 1, drawn: 0, normals: 2, rough: 1, ao: 2, sky: 0, mirror: 0, sss: 0, particles: 0, rays: 0, blur: 0, grade: 0, bounce: 0, haze: 0 }
 export const PRESETS = {
-  low: { ...PLAIN, normals: 1, shadows: 0, edges: 1, parts: 0 },
-  medium: { ...PLAIN, shadows: 1, edges: 1, parts: 1 },
+  low: { ...PLAIN, normals: 1, ao: 1, shadows: 0, edges: 1, parts: 0 },
+  medium: { ...PLAIN, ao: 1, shadows: 1, edges: 1, parts: 1 },
   high: { ...PLAIN, shadows: 1, edges: 2, parts: 2 },
 } satisfies Record<string, Fx>
 export type Preset = keyof typeof PRESETS

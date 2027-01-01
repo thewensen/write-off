@@ -17,6 +17,8 @@ export const surf = {
   uRough: { value: 1 },
   /** The sky as shiny things mirror it: straight up, and along the horizon. */
   uSkyUp: { value: new THREE.Color(0.1, 0.15, 0.18) }, uSkyLow: { value: new THREE.Color(0.4, 0.36, 0.28) },
+  /** How dark the hollows in a surface are: pits, cracks and furrows. */
+  uHollow: { value: 1 },
   uThin: { value: 1 },
   /** Flat bands of light and shade, instead of a smooth fade. */
   uToon: { value: 1 },
@@ -44,9 +46,9 @@ export function cutWorld(on: boolean) { if (on === cutting) return; cutting = on
 const only = (code: string) => (cutting ? code : '')
 
 const HEAD = /* glsl */ `
-  uniform highp sampler2DArray uSkins; uniform highp sampler3D uBlock; uniform float uGrain, uNoise, uNormal, uRough, uThin, uToon, uTime, uBand; uniform vec4 uEdge, uDoomed; uniform vec3 uBounce, uUp, uSkyUp, uSkyLow;
+  uniform highp sampler2DArray uSkins; uniform highp sampler3D uBlock; uniform float uHollow, uGrain, uNoise, uNormal, uRough, uThin, uToon, uTime, uBand; uniform vec4 uEdge, uDoomed; uniform vec3 uBounce, uUp, uSkyUp, uSkyLow;
   vec2 lumps(vec3 p) { return (texture(uBlock, p).rg - 0.5) * 2.2; }
-  float inkHere = 0.0, thin = 0.0, rim = 0.0, grime = 0.0, bare = 0.0, shine1 = 1.0; vec3 smoothly = vec3(0.0); // the normal before the bumps
+  float inkHere = 0.0, thin = 0.0, rim = 0.0, grime = 0.0, bare = 0.0, hollow = 1.0, shine1 = 1.0; vec3 smoothly = vec3(0.0); // the normal before the bumps
   // Beyond the edge there is nothing. Just inside it, the paper is burning.
   void cut(vec3 eye, vec3 grain) { if (length(eye - uDoomed.xyz) > uDoomed.w) return; float d = uEdge.w - length(eye - uEdge.xyz) + sin(grain.x * 1.9) * sin(grain.y * 2.3 + 1.0) * sin(grain.z * 2.1 + uTime * 2.0) * 1.1; if (d < 0.0) discard; rim = uEdge.w > 1e6 ? 0.0 : 1.0 - smoothstep(0.0, 3.2, d); }
 `
@@ -80,6 +82,7 @@ const toon = (dark: number, light: number | string) => /* glsl */ `#include <lig
       reflectedLight.directSpecular = min(reflectedLight.directSpecular * min(shine1, 1.0), vec3(1.6));
     }
     #endif
+    reflectedLight.indirectDiffuse *= hollow; reflectedLight.indirectSpecular *= hollow; reflectedLight.directDiffuse *= mix(1.0, hollow, 0.5); // little sky reaches down there
     { // Sunlit ground lights what faces down towards it, most of all on the sunny side. In two steps, like everything else.
       vec3 out1 = inverseTransformDirection(normal, viewMatrix), sun1 = inverseTransformDirection(sunward, viewMatrix);
       float down = 0.5 - 0.5 * dot(out1, uUp), flat1 = smoothstep(0.26, 0.36, down) * 0.34 + smoothstep(0.52, 0.6, down) * 0.3;
@@ -105,7 +108,7 @@ export function inked(own: Values = {}, extra: THREE.MeshStandardMaterialParamet
       .replace('#include <color_fragment>', `#include <color_fragment>
       ${whole ? '' : only('cut(-vViewPosition, vViewPosition);')}
       vec4 sheet = vec4(0.55, 0.5, 0.5, 0.0); if (uNoise + uNormal + uRough > 0.0) sheet = texture(uSkins, vec3(vAt, floor(vFin.x + 0.5)));
-      thin = max(0.0, -vFin.w);
+      thin = max(0.0, -vFin.w); hollow = 1.0 - uHollow * (1.0 - smoothstep(0.02, 0.52, sheet.r)) * (floor(vFin.x + 0.5) == 6.0 || floor(vFin.x + 0.5) == 3.0 ? 0.12 : floor(vFin.x + 0.5) == 5.0 ? 0.2 : 0.55);
       diffuseColor.rgb *= mix(1.0, 0.45 + sheet.r, uNoise);
       if (uGrain > 0.0) { // each material in its own way: broad fading, blotches, and a fine tooth you only see up close
         float what = floor(vFin.x + 0.5); vec3 p = vSpot;
@@ -225,7 +228,7 @@ export function ground({ sea, water, rock, far = false }: { sea: number; water: 
       diffuseColor.rgb *= mix(vec3(1.0), vec3(0.9 + band * 0.14 - band2 * 0.02) * mix(vec3(1.0), vec3(1.05, 0.93, 0.84), band2), uNoise);
       vec3 up1 = vec3(0.0); vec4 sheet = vec4(0.55, 0.5, 0.5, 0.0); if (uNoise + uNormal > 0.0) sheet = page(vP / ${METRES.sand.toFixed(1)}, axis, ${SKIN.sand}.0, up1); rise = up1 * 0.8 * close;
       if (steep > 0.01) { vec3 up2 = vec3(0.0); vec4 cliff = sheet; if (uNoise + uNormal > 0.0) cliff = page(vP / 9.0, axis, ${SKIN.rock}.0, up2); sheet = mix(sheet, cliff, steep); rise = mix(rise, up2, steep); diffuseColor.rgb = mix(diffuseColor.rgb, uRock * 1.15, steep * 0.8); }
-      sheet.r = mix(0.55, sheet.r, close); inkHere = sheet.a * uNoise * close * close;
+      sheet.r = mix(0.55, sheet.r, close); hollow = 1.0 - uHollow * (1.0 - smoothstep(0.05, 0.5, sheet.r)) * 0.4 * (1.0 - wet); inkHere = sheet.a * uNoise * close * close;
       rise += dune.yzw * 0.35;
       diffuseColor.rgb *= mix(1.0, 0.45 + sheet.r, uNoise); diffuseColor.rgb *= 1.0 - inkHere * 0.75;
       float dry = length(vP) - uSea, ripple = 0.0;

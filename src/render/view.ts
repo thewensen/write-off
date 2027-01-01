@@ -568,7 +568,7 @@ export class View {
 
   setFx(change: Partial<Fx>) {
     const fx = Object.assign(this.fx, change)
-    surf.uGrain.value = fx.noise; surf.uNoise.value = fx.drawn; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough; surf.uThin.value = fx.sss; surf.uToon.value = fx.toon; outline.visible = outlineWhole.visible = fx.ink > 0
+    surf.uGrain.value = fx.noise; surf.uNoise.value = fx.drawn; surf.uNormal.value = fx.normals; surf.uRough.value = fx.rough; surf.uHollow.value = fx.ao ? 1 : 0; surf.uThin.value = fx.sss; surf.uToon.value = fx.toon; outline.visible = outlineWhole.visible = fx.ink > 0
     near.at = [6, 9, 16][fx.parts]
     for (const p of this.planets) p.rich(fx.parts)
     this.sky.clouds = fx.sky
