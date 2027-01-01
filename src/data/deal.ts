@@ -48,7 +48,7 @@ export const OUTFITS: Record<string, { side: 'gang' | 'company'; name: string; l
   office: { side: 'company', name: 'company', list: ['clerk', 'longshot', 'clerk', 'notary', 'clerk', 'bailiff', 'clerk', 'clerk'] },
   audit: { side: 'company', name: 'company', list: ['clerk', 'notary', 'clerk', 'clerk', 'clerk', 'longshot', 'clerk', 'notary'] },
   eviction: { side: 'company', name: 'company', list: ['clerk', 'doorman+', 'clerk', 'bailiff', 'clerk', 'notary', 'doorman', 'clerk'] },
-  hired: { side: 'company', name: 'company', list: ['rusher', 'notary', 'longshot', 'rusher+', 'clerk', 'doorman', 'clerk', 'rusher'] },
+  hired: { side: 'company', name: 'company', list: ['rusher', 'clerk', 'rusher', 'notary', 'longshot', 'doorman', 'clerk', 'rusher+'] },
 }
 /** How people build, see art/builders.ts. 'scrap' is the way of the first planets. */
 export const STYLES = ['timber', 'brick', 'can', 'canvas', 'adobe', 'scrap'] as const
