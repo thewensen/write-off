@@ -18,6 +18,8 @@ export class Sound {
   gun = 'pistol'
   private ctx: AudioContext | null = null
   private out!: GainNode
+  private room!: GainNode
+  private speech!: GainNode
   private all: AudioBuffer | null = null
   /** Where the first sound's clock starts in the unpacked file. */
   private zero = 0
@@ -34,7 +36,8 @@ export class Sound {
     try {
       const c = (this.ctx = new AudioContext()), squash = c.createDynamicsCompressor()
       squash.threshold.value = -16; squash.ratio.value = 5; squash.attack.value = 0.002; squash.release.value = 0.14
-      this.out = c.createGain(); this.out.gain.value = this.volume; this.out.connect(squash).connect(c.destination)
+      this.out = c.createGain(); this.out.gain.value = this.volume; this.room = c.createGain(); this.out.connect(this.room).connect(squash).connect(c.destination)
+      this.speech = c.createGain(); this.speech.gain.value = this.volume; this.speech.connect(c.destination)
       void this.unpack(c)
     } catch { this.ctx = null }
   }
@@ -48,7 +51,11 @@ export class Sound {
       s.connect(f).connect(g).connect(this.out); s.start(0, s.loopStart); this.engine = { s, g, f }
     } catch (e) { console.warn('No sound:', e) }
   }
-  setVolume(v: number) { this.volume = v; if (this.ctx) this.out.gain.value = v }
+  /** For voices: the machine itself and the way out, past everything else. */
+  get desk() { return this.ctx ? { c: this.ctx, out: this.speech } : null }
+  /** Everything else steps back a little while somebody talks. */
+  duck(on: boolean) { if (this.ctx) this.room.gain.setTargetAtTime(on ? 0.6 : 1, this.ctx.currentTime, 0.12) }
+  setVolume(v: number) { this.volume = v; if (this.ctx) this.out.gain.value = this.speech.gain.value = v }
 
   private play(name: Name, { gain = 1, rate = 1, to, time = 0.5, at = 0, loop = 0, low = 0 }: Play = {}) {
     const c = this.ctx!, b = this.all, level = gain * this.far
