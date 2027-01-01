@@ -124,7 +124,7 @@ function leaf(s: Sheet) {
 function flesh(s: Sheet) {
   const { r } = s, f = fbm('f', 3, 3)
   s.each((x, y, i) => { s.tone[i] = 0.5 + steps(f(x, y), 2) * 0.18; s.high[i] = f(x, y) * 0.5 })
-  for (let i = 0; i < 40; i++) s.dab(r() * N, r() * N, 1.3, (k, a) => { s.ink[k] = Math.max(s.ink[k], a * 0.7) })
+  for (let i = 0; i < 16; i++) s.dab(r() * N, r() * N, 1.1, (k, a) => { s.ink[k] = Math.max(s.ink[k], a * 0.3) })
 }
 function bark(s: Sheet) {
   const { r } = s, f = fbm('b', 5, 4)
